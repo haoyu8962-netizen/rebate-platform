@@ -15,8 +15,11 @@ refs_hash:
   BR-CALC-22: ba2b83da6596
   BR-CALC-11: 3da9b8caf808
 deps: [B2-03l, F1-08cj]
+# 2026-12-28 补 paths：contracts/oasdiff-accepted.txt。版本头 effective_from 变可空，oasdiff 对列表、发布、撤销各报一条，#1417 contracts-check 红；
+#   D10-557 允许 /admin/v1/** 响应变可空逐条登记（后台与服务端同发），先例 B2-09p、CT-24zzd。
 paths:
   - 'contracts/openapi.yaml'
+  - 'contracts/oasdiff-accepted.txt'
   - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts'
   - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
   - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
