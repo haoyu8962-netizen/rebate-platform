@@ -313,10 +313,13 @@ it('[AC-B1-34y-UNIT#1] me says totp_unbound only while no authenticator is bound
   const kept = await bound.service.me(bound.caller);
   expect(kept.code === 0 && 'totp_unbound' in kept.me).toBe(false);
   const smsOnly = setup({ totpUnbound: true });
-  expect(await smsOnly.service.me(smsOnly.caller)).toMatchObject({
+  const unbound = await smsOnly.service.me(smsOnly.caller);
+  expect(unbound).toMatchObject({
     code: 0,
     me: { verify_phone_masked: '138****5678', totp_unbound: true },
   });
+  // Two-step verification is on for this account: the field does not depend on the switch.
+  expect(unbound.code === 0 && 'two_factor_off' in unbound.me).toBe(false);
 });
 
 it('[AC-F1-06l#9] the code is recorded (current and in the history) before the SMS goes out', async () => {
