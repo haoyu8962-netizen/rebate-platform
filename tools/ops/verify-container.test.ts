@@ -469,7 +469,7 @@ it(
     expect(res.stderr).toContain('test/spec/identity/devices.test.ts');
     expect(res.stderr).toContain('no-skip-only');
     expect(res.stderr).toContain('rule-tests-top-level-it');
-    // Never "add-only": the owner label does not let these through.
+    // Never "add-only": no ledger declaration lets these through.
     expect(res.stderr).not.toContain('add-only finding(s)');
     expect(existsSync(join(runs, 'B1-02b'))).toBe(false);
   },
@@ -516,7 +516,7 @@ it(
     const res = run(['B1-02b', '--worktree', repo, '--red', '--base', 'main', '--dry-run']);
     expect(res.status, res.stderr).toBe(0);
     expect(res.stderr).toContain(
-      'verify-container: test-guard: 2 add-only finding(s) (changed frozen test assets): CI lets them through only with the owner approval label',
+      "verify-container: test-guard: 2 add-only finding(s) (changed frozen test assets): CI lets them through only when the main session declares them truthfully in this task's ledger (modify_existing / protected_paths) and provides the applicable evidence",
     );
     expect(res.stderr).not.toContain('test-guard (trusted');
     const plan = JSON.parse(res.stdout) as RedDryPlan;

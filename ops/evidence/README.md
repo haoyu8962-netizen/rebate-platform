@@ -2,7 +2,7 @@
 
 按实际改动决定是否需要 `ops/evidence/<任务编号>.json`。普通展示由主会话实看，普通功能做一次独立评审，在 PR 说明中记录结果。无需手工生成资金证据。新普通任务使用 `tester: none`，实现和新增配套用例都放进 `paths`。分档入口见 [开发工具](../../tools/ops/README.md)。
 
-需要严格核验时，证据只记结论、真实使用的型号、哈希和测试编号。资金和归属继续按清单核对，评审全文和敏感细节留在私有库。已有独立写测、修改冻结资产及受保护路径沿用相应要求。
+需要严格核验时，证据只记结论、真实使用的型号、哈希和测试编号。资金和归属继续按清单核对，评审全文和敏感细节留在私有库。已有独立写测、修改冻结资产及受保护路径沿用相应要求。证据由负责该任务的主会话整理，任务中的取舍写进 PR 说明，不索取新裁定号。冻结用例的改动仍写明实质原因与依据，由独立评审方逐条确认。
 
 - CI 必过检查 `evidence-check` 从可信基线判断。确认属于新普通功能的差异时，配套新增的普通测试、本任务台账和记录不升级为资金评审。混有资金代码的文件须由可信工具对照前后版本，确认只改了[普通展示](../../tools/ops/README.md)才能按普通改动处理。仅改测试、改删既有测试或其他任务记录不能使用这项简化。其余按原风险表判断，RV2 须提交完整证据，下列明确例外除外。
 - 免证据文件（负责人 2026-12-25 取消批准标签后，`ops/approvals.yaml` 第 303 条）：分支不是 `task/<编号>` 的 RV2 PR，只有当每条 RV2 改动都是新增规则测试（`test/{spec,acceptance,properties,replay}/**`）、在末尾追加 `ops/approvals.yaml`、推进 `SPEC_REF` 三者之一，且没碰资金与归属实现路径（检查器里的 `MONEY_PATHS`）时，不要求证据文件。其余一律开 `task/<编号>` 分支并带证据文件。
@@ -20,7 +20,7 @@
 | `red_tests` | 规则测试先红时的测试名列表（红的原因必须是断言失败、断言型的属性反例或骨架的 `NotImplemented`） | `verify-container.sh --red` 的 `red/<n>/result.json` 的 `red_tests` |
 | `runs[]` | 每一次沙箱外运行：`mode`（`container`；`host` 一律拒绝，`ci` 暂不接受）、`script`（`verify` 或 `red`）、`commit`、`tree`、`prop_seed`、`exit_code`、起止时间。2026-10-06 起（`ops/approvals.yaml` 第 21 条）完整验证看 PR 头提交上的必过 CI 检查，检查器不再要求容器 `verify` 记录；列出的容器 `verify` 记录须 `exit_code: 0` 且 `tree` 等于头提交树（不含本证据文件）；`runs` 可为空列表，先红要求见下 | `couli-runs/<编号>/{verify,red}/<n>/result.json`，由 `tools/ops/verify-container.sh` 写出，字段同名 |
 | `reviews[]` | 每条评审的结论：`reviewer`（`codex`；台账 `impl: codex` 的任务另有 `claude`；Codex 不可用时由 `claude-independent` 顶替缺的那一家，第 36 条）、`engine`（产出它的引擎，必填，等于 `reviewer`）、`model`（写实际跑的型号，不限定版本：`codex` 条目任意 `gpt-…` 全名，2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；`claude-independent` 条目任意 `claude-…` 全名，第 299 条；取自运行的 `meta.json`）、`verdict`、未关闭的 S0 / S1 数、资金清单是否齐全 | 评审输出（`tools/agent/schemas/review.schema.json`；独立 Claude 的是 `review-claude-independent.json`） |
-| `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 编排者 |
+| `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 主会话 |
 | `trees` | 受保护代码目录的树哈希：路径 → `git rev-parse HEAD:<路径>` | git |
 | `longrun` | 长跑属性测试，按实际来源三选一写 `mode`（`ci` / `local` / `required-check`，见下面「longrun 的来源」）；`tree` 必填，等于 `trees` 里某个树哈希 | 长跑运行；填证据时还没跑的由必过检查 `longrun-props` 跑 |
 
