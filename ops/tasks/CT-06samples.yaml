@@ -1,0 +1,30 @@
+id: CT-06samples
+repo: rebate-platform
+title: '仅允许普通测试清单按原有格式增加同类样例'
+type: guard-change
+# 规划/11 §7.3 第 26、30 项。2026-12-28 负责人同意单独验证后合入。只适用于普通测试的清单。
+# 保留既有样例、断言、说明、独立复核、变更前后文件摘要与反向验证。资金、归属以及不明范围均保持原有检查。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/ci/evidence-check.ts'
+  - 'tools/guard/lib/sample-rows.ts'
+  - 'tools/guard/lib/sample-rows.test.ts'
+  - 'tools/README.md'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - 'tools/ci/evidence-check.ts'
+  - 'tools/guard/lib/sample-rows.ts'
+  - 'tools/guard/lib/sample-rows.test.ts'
+  - 'tools/README.md'
+  - 'ops/approvals.yaml'
+test_paths:
+  - 'test/spec/ci/modify-existing-support/samples.test.ts'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify:fast'
+  - 'test/spec/ci/modify-existing-support/**'
+status: todo
+pr: null
