@@ -540,6 +540,8 @@ const RULES: readonly ActionRule[] = Object.freeze([
   // content (application/popup-asset-uploader.ts): a popup asset stored under its digest, no table
   // of its own; target the bare sha256; content.page.
   ...rules(['page_popup_asset_upload'], 'popup_asset', null, fixed('content.page')),
+  // catalog (campaigns/admin.ts): the console's marketing campaigns, target `campaign:<id>`.
+  ...rules(['campaign_create', 'campaign_update'], 'campaign', 'campaign:', fixed('content.page')),
   // content (application/platform-icon-writer.ts): platform icon versions and transitions, target
   // `platform_icons:<key>`; content.platform_icon. publish / rollback / restore_builtin come from
   // transitionAction; no other writer writes these names.

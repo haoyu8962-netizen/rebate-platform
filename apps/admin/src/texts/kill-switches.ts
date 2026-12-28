@@ -99,6 +99,7 @@ export const killSwitchesTexts = {
     'jev.enabled': 'TypeSafe Jev 结果核对',
     'tlj.enabled': '淘礼金',
     'growth.invite_bind.enabled': '邀请绑定',
+    'campaign.remind.enabled': '营销活动开始提醒',
     'growth.invite_reward.enabled': '邀请奖励',
     'growth.invite_reward.payout_paused': '邀请奖励暂停发放',
   } as Readonly<Record<string, string>>,
@@ -112,6 +113,8 @@ export const killSwitchesTexts = {
     sales: (platform: string): string => `${platform}商品详情销量`,
     shopScores: (platform: string): string => `${platform}商品详情店铺评分`,
     couponEnd: (platform: string): string => `${platform}商品详情券结束时间`,
+    campaignCollect: (platform: string): string => `${platform}营销活动采集`,
+    campaignOpen: (platform: string): string => `${platform}活动会场入口`,
     tool: (name: string): string => `AI 工具 ${name}`,
     payoutChannel: (channel: string): string => `${channel}接口打款`,
     payoutPaused: (channel: string): string => `${channel}通道暂停`,
@@ -142,6 +145,8 @@ export const killSwitchesTexts = {
     'claims.enabled': '暂停后：用户提交找回时提示暂停',
     'order_sync.promo_mode': '开启后：订单同步按大促频率运行',
     'jev.enabled': '尚未接入，修改不起作用：结果核对目前一直按规则进行',
+    'campaign.remind.enabled':
+      '未开启时：用户不能设置活动提醒，已设的提醒到点不发；不影响查看活动日历',
     'growth.invite_bind.enabled': '暂停后：新的邀请关系不再绑定；后台改上级不受影响',
     'growth.invite_reward.enabled':
       '暂停后：不再新增邀请奖励资格；已取得的资格不撤销，奖励照常发放（停发用「邀请奖励暂停发放」）',
@@ -167,6 +172,10 @@ export const killSwitchesTexts = {
     shopScores: (platform: string): string => `未开启时：${platform}商品详情不显示店铺评分`,
     couponEnd: (platform: string): string =>
       `未开启时：${platform}商品详情的券标签不显示结束时间，只显示券金额`,
+    campaignCollect: (platform: string): string =>
+      `未开启时：不再从联盟更新${platform}的营销活动；已采集的活动照常显示`,
+    campaignOpen: (platform: string): string =>
+      `未开启时：${platform}的营销活动只能查看，用户不能进入会场`,
     tool: '暂停后：AI 助手不再调用这个工具',
     payoutChannel: (channel: string): string =>
       `未开启时：${channel}收款的单只能线下转账后补录；已审核的单保持已审核`,
@@ -201,6 +210,7 @@ export const killSwitchesTexts = {
       '开启后：月结批次可以执行，返利会入账；停在部分完成的批次由有权限的账号手动继续',
     'claims.enabled': '开启后：用户可以提交订单找回',
     'order_sync.promo_mode': '开启后：订单同步按大促频率运行',
+    'campaign.remind.enabled': '开启后：用户可以设置活动提醒，活动快开始时收到一条站内消息',
     'growth.invite_bind.enabled': '开启后：新的邀请关系正常绑定',
     'growth.invite_reward.enabled': '开启后：符合条件的新绑定会取得邀请奖励资格，并占用总预算',
     'growth.invite_reward.payout_paused':
@@ -217,6 +227,10 @@ export const killSwitchesTexts = {
     sales: (platform: string): string => `开启后：${platform}商品详情显示销量`,
     shopScores: (platform: string): string => `开启后：${platform}商品详情显示店铺评分`,
     couponEnd: (platform: string): string => `开启后：${platform}商品详情的券标签显示结束时间`,
+    campaignCollect: (platform: string): string =>
+      `开启后：系统定时从联盟更新${platform}的营销活动，并显示在活动日历里`,
+    campaignOpen: (platform: string): string =>
+      `开启后：用户可以从活动日历进入${platform}的活动会场`,
     tool: '开启后：AI 助手可以调用这个工具',
     payoutChannel: (channel: string): string =>
       `开启后：${channel}收款的单可以发起接口打款，会真实转账；执行时仍要通过水位检查`,

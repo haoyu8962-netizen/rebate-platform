@@ -1,10 +1,20 @@
 // B1-38: the shared types of the marketing campaigns (08 BR-WATCH-22, BR-ATTR-29; tables of
-// migration 0171). Storage and collection: store.ts, collect.ts; calendar: calendar.ts; reminders:
+// migration 0169). Storage and collection: store.ts, collect.ts; calendar: calendar.ts; reminders:
 // reminders.ts. Contract: getCampaignCalendar, listCampaigns, the campaign-reminders operations and
 // /admin/v1/campaigns; openCampaign is linking's, over CampaignOf.
 import type { DB } from '@couli/db';
 import type { Transaction } from 'kysely';
-import type { Platform } from '../../union/index.ts';
+import type { Platform, RegisteredPlatform } from '../../union/index.ts';
+
+/** Switches of the three functions (content's switch registry); on only for the JSON value true. */
+export const collectSwitch = (platform: RegisteredPlatform): string =>
+  `campaign.collect.enabled.${platform}`;
+export const openSwitch = (platform: RegisteredPlatform): string =>
+  `campaign.open.enabled.${platform}`;
+export const REMIND_SWITCH = 'campaign.remind.enabled';
+
+/** A reminder fires this long before the campaign's start_at. */
+export const REMIND_LEAD_MS = 10 * 60_000;
 
 /** What linking needs to enter one campaign's venue; hidden and unknown campaigns are null. */
 export interface CampaignForOpen {

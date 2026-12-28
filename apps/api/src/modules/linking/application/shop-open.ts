@@ -31,13 +31,12 @@ import type {
   IdempotentRequest,
   IdempotentResponse,
 } from '../../platform/index.ts';
-import {
-  UnionIdentity,
-  type CallCtx,
-  type RegisteredPlatform,
-  type UnionAdapter,
-  type UnionPidService,
-  type UnionRegistry,
+import type {
+  CallCtx,
+  RegisteredPlatform,
+  UnionAdapter,
+  UnionPidService,
+  UnionRegistry,
 } from '../../union/index.ts';
 import { isSwitchOn } from '../domain/rules.ts';
 import type { CallerContext, LinkingConfigReader } from '../ports.ts';
@@ -46,6 +45,7 @@ import type { LinkOpenInput } from './link-open.ts';
 import { openScopedConfig, openScopedPids, withOpenReads } from './link-open-reads.ts';
 import {
   AUTH_CLIENTS,
+  TaobaoUnionIdentity,
   isTaobaoPaused,
   issueTaobaoAuthState,
   taobaoActivePid,
@@ -126,21 +126,6 @@ export class ShopOpenService {
   }
 }
 
-/**
- * The server-built identity of a shop conversion (BR-ATTR-05 进店例外): the caller's own user id
- * and active relation_id, with the self_buy slot of that binding's account. Built here only.
- */
-class ShopUnionIdentity extends UnionIdentity {
-  constructor(claims: {
-    readonly appId: string;
-    readonly userId: string;
-    readonly promotionSlot: string;
-    readonly relationId: string;
-  }) {
-    super({ ...claims, platform: 'taobao' });
-  }
-}
-
 const PLATFORM = 'taobao';
 const URL_MAX = 2048;
 
@@ -197,8 +182,11 @@ function result(traceId: string, code: number, data?: unknown): HandlerResult {
   };
 }
 
-/** The converted shop link: an absolute https URL of at most 2048 characters, else null. */
-function shopUrlOf(value: unknown): string | null {
+/**
+ * The converted link of a shop (or, B1-38, a campaign venue): an absolute https URL of at most
+ * 2048 characters, else null.
+ */
+export function shopUrlOf(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0 || value.length > URL_MAX) return null;
   try {
     const parsed = new URL(value);
@@ -212,8 +200,8 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
 }
 
-/** The error class only: an upstream message may carry a shop address and is never logged. */
-function reasonOf(error: unknown): string {
+/** The error class only: an upstream message may carry a promotion address and is never logged. */
+export function reasonOf(error: unknown): string {
   if (typeof error === 'object' && error !== null) {
     const code = (error as { readonly code?: unknown }).code;
     if (typeof code === 'string') return code;
@@ -516,7 +504,7 @@ class ComposedShopOpen extends ShopOpenService {
       return refuse(50303);
     };
     if (typeof adapter.convertShop !== 'function') return failed('no_convert_shop');
-    const identity = new ShopUnionIdentity({
+    const identity = new TaobaoUnionIdentity({
       appId,
       userId: claims.userId,
       promotionSlot: claims.promotionSlot,

@@ -54,6 +54,9 @@
 // 再以它发一次 item.info.upgrade.get，取本次返回第一条的 item_id 原串（与商品页路径同一请求与错误归类；
 // 不读写商品 id 缓存）。pid、commission*、转链 url、originInfo 不读、不进结果与日志。25003 / 无 goodsId /
 // upgrade 空结果 → link_unrecognized；其余大淘客错误照 B1-04m 分类。两种请求归档 kind 都是 query。
+// B1-38：listActivities 经 orderSource GET get-tb-topic-list（没有 → adapter_unimplemented），逐页经
+// ctx.gateUpstream，归档 kind = query；convertActivity 走官方 taobao.tbk.activity.info.get，不依赖大淘客，
+// 归档 kind = convert。见 activity.ts。
 // 没有 orderSource → 照旧 adapter_unimplemented，不取凭据、不发请求、不告警。
 // B1-04zzzzo r2（D10-2917）：ctx.origin === 'agent'（BR-AI-04）时商品页以外的输入同样 adapter_unimplemented，
 // 不调 parse-content、不取大淘客凭据；商品页官方直查照常。parse-content 的归档请求摘要不留 content，
@@ -113,10 +116,25 @@ import {
   type UnionRightsSources,
   type UpstreamGate,
 } from '../../domain/types.ts';
+import { uniqueActivities } from '../activity-fields.ts';
 import { ArchiveBodyLookupError } from '../archive.ts';
 import type { DataokeClient } from '../dataoke/dataoke-client.ts';
 import { collectOrderRows } from '../order-row.ts';
 import type { ArchiveContext, UnionTransport, UnionTransportResponse } from '../replay.ts';
+import {
+  activityInfoFailure,
+  activityInfoParameters,
+  DATAOKE_TOPIC_LIST_PATH,
+  DATAOKE_TOPIC_LIST_VERSION,
+  DATAOKE_TOPIC_MAX_PAGES,
+  DATAOKE_TOPIC_PAGE_SIZE,
+  mapActivityInfo,
+  mapTopic,
+  TAOBAO_ACTIVITY_INFO_GET,
+  TAOBAO_ACTIVITY_INFO_GET_ENVELOPE,
+  topicListParameters,
+  topicRows,
+} from './activity.ts';
 import {
   createTaobaoItemIdCache,
   DATAOKE_SEARCH_PATH,
@@ -1458,21 +1476,63 @@ export class TaobaoUnionAdapter implements UnionAdapter {
   }
 
   /** B1-38 (BR-WATCH-22): the venues the union lists now. */
-  listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
-    void ctx;
-    throw new Error('NotImplemented');
+  async listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    const source = this.#orderSource;
+    if (source === undefined) throw unimplemented('listActivities');
+    const rows: unknown[] = [];
+    for (let page = 1; page <= DATAOKE_TOPIC_MAX_PAGES; page += 1) {
+      const found = await this.#topicPage(source, page, ctx);
+      rows.push(...found);
+      if (found.length < DATAOKE_TOPIC_PAGE_SIZE) break;
+    }
+    return uniqueActivities(rows, mapTopic);
+  }
+
+  /** One page of the 大淘客 activity list, metered on its own (like #exchangeOrderData). */
+  #topicPage(source: DataokeClient, page: number, ctx: CallCtx): Promise<readonly unknown[]> {
+    const send = async (signal: AbortSignal | undefined): Promise<readonly unknown[]> => {
+      try {
+        const { response } = await source.exchange(
+          'GET',
+          DATAOKE_TOPIC_LIST_PATH,
+          topicListParameters(page),
+          {
+            version: DATAOKE_TOPIC_LIST_VERSION,
+            archive: archiveOf(ctx, 'query'),
+            arrayData: true,
+            // 翻过最后一页可能不给 data：算翻完；第 1 页没有 data 照旧是上游故障。
+            ...(page === 1 ? {} : { missingData: 'item_unavailable' as const }),
+            ...(signal === undefined ? {} : { signal }),
+          },
+        );
+        return topicRows(response.body);
+      } catch (error) {
+        if (error instanceof UnionError && error.code === 'item_unavailable') return [];
+        throw error;
+      }
+    };
+    const gate = ctx.gateUpstream;
+    return gate === undefined ? send(ctx.signal) : gate(send);
   }
 
   /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
-  convertActivity(
+  async convertActivity(
     req: ActivityConvertReq,
     identity: UnionIdentity,
     ctx: CallCtx,
   ): Promise<ActivityConvertResult> {
-    void req;
-    void identity;
-    void ctx;
-    throw new Error('NotImplemented');
+    const parameters = activityInfoParameters(req, identity);
+    let inner: unknown;
+    try {
+      inner = await this.request(TAOBAO_ACTIVITY_INFO_GET, parameters, {
+        envelope: TAOBAO_ACTIVITY_INFO_GET_ENVELOPE,
+        archive: archiveOf(ctx, 'convert'),
+        ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      });
+    } catch (error) {
+      throw activityInfoFailure(error);
+    }
+    return mapActivityInfo(inner);
   }
 
   /** B1-04zzt: 大淘客 shop convert (see shop-convert.ts). */
