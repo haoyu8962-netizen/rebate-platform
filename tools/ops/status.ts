@@ -326,7 +326,8 @@ const FOLD_LABELS: Record<Exclude<StateNote['kind'], 'lease_open'>, string> = {
   not_ready: '台账已 done，在途状态不是 ready',
   dead_pid: '记录的后台进程已不在，按孤儿回收（规划/11 §2.5）',
   lease_done: '台账已 done 的任务租约已过期',
-  no_ledger: '有在途状态文件，但台账里没有这个任务（改号、作废还是误建，报编排定）',
+  no_ledger:
+    '有在途状态文件，但台账里没有这个任务（改号、作废还是误建，由负责该任务的主会话核对后定）',
 };
 
 function foldedLine(head: string, ids: string[]): string {

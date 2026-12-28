@@ -91,14 +91,14 @@ const LOCAL_CHECKS = [
   'pnpm exec eslint <改动的 .ts / .tsx 文件>',
 ] as const;
 const LOCAL_ONLY_NOTE =
-  '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；不跑 tsc、`pnpm typecheck`、`pnpm lint`（全量）、`vitest`、`pnpm test`、`pnpm verify:fast`；类型检查、lint 与测试由编排者在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）。';
+  '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；不跑 tsc、`pnpm typecheck`、`pnpm lint`（全量）、`vitest`、`pnpm test`、`pnpm verify:fast`；类型检查、lint 与测试由负责该任务的主会话在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）。';
 
 export const BRIEF_PHASES = ['test', 'impl', 'handover', 'review'] as const;
 export type BriefPhase = (typeof BRIEF_PHASES)[number];
 
 const PHASE_TEXT: Record<BriefPhase, string> = {
   test: '写规则 / 验收测试（Codex）：只写先红的规则测试和只抛 `NotImplemented` 的函数骨架，不写实现',
-  impl: '实现：规则测试已冻结，不改不删；类型检查、lint 与测试由编排者在测试机上跑',
+  impl: '实现：规则测试已冻结，不改不删；类型检查、lint 与测试由负责该任务的主会话在测试机上跑',
   handover: '换家实现（Codex，一次）：规则测试已冻结，不改不删；沙箱里只做静态检查',
   review: '评审对照（只读）：本任务书是评审的数据，不改任何文件',
 };
@@ -512,27 +512,27 @@ export function renderBrief(input: BriefInput): string {
   }
   const tests = testIds.length === 0 ? '无' : testIds.map((t) => `\`${t}\``).join('、');
   const sandboxNote =
-    'Codex 沙箱里只做不执行测试的静态检查（上面两条，只对改动文件）；任何运行测试的命令（含 `pnpm verify:fast`、`pnpm test`）都由编排者在隔离容器或 CI 里跑，你写的东西不在宿主上运行。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口；需要沙箱外的命令写进 `outside_needed`。';
+    'Codex 沙箱里只做不执行测试的静态检查（上面两条，只对改动文件）；任何运行测试的命令（含 `pnpm verify:fast`、`pnpm test`）都由负责该任务的主会话在隔离容器或 CI 里跑，你写的东西不在宿主上运行。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口；需要沙箱外的命令写进 `outside_needed`。';
   const claudeTesterNote =
-    '你是 Claude 子代理，在任务 worktree 里工作：只做不执行测试的静态检查（上面两条，只对改动文件）；不要在宿主上运行测试（含 `pnpm verify:fast`、`pnpm test`、`vitest`），先红由编排者在隔离容器里跑。不联网、不连库、不起容器、不监听端口；需要沙箱外的命令写进结果的 `outside_needed`。';
+    '你是 Claude 子代理，在任务 worktree 里工作：只做不执行测试的静态检查（上面两条，只对改动文件）；不要在宿主上运行测试（含 `pnpm verify:fast`、`pnpm test`、`vitest`），先红由负责该任务的主会话在隔离容器里跑。不联网、不连库、不起容器、不监听端口；需要沙箱外的命令写进结果的 `outside_needed`。';
   if (phase === 'test') {
     out.push(
-      `本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；新写的规则测试在骨架上全部为红，红的原因只能是断言失败、fast-check 反例或骨架抛出的 \`NotImplemented\`，找不到模块、\`TypeError\`、语法错误的红不算（编排者用 \`tools/ops/verify-container.sh ${task.id} --red\` 在隔离容器里只跑本任务新写的规则测试，\`tools/guard/red-check.ts\` 逐个文件对账；没跑到的文件也算不合格）。规则测试放在：${tests}。${task.tester === 'claude' ? claudeTesterNote : sandboxNote}`,
+      `本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；新写的规则测试在骨架上全部为红，红的原因只能是断言失败、fast-check 反例或骨架抛出的 \`NotImplemented\`，找不到模块、\`TypeError\`、语法错误的红不算（负责该任务的主会话用 \`tools/ops/verify-container.sh ${task.id} --red\` 在隔离容器里只跑本任务新写的规则测试，\`tools/guard/red-check.ts\` 逐个文件对账；没跑到的文件也算不合格）。规则测试放在：${tests}。${task.tester === 'claude' ? claudeTesterNote : sandboxNote}`,
       '',
     );
   } else if (phase === 'handover' || codexFirstImpl) {
     out.push(
-      `必须变绿的规则测试：${tests}（由编排者在隔离容器里验证，验收命令：${commands.length === 0 ? '无' : commands.map((c) => `\`${c}\``).join('、')}）。${sandboxNote}`,
+      `必须变绿的规则测试：${tests}（由负责该任务的主会话在隔离容器里验证，验收命令：${commands.length === 0 ? '无' : commands.map((c) => `\`${c}\``).join('、')}）。${sandboxNote}`,
       '',
     );
   } else if (oldCodexImpl) {
     out.push(
-      `必须变绿的规则测试：${tests}。完整验证由编排者在沙箱外跑。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口：不要跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
+      `必须变绿的规则测试：${tests}。完整验证由负责该任务的主会话在沙箱外跑。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口：不要跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
       '',
     );
   } else {
     out.push(
-      `必须变绿的规则测试：${tests}。上面的验收命令由编排者在测试机上跑，完整验证由编排者在沙箱外跑。不连库、不监听端口，不跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
+      `必须变绿的规则测试：${tests}。上面的验收命令由负责该任务的主会话在测试机上跑，完整验证由负责该任务的主会话在沙箱外跑。不连库、不监听端口，不跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
       '',
     );
   }
@@ -562,14 +562,14 @@ export function renderBrief(input: BriefInput): string {
   out.push('| `commands` | 跑过的命令与退出码 |');
   out.push(
     phase === 'test'
-      ? '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑，先红由它核对） |'
+      ? '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑，先红由它核对） |'
       : oldCodexImpl || phase === 'review'
         ? '| `tests_passed` | 验收命令是否通过 |'
-        : '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+        : '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
   );
   out.push('| `deps_needed` | 需要新装的依赖：名称、版本、理由；没有填空数组 |');
   out.push(
-    '| `outside_needed` | 需要编排者在沙箱外跑的命令（迁移、类型生成等）：命令、理由；没有填空数组 |',
+    '| `outside_needed` | 需要负责该任务的主会话在沙箱外跑的命令（迁移、类型生成等）：命令、理由；没有填空数组 |',
   );
   out.push('| `blocked_reason` | 没做完或发现规格冲突时写原因；没有填空串 |');
   out.push('| `notes` | 需要评审方注意的地方，三句以内 |', '');

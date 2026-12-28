@@ -83,8 +83,10 @@ export type TaskFile = {
    * on the old code (a changed block), and evidence-check refuses any change of a class 1 file
    * after spec_commit. Each entry names the file (a rule-test file of test_paths — or of paths for
    * a task without a rule-test author, which has no test_paths — existing at the base:
-   * tools/ops/task.ts), the test's full name, the reason, the orchestrator ruling (D10-<n>) and a
-   * note of at least RED_EXEMPT_REASON_MIN characters. Only the named blocks are covered: red-check
+   * tools/ops/task.ts), the test's full name, the reason and a note of at least
+   * RED_EXEMPT_REASON_MIN characters (why, and on what basis: a BR id or the date of the owner's
+   * decision); an older entry also names its orchestrator ruling (D10-<n>), which is optional since
+   * CT-06direct (规划/11 §7.3 item 30: no new ruling ids). Only the named blocks are covered: red-check
    * lets them pass green (tools/guard/lib/red-check.ts), and evidence-check lets a change after
    * spec_commit through only when it lies wholly inside them and the evidence records each block before and after
    * (tools/ci/evidence-check.ts). Removing a test or loosening it is not covered. Read from
@@ -183,9 +185,11 @@ export type RedExemptRowDeclaration = {
  * weakens it, so none of them grants that confirmation.
  *
  * `ruling_correction` (CT-06zzzzzh, D10-1580 ②c / D10-1597): the frozen test pins an orchestrator
- * ruling that a later ruling overturned, and the basis is a shape rule of 规划/02 or 规划/04 (or an
- * ADR), not a BR of 08. The entry names the overturned ruling (`overturned`), the overturning one
- * (`ruling`) and the source (`basis`); it is otherwise judged as rule_change. A money or
+ * ruling that was later overturned, and the basis is a shape rule of 规划/02 or 规划/04, an ADR, or
+ * a process rule of 规划/11 the owner confirmed (owner 2026-12-28, 规划/11 §7.3 item 30; `note`
+ * gives the date of the owner's decision), not a BR of 08. The entry names the overturned ruling
+ * (`overturned`), the source (`basis`) and, when it has an id, the overturning ruling (`ruling`,
+ * optional since CT-06direct); it is otherwise judged as rule_change. A money or
  * attribution test (isMoneyOrAttributionTest) may not use it: parseTaskFile refuses the ledger.
  */
 export const MODIFY_EXISTING_REASONS = [
@@ -197,7 +201,8 @@ export const MODIFY_EXISTING_REASONS = [
 
 /**
  * The prefixes a ruling_correction entry's `basis` starts with (CT-06zzzzzh, D10-1580): a section
- * of the planning documents (`规划/02 §12.3`) or an ADR (`docs/adr/0001-…`), never 08's BRs.
+ * of the planning documents (`规划/02 §12.3`, `规划/11 §7.3 第 30 项`) or an ADR
+ * (`docs/adr/0001-…`), never 08's BRs.
  */
 export const RULING_CORRECTION_BASIS_PREFIXES = ['规划/', 'docs/adr/'] as const;
 
@@ -275,9 +280,8 @@ export type ModifyExistingBlockDeclaration = {
   test: string;
   reason: (typeof MODIFY_EXISTING_REASONS)[number];
   /**
-   * The orchestrator ruling that allowed it (RULING_PATTERN). Only a `ruling_correction` entry may
-   * leave it out (CT-06basis, 规划/11 §7.3 item 30: `overturned` and `basis` suffice); absent (no
-   * key) then.
+   * The orchestrator ruling that allowed it (RULING_PATTERN). Optional since CT-06direct (no new
+   * ids are issued); absent (no key) when not written.
    */
   ruling?: string;
   /** Why the test is changed (at least RED_EXEMPT_REASON_MIN characters). */
@@ -306,7 +310,8 @@ export type ModifyExistingBlockDeclaration = {
   overturned?: string;
   /**
    * The source of a `ruling_correction` entry (CT-06zzzzzh, D10-1580): a shape rule of 规划/02 or
-   * 规划/04 or an ADR, starting with one of RULING_CORRECTION_BASIS_PREFIXES (`规划/02 §12.3`).
+   * 规划/04, an ADR, or an owner-confirmed process rule of 规划/11 (the decision date goes in
+   * `note`), starting with one of RULING_CORRECTION_BASIS_PREFIXES (`规划/02 §12.3`).
    * Required for that reason, refused for the others; absent (no key) otherwise.
    */
   basis?: string;
@@ -730,10 +735,11 @@ function redExemptOutsideList(value: unknown, problems: string[]): RedExemptOuts
 }
 
 /**
- * The `modify_existing` list (CT-06zzzg, D10-701): a list of mappings with exactly `file` / `test`
- * / `reason` / `ruling` / `note`, the file a repository-relative path, the test a non-empty full
- * name, the reason one of MODIFY_EXISTING_REASONS, the ruling RULING_PATTERN, the note at least
- * RED_EXEMPT_REASON_MIN characters once trimmed, and no file + test named twice. An entry may
+ * The `modify_existing` list (CT-06zzzg, D10-701): a list of mappings with `file` / `test` /
+ * `reason` / `note`, the file a repository-relative path, the test a non-empty full name, the
+ * reason one of MODIFY_EXISTING_REASONS, the note at least RED_EXEMPT_REASON_MIN characters once
+ * trimmed, and no file + test named twice. `ruling` is optional (CT-06direct); a written one,
+ * empty or null included, must be a RULING_PATTERN id. An entry may
  * also carry `retitle_to` (CT-06zzzzr, D10-1278): the new full name, non-empty, not the test's own,
  * with the test's [AC-…] ids (acIdsOf) unchanged, and in one file never another entry's test or
  * retitle_to. An entry with reason `rule_change` (CT-06zzzzw, D10-1299 ③) must carry `br`: a
@@ -751,9 +757,6 @@ function redExemptOutsideList(value: unknown, problems: string[]): RedExemptOuts
  * basis judged exactly as for a block entry, and a money or attribution file
  * (isMoneyOrAttributionTest) takes rule_change only (flake_fix / tighten_only refused on .reason,
  * ruling_correction on .file as CT-06zzzzzh). Without `scope` an entry is read as before.
- *
- * CT-06basis (规划/11 §7.3 item 30): a ruling_correction entry, block or support, may leave out the
- * `ruling` key; a written one is judged as before. Every other reason still requires it.
  */
 function modifyExistingList(
   value: unknown,
@@ -761,11 +764,11 @@ function modifyExistingList(
   refs: readonly string[],
 ): ModifyExistingDeclaration[] {
   const label = 'modify_existing';
-  const fields = ['file', 'test', 'reason', 'ruling', 'note'];
-  // CT-06zzzzr: retitle_to is optional; CT-06zzzzw: br goes with rule_change only. The messages
-  // keep naming the five required fields. CT-06zzzzzh: overturned and basis go with
-  // ruling_correction only.
-  const allowed = [...fields, 'retitle_to', 'br', 'overturned', 'basis'];
+  const fields = ['file', 'test', 'reason', 'note'];
+  // CT-06direct: ruling is optional; CT-06zzzzr: so is retitle_to; CT-06zzzzw: br goes with
+  // rule_change only. The messages name the four required fields. CT-06zzzzzh: overturned and
+  // basis go with ruling_correction only.
+  const allowed = [...fields, 'ruling', 'retitle_to', 'br', 'overturned', 'basis'];
   if (!Array.isArray(value)) {
     problems.push(`${label}: must be a list of mappings (${fields.join(' / ')})`);
     return [];
@@ -793,6 +796,7 @@ function modifyExistingList(
     const file = item['file'];
     const test = item['test'];
     const reason = item['reason'];
+    const hasRuling = Object.hasOwn(item, 'ruling');
     const ruling = item['ruling'];
     const note = item['note'];
     let ok = true;
@@ -853,12 +857,11 @@ function modifyExistingList(
       problems.push(`${at}.reason: must be one of ${MODIFY_EXISTING_REASONS.join(' / ')}`);
       ok = false;
     }
-    const hasRuling = Object.hasOwn(item, 'ruling');
-    if (
-      (hasRuling || reason !== 'ruling_correction') &&
-      (typeof ruling !== 'string' || !RULING_PATTERN.test(ruling))
-    ) {
-      problems.push(`${at}.ruling: must be the orchestrator ruling id, D10-<number>`);
+    // CT-06direct: no ruling is fine; a written one is held to the id format (empty and null too).
+    if (hasRuling && (typeof ruling !== 'string' || !RULING_PATTERN.test(ruling))) {
+      problems.push(
+        `${at}.ruling: must be the orchestrator ruling id, D10-<number> (leave the field out when there is none; the basis goes into note)`,
+      );
       ok = false;
     }
     if (typeof note !== 'string' || note.trim().length < RED_EXEMPT_REASON_MIN) {
@@ -914,7 +917,7 @@ function modifyExistingList(
     } else if (hasBr) {
       problems.push(
         reason === 'ruling_correction'
-          ? `${at}.br: only an entry with reason rule_change names the BR ids it follows (a ruling_correction entry names overturned / ruling / basis instead, no BR)`
+          ? `${at}.br: only an entry with reason rule_change names the BR ids it follows (a ruling_correction entry names overturned / basis instead, no BR)`
           : `${at}.br: only an entry with reason rule_change names the BR ids it follows`,
       );
       ok = false;
@@ -1056,7 +1059,7 @@ function brListProblem(present: boolean, value: unknown): string | null {
  * string starting with one of RULING_CORRECTION_BASIS_PREFIXES with something after the prefix.
  */
 function rulingCorrectionBasisProblem(present: boolean, value: unknown): string | null {
-  const want = `the source a ruling_correction entry follows: a section of 规划/02 or 规划/04 or an ADR, starting with ${RULING_CORRECTION_BASIS_PREFIXES.join(' or ')} (e.g. 规划/02 §12.3)`;
+  const want = `the source a ruling_correction entry follows: a section of 规划/02 or 规划/04, an ADR, or a process rule of 规划/11 the owner confirmed (give the decision date in note), starting with ${RULING_CORRECTION_BASIS_PREFIXES.join(' or ')} (e.g. 规划/02 §12.3)`;
   if (!present) return `missing (${want})`;
   if (typeof value !== 'string') return `must be ${want}`;
   const prefix = RULING_CORRECTION_BASIS_PREFIXES.find((p) => value.startsWith(p));

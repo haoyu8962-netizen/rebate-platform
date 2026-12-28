@@ -26,8 +26,8 @@
 #              image with Playwright's browser: without playwright in the lockfile the run stops.
 #              Before anything runs, the trusted test-guard checks the worktree against the same
 #              base (CT-06zzzzt): a static finding stops the run (exit 2, guard-git fails on it in
-#              CI whatever the owner label); add-only findings (changed frozen test assets) are
-#              noted on stderr and the run goes on.
+#              CI whatever the ledger declares); add-only findings (changed frozen test assets) are
+#              noted on stderr and the run goes on (CI needs them declared in the task's ledger).
 #              After red-check (CT-06zzzzzz, D10-2341) the trusted tools/ci/evidence-check.ts
 #              --early checks the shape of the frozen-test changes (merge-base(base, S) → S
 #              against the ledger's modify_existing at S, S the commit of the snapshot tree the
@@ -664,9 +664,11 @@ if [ "$SCRIPT" = red ]; then
   done <<<"$RED_FILES"
   # CT-06zzzzt (FU-RED-RUNS-TEST-GUARD, D10-1235): the trusted test-guard against the same base,
   # as guard-git runs it in CI, before the plan, the run directory and any docker call. Its static
-  # findings fail guard-git whatever the owner label says: they stop the run. Add-only violations
-  # (changed frozen test assets) pass CI only with the owner approval label: noted, the run goes
-  # on. test-guard exits 1 on any finding and still prints its JSON; no JSON = it did not run.
+  # findings fail guard-git whatever the ledger declares: they stop the run. Add-only violations
+  # (changed frozen test assets) pass CI only when the main session declares them in this task's
+  # ledger (modify_existing / protected_paths) with the applicable evidence (ops/approvals.yaml
+  # ids 303 and 304; no approval label any more): noted, the run goes on.
+  # test-guard exits 1 on any finding and still prints its JSON; no JSON = it did not run.
   mkdir -p "$RUNS"
   tg_err="$RUNS/.test-guard-err.$ID.$$"
   tg_rc=0
@@ -691,11 +693,11 @@ $tg_stderr"
   TG_FINDINGS="$(printf '%s\n' "$tg_report" | head -n 1 | cut -d' ' -f1)"
   TG_ADD_ONLY="$(printf '%s\n' "$tg_report" | head -n 1 | cut -d' ' -f2)"
   if [ "$TG_FINDINGS" != 0 ]; then
-    die "test-guard (trusted, against $BASE_ARG): $TG_FINDINGS finding(s); CI's guard-git fails on them and the owner label cannot let them through: fix them first, then run red again
+    die "test-guard (trusted, against $BASE_ARG): $TG_FINDINGS finding(s); CI's guard-git fails on them and no ledger declaration can let them through: fix them first, then run red again
 $(printf '%s\n' "$tg_report" | sed '1d')"
   fi
   if [ "$TG_ADD_ONLY" != 0 ]; then
-    log "verify-container: test-guard: $TG_ADD_ONLY add-only finding(s) (changed frozen test assets): CI lets them through only with the owner approval label"
+    log "verify-container: test-guard: $TG_ADD_ONLY add-only finding(s) (changed frozen test assets): CI lets them through only when the main session declares them truthfully in this task's ledger (modify_existing / protected_paths) and provides the applicable evidence"
   fi
   # Which trusted Vitest project runs each file (CR2-04); a file without one stops the run.
   red_list="$RUNS/.red-expected.$ID.$$"

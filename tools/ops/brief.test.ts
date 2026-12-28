@@ -68,7 +68,7 @@ const PROTECTED = JSON.stringify({
 const LOCAL_BLOCK =
   '```\npnpm exec prettier --check <改动文件>\npnpm exec eslint <改动的 .ts / .tsx 文件>\n```';
 const ORCHESTRATOR_RUNS =
-  '类型检查、lint 与测试由编排者在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）';
+  '类型检查、lint 与测试由负责该任务的主会话在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）';
 const LOCAL_ONLY = `本机只许对改动文件跑 \`pnpm exec prettier --check <改动文件>\` 与 \`pnpm exec eslint <改动的 .ts / .tsx 文件>\`；不跑 tsc、\`pnpm typecheck\`、\`pnpm lint\`（全量）、\`vitest\`、\`pnpm test\`、\`pnpm verify:fast\`；${ORCHESTRATOR_RUNS}。`;
 
 let base = '';
@@ -188,7 +188,7 @@ it('writes the eight sections of the template in order', () => {
     '- 仓库：rebate-platform；分支：`task/X1-01`；第 1 次尝试',
     '- 规格版本：`SPEC_REF=',
     '- 风险级：RV2；实现：codex；规则测试作者：claude',
-    '- 本轮阶段：impl（实现：规则测试已冻结，不改不删；类型检查、lint 与测试由编排者在测试机上跑）',
+    '- 本轮阶段：impl（实现：规则测试已冻结，不改不删；类型检查、lint 与测试由负责该任务的主会话在测试机上跑）',
     '- 依赖任务：无',
     '## 1. 目标',
     '演示任务：金额类型。关联验收编号：AC-S1-01。',
@@ -217,7 +217,7 @@ it('writes the eight sections of the template in order', () => {
     '更深一级的规则。',
     '## 6. 验收命令',
     '```\npnpm verify:fast\npnpm --filter demo test\n```',
-    '必须变绿的规则测试：`test/spec/demo/**`。上面的验收命令由编排者在测试机上跑，完整验证由编排者在沙箱外跑。',
+    '必须变绿的规则测试：`test/spec/demo/**`。上面的验收命令由负责该任务的主会话在测试机上跑，完整验证由负责该任务的主会话在沙箱外跑。',
     '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；',
     '## 7. 上一轮失败输出（第 2 次起才有）',
     '（第 1 次尝试，没有上一轮。）',
@@ -297,7 +297,7 @@ it('[ops/approvals.yaml id 19] the test phase lets Codex add rule tests and skel
     '本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；',
     '找不到模块、`TypeError`、语法错误的红不算',
     'Codex 沙箱里只做不执行测试的静态检查',
-    '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑，先红由它核对） |',
+    '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑，先红由它核对） |',
     '只写规则 / 验收测试与 `NotImplemented` 骨架，不写实现。只做静态检查，不运行测试，不跑 tsc / pnpm typecheck / pnpm lint 全量；不要运行需要网络、Docker、数据库或监听端口的命令。',
   ];
   const positions = marks.map((m) => test.indexOf(m));
@@ -306,7 +306,7 @@ it('[ops/approvals.yaml id 19] the test phase lets Codex add rule tests and skel
   // RO-04: Codex writing tests in its sandbox never gets the container entry or Docker.
   // Codex is told the orchestrator runs the red run; it never gets the container entry itself.
   expect(test).not.toContain('verify-container.sh X1-05 --fast');
-  expect(test).toContain('编排者用 `tools/ops/verify-container.sh X1-05 --red`');
+  expect(test).toContain('负责该任务的主会话用 `tools/ops/verify-container.sh X1-05 --red`');
   // RO2-01/04: the Codex sandbox executes no test; the orchestrator runs them in a container.
   expect(test).not.toContain('```\npnpm verify:fast');
   expect(test).not.toContain('规则测试已冻结');
@@ -416,7 +416,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
     for (const [name, text] of Object.entries(briefs)) {
       const six = section6(text);
       expect(six, name).toContain(LOCAL_ONLY);
-      expect(six, name).toContain('由编排者在测试机上跑');
+      expect(six, name).toContain('由负责该任务的主会话在测试机上跑');
       expect(six, name).not.toContain('```\npnpm typecheck');
       expect(six, name).not.toContain('pnpm lint\n```');
       // RO-04: no container entry handed to the agent, only what the orchestrator runs.
@@ -432,7 +432,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
     expect(section6(briefs.handover)).toContain(LOCAL_BLOCK);
     expect(section6(briefs.codexFirst)).toContain(LOCAL_BLOCK);
     expect(section6(briefs.claudeImpl)).toContain('```\npnpm verify:fast\n');
-    expect(section6(briefs.claudeImpl)).toContain('上面的验收命令由编排者在测试机上跑');
+    expect(section6(briefs.claudeImpl)).toContain('上面的验收命令由负责该任务的主会话在测试机上跑');
     expect(section6(briefs.claudeImpl)).not.toContain('Docker 不可用就停下报告');
     // Red first keeps its own explanation; only the static part changed.
     expect(section6(briefs.test)).toContain(
@@ -446,7 +446,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
       '不在本机跑 tsc / pnpm typecheck / pnpm lint / vitest / verify:fast',
     );
     expect(briefs.claudeImpl).toContain(
-      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
     );
     for (const text of [briefs.test, briefs.handover, briefs.codexFirst]) {
       expect(text.trimEnd().split('\n').at(-1)).toContain(
@@ -784,7 +784,7 @@ it('[approvals 23] a listed impl: codex, tester: claude ledger gets the Codex-fi
     );
     expect(impl).not.toContain('pnpm verify:fast\n');
     expect(impl).toContain(
-      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
     );
     expect(impl.trimEnd().split('\n').at(-1)).toBe(
       'Do not commit. Do not install dependencies. Do not modify any file under `ops/` or `docs/`. 规则测试已冻结，不改不删。只做静态检查，不运行测试，不跑 tsc / pnpm typecheck / pnpm lint 全量；不要运行需要网络、Docker、数据库或监听端口的命令。',
