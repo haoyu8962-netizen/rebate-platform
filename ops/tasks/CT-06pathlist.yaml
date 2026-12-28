@@ -1,0 +1,20 @@
+id: CT-06pathlist
+repo: rebate-platform
+title: '测试清单按字节校验文件名并一次收集，避免大清单反复启动进程和复制长串'
+type: guard-change
+# 规划/11 §7.1 第 5 类、§7.3 第 11、30 项，批准记录 16。限验证工具的性能修复。
+# 保留原路径限制、逐个参数检查、Git 快照、排序去重、分组、错误退出、现有测试和超时。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/ops/verify-container.sh'
+protected_paths:
+  - 'tools/ops/verify-container.sh'
+impl: codex
+tester: none
+accept:
+  - 'tools/ops/verify-container.tests.test.ts'
+  - 'pnpm verify:fast'
+status: done
+pr: null

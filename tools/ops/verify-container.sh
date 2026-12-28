@@ -342,7 +342,9 @@ set_script() {
 tests_path_ok() {
   [ -n "$1" ] && [[ "$1" =~ ^[A-Za-z0-9_./@-]+$ ]] && [[ "$1" != *..* ]] || return 1
   case "$1" in /* | -*) return 1 ;; esac
-  [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d 'A-Za-z0-9_./@-')" ]
+  # Check the same ASCII byte set in the shell instead of launching tr for each name.
+  local LC_ALL=C
+  [[ "$1" != *[!A-Za-z0-9_./@-]* ]]
 }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -831,27 +833,25 @@ if [ "$SCRIPT" = tests ]; then
   tests_err="$RUNS/.tests-plan-err.$ID.$$"
   trap 'rm -f "$TESTS_FILES_TMP" "$TESTS_PLAN_TMP" "$tests_err"' EXIT
   TESTS_TREE="$(tree_of_worktree "$RUNS/.tests-index.$ID.$$")"
-  tests_found=''
+  tests_found=()
   for p in ${TESTS_PATHS[@]+"${TESTS_PATHS[@]}"}; do
     # -z: names as they are (not C-quoted), so that an unusual test file name stops the run instead
     # of being left out.
     in_tree=0
-    found=''
+    found=0
     while IFS= read -r -d '' f; do
       in_tree=1
       case "$f" in *.test.ts | *.test.tsx) ;; *) continue ;; esac
       tests_path_ok "$f" || die "--tests: unexpected test file name under $p in the snapshot tree: $(printf '%q' "$f")"
-      found="${found:+$found
-}$f"
+      tests_found+=("$f")
+      found=1
     done < <(git -C "$WT" ls-tree -r -z --name-only "$TESTS_TREE" -- "$p")
     [ "$in_tree" = 1 ] || die "--tests: $p is not in the snapshot tree of $WT (tree $TESTS_TREE; git-ignored paths never are)"
-    [ -n "$found" ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
-    tests_found="${tests_found:+$tests_found
-}$found"
+    [ "$found" = 1 ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
   done
   # printf is a shell builtin: the whole list reaches sort on its standard input, not as arguments.
-  printf '%s\n' "$tests_found" | LC_ALL=C sort -u >"$TESTS_FILES_TMP"
-  tests_found=''
+  printf '%s\n' "${tests_found[@]}" | LC_ALL=C sort -u >"$TESTS_FILES_TMP"
+  tests_found=()
   tests_rc=0
   (cd "$TRUSTED" && node tools/ops/red-plan.ts --expected "$TESTS_FILES_TMP" \
     --projects "$TRUSTED/tools/ops/verify-image/tests-projects.json") >"$TESTS_PLAN_TMP" 2>"$tests_err" || tests_rc=$?
