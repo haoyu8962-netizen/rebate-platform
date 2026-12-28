@@ -96,7 +96,7 @@ export const commissionRulesTexts = {
     published: (v: string, at: string): string =>
       `已发布 ${v}。${at} 起付款的订单按新比例算，生效前可以撤销。`,
     publishedNow: (v: string, at: string): string =>
-      `已发布 ${v}，${at} 起付款的订单按新比例算，不能撤销。`,
+      `已发布 ${v}，${at} 起付款的订单按新比例算，生效后不能撤销。`,
     revokedAfter: (v: string): string => `${v} 已经发布，之后又被撤销了。`,
     gone: (v: string): string => `${v} 不存在，可能已被删除。`,
   },
