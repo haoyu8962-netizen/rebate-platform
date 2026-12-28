@@ -5,7 +5,9 @@ type: contract
 # 2026-12-28 入账（负责人当日指示「继续推进，合并后部署到测试环境」）。从 B1-38（#1403）拆出：该分支把接口和表结构放进了只许测试与空骨架的写测段，先单独合入，B1-38 再接测试与实现。
 # 做：openapi.yaml 新增九个操作（日历、列表、进会场、提醒三个、后台三个），都标 x-implementation: planned；错误码 30149；枚举 campaign_phase / campaign_source / campaign_hidden_reason 与模板编码 CAMPAIGN_STARTING；默认文案；迁移 0171 三张新表（只新增，不动已有对象）；重出生成物。
 # 不做：路由、服务、开关、采集、转链、提醒、页面都在 B1-38。本单合入后服务行为不变。
-# 冻结用例两处随契约变，登记见 modify_existing；没有新增规则测试，三张表与九个操作的行为用例在 B1-38 的 test/spec/campaigns/**。
+# 规则测试由 Codex（gpt-6.3-astra，low）在没有这部分契约的主干副本上独立写成（19 条，未看契约稿与迁移稿），先红后接契约；九个操作的行为用例在 B1-38 的 test/spec/campaigns/**。
+# 冻结用例两处随契约变，登记见 modify_existing。
+# 契约稿先于规则测试推上分支，所以写测段那条提交的树是「主干 + 测试 + 台账」，契约在其后的提交里接回。
 refs: [BR-ATTR-29, BR-WATCH-22]
 refs_hash:
   BR-ATTR-29: 9932d2229de0
@@ -20,10 +22,14 @@ paths:
   - 'apps/api/src/modules/admin/domain/step-up.gen.ts' # 生成物
   - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/h5/src/shared/api/{anonymous,signed}.ts' # 登记两个免登录查询、一个签名接口，与契约逐项相等
   - 'apps/h5/vite.config.ts' # 构建时剔除 H5 不读的错误码 data，抵消新错误码的体积
   - 'db/migrations/0171_campaigns.sql'
   - 'db/schema.sql'
   - 'packages/db/src/db.gen.ts' # 生成物
+test_paths:
+  - 'test/spec/contracts/campaigns/**' # 新建
+  - 'test/spec/db/campaigns/**' # 新建
   - 'test/spec/contracts/settle-adjusted-template/kit.ts' # 只加一行，见 modify_existing
   - 'test/spec/contracts/admin-commission-rules/operations.test.ts' # 只改一处计数，见 modify_existing
 modify_existing:
@@ -38,8 +44,10 @@ modify_existing:
     br: [BR-WATCH-22, BR-ATTR-29]
     note: '错误码总数 111 → 112（新增 30149），其余断言不动'
 impl: claude
-tester: none
+tester: codex
 accept:
   - 'pnpm verify'
+  - 'test/spec/contracts/campaigns/**'
+  - 'test/spec/db/campaigns/**'
 status: todo
-pr: null
+pr: 1411
