@@ -1,4 +1,5 @@
-// catalog's admin console routes: /admin/v1/product-pools* (B1-05q, CT-07d). app.module imports this
+// catalog's admin console routes: /admin/v1/product-pools* (B1-05q, CT-07d) and
+// /admin/v1/campaigns* (B1-38). app.module imports this
 // module on the admin entry only and hands it GovernedUnion and RebateQuoter through `ports`, the
 // configuration reader, admin's audit writer and parsing's link resolution, so catalog imports
 // neither content, admin nor parsing. Permission checks go through platform's AdminOperationGuard.
@@ -31,6 +32,7 @@ import type { ItemRefService } from './application/item-ref.ts';
 import { PoolAdmin, type PoolAdminActor, type PoolAdminStore } from './application/pool-admin.ts';
 import { searchPoolCandidates } from './application/pool-candidates.ts';
 import { createPoolSource, type PoolLinkParser } from './application/pool-source.ts';
+import { createCampaignAdmin, type CampaignAdmin } from './campaigns/admin.ts';
 import {
   catalogCursorCodec,
   catalogItemRefs,
@@ -39,6 +41,7 @@ import {
 } from './catalog.module.ts';
 import type { Catalog, CatalogWarning } from './domain/types.ts';
 import type { SearchCursorCodec } from './search.ts';
+import { AdminCampaignsController, CAMPAIGN_ADMIN } from './http/admin/campaigns.controller.ts';
 import { AdminProductPoolsController } from './http/admin/product-pools.controller.ts';
 import { RAW_REPARSE_NAMESPACE } from './application/raw-reparse.ts';
 import { createUnionDetailUpstream } from './infra/detail-wiring.ts';
@@ -85,7 +88,7 @@ const NO_SOURCE_LINKS: SourceLinkReader = {
 };
 
 const refuse = (): Promise<never> =>
-  Promise.reject(new Error('catalog: product pools need the database'));
+  Promise.reject(new Error('catalog: the admin routes need the database'));
 
 const NO_DATABASE_POOLS: PoolAdminStore = {
   pools: refuse,
@@ -94,6 +97,8 @@ const NO_DATABASE_POOLS: PoolAdminStore = {
   item: refuse,
   transaction: refuse,
 };
+
+const NO_DATABASE_CAMPAIGNS: CampaignAdmin = { list: refuse, create: refuse, update: refuse };
 
 const NO_DATABASE_LINKS: PoolLinkParser = {
   candidates: () => [],
@@ -198,8 +203,16 @@ export class CatalogAdminModule {
     return {
       module: CatalogAdminModule,
       imports: [options.ports],
-      controllers: [AdminProductPoolsController],
+      controllers: [AdminProductPoolsController, AdminCampaignsController],
       providers: [
+        {
+          provide: CAMPAIGN_ADMIN,
+          inject: [CLOCK, { token: DB, optional: true }],
+          useFactory: (clock: Clock, db?: Kysely<Database>): CampaignAdmin =>
+            db === undefined
+              ? NO_DATABASE_CAMPAIGNS
+              : createCampaignAdmin({ db, clock, audit: (trx) => options.auditWriter(trx, clock) }),
+        },
         {
           provide: PoolAdmin,
           inject: [

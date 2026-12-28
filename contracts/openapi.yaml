@@ -7460,7 +7460,6 @@ paths:
       x-auth: none
       x-signed: false
       x-idempotent: false
-      x-implementation: planned
       x-error-codes:
         - 20001
       security: []
@@ -7531,7 +7530,6 @@ paths:
       x-auth: none
       x-signed: false
       x-idempotent: false
-      x-implementation: planned
       x-error-codes:
         - 20001
       security: []
@@ -7614,7 +7612,6 @@ paths:
       x-auth: login
       x-signed: true
       x-idempotent: true
-      x-implementation: planned
       x-min-version-gate: true
       x-error-codes:
         - 10001
@@ -7690,7 +7687,6 @@ paths:
       x-auth: login
       x-signed: false
       x-idempotent: false
-      x-implementation: planned
       x-error-codes: []
       security:
         - bearerAuth: []
@@ -7752,7 +7748,6 @@ paths:
       x-auth: login
       x-signed: false
       x-idempotent: false
-      x-implementation: planned
       x-min-version-gate: true
       x-error-codes:
         - 30149
@@ -7802,7 +7797,6 @@ paths:
       x-auth: login
       x-signed: false
       x-idempotent: false
-      x-implementation: planned
       x-min-version-gate: true
       x-error-codes:
         - 10405
@@ -21084,7 +21078,6 @@ paths:
         Permission point `content.page`. Collected and hand-entered campaigns, hidden ones included,
         newest start_at first, page by page.
       x-auth: admin
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
@@ -21163,7 +21156,6 @@ paths:
         cover_url that is not https, or a text hitting the forbidden-word list → 20001 with data.fields.
         Written to the audit log in the same transaction (action campaign_create).
       x-auth: admin
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
@@ -21233,7 +21225,6 @@ paths:
         text again therefore needs a new text). Unknown campaign → 30701. Written to the audit log in the
         same transaction (action campaign_update, before and after).
       x-auth: admin
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403

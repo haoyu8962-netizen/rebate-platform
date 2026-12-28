@@ -94,7 +94,7 @@ const pad2 = (value: number): string => String(value).padStart(2, '0');
  * BR-TEXT-11 future time: 24-hour clock in Asia/Shanghai (+08:00); "MM-DD HH:mm" in the +08:00
  * year of now, "YYYY-MM-DD HH:mm" otherwise; never a relative word.
  */
-function formatDeadline(deadline: Date, now: Date): string {
+export function formatDeadline(deadline: Date, now: Date): string {
   const date = accountingDate(deadline);
   const local = deadline.getTime() + SHANGHAI_OFFSET_MS;
   const minuteOfDay = Math.floor((local - Math.floor(local / DAY_MS) * DAY_MS) / 60_000);
