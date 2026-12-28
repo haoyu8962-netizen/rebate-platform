@@ -333,7 +333,6 @@ codes:
         - agent_report
         - commission_rule_version
         - commission_rule_trial
-        - campaign
       reason:
         - base_version_changed
         - already_effective
@@ -504,22 +503,6 @@ codes:
     retry: 否
     retry_kind: never
     sources: [D10-1059, 01 F-PROD-08, BR-PROD-08]
-  - code: 30149
-    http: 422
-    meaning: 营销活动现在不能进入或不能提醒（campaign_unavailable；POST /v1/campaigns/{campaign_id}/open：未开始 not_started、已结束 ended、本平台入口开关关闭或活动没有可转链的会场 open_disabled、联盟拒绝为该会场生成推广链接 not_convertible；PUT /v1/me/campaign-reminders/{campaign_id}：提醒开关关闭 remind_disabled、待提醒数已到上限 reminder_limit、活动已开始 already_started）；活动不存在或已隐藏用 30701；转链上游失败用 50303
-    action: 只提示，不外跳
-    retry: 否
-    retry_kind: never
-    data:
-      reason:
-        - not_started
-        - ended
-        - open_disabled
-        - not_convertible
-        - remind_disabled
-        - reminder_limit
-        - already_started
-    sources: [BR-WATCH-22, BR-ATTR-29, BR-TEXT-14]
   - code: 30151
     http: 422
     meaning: 该淘宝账号已绑定本 App 其他用户
@@ -1087,11 +1070,11 @@ codes:
     sources: [BR-TEXT-14, BR-AI-14]
   - code: 50303
     http: 503
-    meaning: 暂时无法确认价格或生成链接（点击复核失败且无缓存，或取价成功但转链失败）；进店（POST /v1/products/{product_key}/shop/open）转链失败（没有生成带用户归因的店铺推广链接）同码（BR-PRICE-21 细则「进店」）；进会场（POST /v1/campaigns/{campaign_id}/open）除联盟拒绝该会场（30149 not_convertible）以外的转链失败同码（BR-ATTR-29 ③）
-    action: 不外跳返利链接；给重试主按钮与无返利购买次按钮（BR-PRICE-08）。进店（POST /v1/products/{product_key}/shop/open）转链失败例外：只提示（客户端文案取 error.30146「暂时不能进入这家店铺」），不给「仍去购买（无返利）」次按钮，不外跳、不改跳无推广参数的店铺页。进会场（POST /v1/campaigns/{campaign_id}/open）转链失败同样例外：只提示（客户端文案取 error.30149），不给「仍去购买（无返利）」次按钮，不外跳
+    meaning: 暂时无法确认价格或生成链接（点击复核失败且无缓存，或取价成功但转链失败）；进店（POST /v1/products/{product_key}/shop/open）转链失败（没有生成带用户归因的店铺推广链接）同码（BR-PRICE-21 细则「进店」）
+    action: 不外跳返利链接；给重试主按钮与无返利购买次按钮（BR-PRICE-08）。进店（POST /v1/products/{product_key}/shop/open）转链失败例外：只提示（客户端文案取 error.30146「暂时不能进入这家店铺」），不给「仍去购买（无返利）」次按钮，不外跳、不改跳无推广参数的店铺页
     retry: 稍后
     retry_kind: later
-    sources: [BR-PRICE-08, BR-PRICE-13, BR-PRICE-21, BR-ATTR-29]
+    sources: [BR-PRICE-08, BR-PRICE-13, BR-PRICE-21]
   - code: 50304
     http: 503
     meaning: 某平台搜索暂不可用（data.platform；联盟超时、限流或熔断且无可用搜索缓存，不改读商品池冒充）；该平台的搜索开关 search.enabled.<platform> 关闭时带 data.reason=search_disabled（BR-PROD-10 细则「按平台的搜索开关」）；热销榜（GET /v1/rank/hot，F-PROD-13）联盟故障且无缓存时同样不带 reason，该平台没有合规的销量榜频道时带 data.reason=rank_unavailable（该平台不出现在 features.rank_platforms，不用商品池冒充）

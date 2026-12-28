@@ -1386,7 +1386,6 @@ export const notify_template_code = [
   "UNION_AUTH_EXPIRED", // 站长授权已过期（短信）
   "DATA_COPY_READY", // 个人信息副本已生成（推送 + 站内信）
   "DATA_COPY_CODE", // 个人信息副本提取码（短信，发到绑定手机号）
-  "CAMPAIGN_STARTING", // 活动即将开始（只发站内信，用户自己订阅）
 ] as const;
 export type NotifyTemplateCode = (typeof notify_template_code)[number];
 
@@ -1501,37 +1500,6 @@ export const watch_event_status = [
   "sent", // 已发送
 ] as const;
 export type WatchEventStatus = (typeof watch_event_status)[number];
-
-/**
- * 营销活动所处阶段，由服务端时钟现算，不落库
- * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
- */
-export const campaign_phase = [
-  "upcoming", // 未开始
-  "ongoing", // 进行中
-  "ended", // 已结束
-] as const;
-export type CampaignPhase = (typeof campaign_phase)[number];
-
-/**
- * campaign_source
- * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
- */
-export const campaign_source = [
-  "api", // 联盟接口采集
-  "manual", // 后台录入
-] as const;
-export type CampaignSource = (typeof campaign_source)[number];
-
-/**
- * campaign_hidden_reason
- * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
- */
-export const campaign_hidden_reason = [
-  "text_blocked", // 文字命中禁用词，采集时自动隐藏
-  "admin", // 后台隐藏
-] as const;
-export type CampaignHiddenReason = (typeof campaign_hidden_reason)[number];
 
 /**
  * 联盟订单状态，唯一写者 order-sync；SETTLED 只表示联盟结算，不表示回款或我方入账
@@ -2371,9 +2339,6 @@ export const enums = {
   agent_finish_reason,
   watch_status,
   watch_event_status,
-  campaign_phase,
-  campaign_source,
-  campaign_hidden_reason,
   platform_status,
   rebate_status,
   display_status,
