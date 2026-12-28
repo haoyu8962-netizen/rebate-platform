@@ -1,0 +1,311 @@
+{
+  "task": "B1-34x",
+  "spec_ref": "7ba83995f4c8374b0729237294fbfff485012c38",
+  "spec_commit": "e2be2b656062601ed808b315cab463c4f68e6d9d",
+  "red_tests": [
+    "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] local 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+    "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] test 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+    "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] staging 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+    "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#28] 正式环境引导命令在提问前专门拒绝关闭选项，按参数无效退出",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 正式 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 环境缺失 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 未知环境 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 正式 本人 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 正式 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 环境缺失 本人 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 环境缺失 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 未知环境 本人 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 未知环境 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] local 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] test 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] staging 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#16] 账号列表、详情和本人信息只为已关闭的账号下发真值",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#17] 测试环境签发的直接登录凭证到正式环境重新判定，拒绝换会话",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] local 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] test 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] staging 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] local 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] test 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+    "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] staging 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+    "test/spec/admin/two-factor-optional/headers.test.ts > [AC-B1-34x#1] 五个操作的请求头校验只在两个关闭操作声明二次验证令牌",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#2] 默认开启，只有关闭的账号可以不绑定任何第二因子凭密码登录",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#3] 关闭后同一登录凭证并发兑换只能成功一次，用过后回 10001",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#4] 关闭后登录凭证满五分钟即失效",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#5] 别人用于动态码的登录凭证不能换会话，即使本账号已关闭",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#6] 换会话拒绝夹带另一账号编号，两张有效凭证只能各自登录原账号",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#7] 关闭后初始密码仍须先改，改完直接换会话，开启的账号仍须绑定",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#8] 已过锁定期的关闭账号凭密码登录完成，清零失败次数并清空锁定时间",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#9] 关闭后仍锁定的账号输入正确密码回 10009，不发登录凭证",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#10] 领到 session 凭证后账号被锁，兑换仍回 10009 且不给会话",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#11] 关闭不豁免错码计数，密码和二次验证合计错五次锁定半小时",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#12] 重新开启时没绑定过第二因子，旧密码会话失效，下次先绑定",
+    "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#29] 直接登录凭证兑换时重读所属账号的开关，不能沿用发证时的关闭状态",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] disable（本人=true，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] enable（本人=true，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] disable（本人=false，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] enable（本人=false，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] disable（本人=true）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] enable（本人=true）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] disable（本人=false）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] enable（本人=false）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#32] 超管先开启再关闭两步验证，原 session 凭证在五分钟内仍然作废",
+    "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#33] 账号停用后重新启用，原 session 凭证在五分钟内仍然作废",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#18] 本人 关闭时即使在 sudo 窗口内也必须带 strict 凭证，否则无改动",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#18] 超管代关 关闭时即使在 sudo 窗口内也必须带 strict 凭证，否则无改动",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#19] 超管成功关闭一次即消耗 strict 凭证，重新开启后原凭证不能再关",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因缺失 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因空串 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因全空白 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因超过 200 字 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因缺失 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因空串 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因全空白 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因超过 200 字 拒绝且不改账号",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#21] 超管不能通过代办接口 disable 自己，拒绝后不写库、不写审计、保留会话",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#21] 超管不能通过代办接口 enable 自己，拒绝后不写库、不写审计、保留会话",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#22] 普通账号无权代办 disable 他人，检查身份后拒绝且无改动",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#22] 普通账号无权代办 enable 他人，检查身份后拒绝且无改动",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#23] 超管代办 disable 目标不存在时指出 admin_id，不写审计",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#23] 超管代办 enable 目标不存在时指出 admin_id，不写审计",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 enable（本人=true）成功且不写账号和审计，所有登录继续有效",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 disable（本人=true）成功且不写账号和审计，所有登录继续有效",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 enable（本人=false）成功且不写账号和审计，所有登录继续有效",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 disable（本人=false）成功且不写账号和审计，所有登录继续有效",
+    "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#34] 两位超管并发关闭同一账号，两次成功只更新一次并写一条审计"
+  ],
+  "risk_note": "B1-34x (BR-ID-34 细则「登录两步验证开关」, BR-ID-43; owner 2026-12-26; docs/changes/20261226-后台登录两步验证可关闭.md; rulings D10-4633, D10-4647, D10-4648, D10-4653, D10-4654, D10-4655, D10-4657). Strict: it changes the authorization boundary of the console. Migration 0169 adds admin_users.login_2fa_enabled (default on). Only APP_ENV local, test and staging honour the switch; production, a missing or an unknown value is treated as production: login still asks for the second step, sudo and strict still ask for a step-up token, switching off answers 50301. No amount, ledger, payout or order attribution is touched; the branch falls under the money paths through db/migrations only. Known limits, existing mechanisms kept as they are and tracked apart: FU-ADMIN-REVOCATION-ATOMIC, FU-ADMIN-VOID-SAME-SECOND; gaps of the rule tests: FU-B1-34x-SPEC-WAIVER-RACE, FU-B1-34x-SPEC-PASSWORD-SESSION. The branch was moved onto main eee3fc4a9; the last commit before this file merges the previous head only to keep it as an ancestor (its tree is that of its first parent). Not done: a real walk-through in the test environment, which needs its own release approval; the task stays todo until then. The red run and the reviews were run by the orchestrating session and are recorded here from its originals; the reverse checks of modify_existing were run by the implementing session.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "e2be2b656062601ed808b315cab463c4f68e6d9d",
+      "tree": "0bcdf75d94e985b93fba3ca66f38a69dda67d5cc",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-28T03:23:24Z",
+      "finished_at": "2026-12-28T03:25:39Z",
+      "red_tests": [
+        "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] local 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+        "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] test 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+        "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#27] staging 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码",
+        "test/spec/admin/two-factor-optional/bootstrap.int.test.ts > [AC-B1-34x#28] 正式环境引导命令在提问前专门拒绝关闭选项，按参数无效退出",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 正式 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 环境缺失 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#13] 未知环境 即使库中已关，仍要第二步，sudo 和 strict 均须验证且不下发豁免字段",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 正式 本人 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 正式 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 环境缺失 本人 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 环境缺失 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 未知环境 本人 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#14] 未知环境 超管代办 关闭回 50301，无 data，不改账号、审计或会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] local 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] test 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#15] staging 关闭后密码会话免 sudo 和 strict，权限与审计仍生效",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#16] 账号列表、详情和本人信息只为已关闭的账号下发真值",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#17] 测试环境签发的直接登录凭证到正式环境重新判定，拒绝换会话",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] local 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] test 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#30] staging 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] local 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] test 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts > [AC-B1-34x#31] staging 本人免凭证重复关闭成功，不写账号和审计，保留登录",
+        "test/spec/admin/two-factor-optional/headers.test.ts > [AC-B1-34x#1] 五个操作的请求头校验只在两个关闭操作声明二次验证令牌",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#2] 默认开启，只有关闭的账号可以不绑定任何第二因子凭密码登录",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#3] 关闭后同一登录凭证并发兑换只能成功一次，用过后回 10001",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#4] 关闭后登录凭证满五分钟即失效",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#5] 别人用于动态码的登录凭证不能换会话，即使本账号已关闭",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#6] 换会话拒绝夹带另一账号编号，两张有效凭证只能各自登录原账号",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#7] 关闭后初始密码仍须先改，改完直接换会话，开启的账号仍须绑定",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#8] 已过锁定期的关闭账号凭密码登录完成，清零失败次数并清空锁定时间",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#9] 关闭后仍锁定的账号输入正确密码回 10009，不发登录凭证",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#10] 领到 session 凭证后账号被锁，兑换仍回 10009 且不给会话",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#11] 关闭不豁免错码计数，密码和二次验证合计错五次锁定半小时",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#12] 重新开启时没绑定过第二因子，旧密码会话失效，下次先绑定",
+        "test/spec/admin/two-factor-optional/login.int.test.ts > [AC-B1-34x#29] 直接登录凭证兑换时重读所属账号的开关，不能沿用发证时的关闭状态",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] disable（本人=true，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] enable（本人=true，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] disable（本人=false，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#25] enable（本人=false，代办传大写编号）只作废目标的全部会话、登录及二次验证凭证",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] disable（本人=true）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] enable（本人=true）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] disable（本人=false）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#26] enable（本人=false）分别审计操作人、小写目标、改后值和代办原因，保留原有验证方式和权限",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#32] 超管先开启再关闭两步验证，原 session 凭证在五分钟内仍然作废",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts > [AC-B1-34x#33] 账号停用后重新启用，原 session 凭证在五分钟内仍然作废",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#18] 本人 关闭时即使在 sudo 窗口内也必须带 strict 凭证，否则无改动",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#18] 超管代关 关闭时即使在 sudo 窗口内也必须带 strict 凭证，否则无改动",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#19] 超管成功关闭一次即消耗 strict 凭证，重新开启后原凭证不能再关",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因缺失 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因空串 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因全空白 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 disable 原因超过 200 字 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因缺失 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因空串 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因全空白 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#20] 超管代办 enable 原因超过 200 字 拒绝且不改账号",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#21] 超管不能通过代办接口 disable 自己，拒绝后不写库、不写审计、保留会话",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#21] 超管不能通过代办接口 enable 自己，拒绝后不写库、不写审计、保留会话",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#22] 普通账号无权代办 disable 他人，检查身份后拒绝且无改动",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#22] 普通账号无权代办 enable 他人，检查身份后拒绝且无改动",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#23] 超管代办 disable 目标不存在时指出 admin_id，不写审计",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#23] 超管代办 enable 目标不存在时指出 admin_id，不写审计",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 enable（本人=true）成功且不写账号和审计，所有登录继续有效",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 disable（本人=true）成功且不写账号和审计，所有登录继续有效",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 enable（本人=false）成功且不写账号和审计，所有登录继续有效",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#24] 重复 disable（本人=false）成功且不写账号和审计，所有登录继续有效",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts > [AC-B1-34x#34] 两位超管并发关闭同一账号，两次成功只更新一次并写一条审计"
+      ],
+      "expected": [
+        "test/spec/admin/two-factor-optional/bootstrap.int.test.ts",
+        "test/spec/admin/two-factor-optional/environment.int.test.ts",
+        "test/spec/admin/two-factor-optional/headers.test.ts",
+        "test/spec/admin/two-factor-optional/login.int.test.ts",
+        "test/spec/admin/two-factor-optional/revocation.int.test.ts",
+        "test/spec/admin/two-factor-optional/switch.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "b036341f2697af883d5cbda93e422f0f4e02d3415448e11bce3bb757e0ae20eb"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "51f484a543fd61fce1e0657d115c252530549cfcf49fa5a316db17cb9593b46e"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致",
+      "retitle_to": "[AC-CT-24zzzz#8] 五个操作已由 B1-34x 实现：不再登记为 planned，也不在生成的 planned 清单",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致', () => {\n  for (const { id } of routes) {\n    const entry = operations.find((item) => item.id === id);\n    const marker = entry?.op['x-implementation'];\n    const listed = plannedOperations.has(id);\n    expect({ listed, marker }, id).toEqual({ listed: true, marker: 'planned' });\n  }\n});",
+      "after": "it('[AC-CT-24zzzz#8] 五个操作已由 B1-34x 实现：不再登记为 planned，也不在生成的 planned 清单', () => {\n  for (const { id } of routes) {\n    const entry = operations.find((item) => item.id === id);\n    expect(entry, id).toBeDefined();\n    expect(entry?.op, id).not.toHaveProperty('x-implementation');\n    expect(plannedOperations.has(id), id).toBe(false);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: contracts/openapi.yaml and planned-operations.gen.ts put back to the merge base eee3fc4a9 (the five operations planned again); only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话",
+      "reason": "tighten_only",
+      "before": "it('[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话', () => {\n  const op = operations.find((entry) => entry.id === 'adminOpenSession')?.op;\n  const body = resolve(op?.requestBody);\n  expect(body.required).toBe(true);\n  const schema = resolve(jsonSchema(body));\n  expect(schema.required).toStrictEqual(['login_ticket']);\n  expect(Object.keys(object(schema.properties))).toStrictEqual(['login_ticket']);\n  expect(op?.['x-error-codes']).toEqual(expect.arrayContaining([10001]));\n  const response = resolve(object(op?.responses)['200']);\n  expect(jsonSchema(response).$ref).toBe('#/components/schemas/AdminSessionResponse');\n});",
+      "after": "it('[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话', () => {\n  const op = operations.find((entry) => entry.id === 'adminOpenSession')?.op;\n  const body = resolve(op?.requestBody);\n  expect(body.required).toBe(true);\n  const schema = resolve(jsonSchema(body));\n  expect(schema.required).toStrictEqual(['login_ticket']);\n  expect(Object.keys(object(schema.properties))).toStrictEqual(['login_ticket']);\n  expect(op?.['x-error-codes']).toEqual(expect.arrayContaining([10001]));\n  const response = resolve(object(op?.responses)['200']);\n  expect(jsonSchema(response).$ref).toBe('#/components/schemas/AdminSessionResponse');\n  expect(op?.['x-error-codes']).toContain(10009);\n  expect(schema.additionalProperties).toBe(false);\n});",
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: 10009 removed from the x-error-codes of adminOpenSession; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        },
+        {
+          "mutant": "contracts/openapi.yaml: additionalProperties of AdminLoginTicketRequest set to true; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段",
+      "reason": "tighten_only",
+      "before": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n});\n// .each row 1 of 3: { name: 'AdminAccount', field: 'two_factor_off' }",
+      "after": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n  expect(property.enum).toStrictEqual([true]);\n});\n// .each row 1 of 3: { name: 'AdminAccount', field: 'two_factor_off' }",
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: enum [true] removed from AdminAccount.two_factor_off; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段",
+      "reason": "tighten_only",
+      "before": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n});\n// .each row 2 of 3: { name: 'AdminMe', field: 'two_factor_off' }",
+      "after": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n  expect(property.enum).toStrictEqual([true]);\n});\n// .each row 2 of 3: { name: 'AdminMe', field: 'two_factor_off' }",
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: enum [true] removed from AdminMe.two_factor_off; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段",
+      "reason": "tighten_only",
+      "before": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n});\n// .each row 3 of 3: { name: 'AdminMe', field: 'step_up_waived' }",
+      "after": "it.each([\n  { name: 'AdminAccount', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'two_factor_off' },\n  { name: 'AdminMe', field: 'step_up_waived' },\n])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {\n  const schemas = object(object(contract.components).schemas);\n  const schema = resolve(schemas[name]);\n  const property = resolve(object(schema.properties)[field]);\n  expect(property.type).toBe('boolean');\n  expect(schema.required ?? []).not.toContain(field);\n  expect(property.enum).toStrictEqual([true]);\n});\n// .each row 3 of 3: { name: 'AdminMe', field: 'step_up_waived' }",
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: enum [true] removed from AdminMe.step_up_waived; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-two-factor-optional/contract.test.ts",
+      "test": "[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证",
+      "reason": "tighten_only",
+      "before": "it('[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证', () => {\n  const { codes } = yaml('contracts/error-codes.yaml');\n  const entries = Array.isArray(codes) ? codes.map(object) : [];\n  const entry = entries.find((item) => item.code === 50301);\n  expect(entry?.meaning).toEqual(expect.stringContaining('两步验证'));\n});",
+      "after": "it('[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证', async () => {\n  const { codes } = yaml('contracts/error-codes.yaml');\n  const entries = Array.isArray(codes) ? codes.map(object) : [];\n  const entry = entries.find((item) => item.code === 50301);\n  expect(entry?.meaning).toEqual(expect.stringContaining('两步验证'));\n  expect(entry?.retry_kind).toBe('later');\n  expect(entry?.retry_kind_by_operation).toStrictEqual({\n    adminDisableMyTwoFactor: 'never',\n    adminDisableAdminTwoFactor: 'never',\n  });\n  const { errorCodes, errorRetryKindByOperation } =\n    await import('../../../../packages/contracts-ts/src/error-codes.gen.ts');\n  expect(errorCodes[50301].retry_kind).toBe(entry?.retry_kind);\n  expect(errorRetryKindByOperation[50301]).toStrictEqual(entry?.retry_kind_by_operation);\n\n  for (const { id } of strict) {\n    const op = operations.find((item) => item.id === id)?.op;\n    const examples = Object.values(object(op?.responses)).flatMap((response) => {\n      const media = object(object(resolve(response).content)['application/json']);\n      const named = Object.values(object(media.examples)).map((item) => resolve(item).value);\n      return [media.example, ...named].map(object).filter((example) => example.code === 50301);\n    });\n    expect(examples.length, id).toBeGreaterThan(0);\n    for (const example of examples) expect(example, id).not.toHaveProperty('data');\n  }\n\n  for (const { id } of unmarked) {\n    const op = operations.find((item) => item.id === id)?.op;\n    expect(op?.['x-error-codes'], id).toBeInstanceOf(Array);\n    expect(op?.['x-error-codes'], id).not.toContain(50301);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "contracts/error-codes.yaml: retry_kind_by_operation of 50301 gives later for adminDisableAdminTwoFactor; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        },
+        {
+          "mutant": "contracts/openapi.yaml: the 50301 example of the two disable operations carries data: {}; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        },
+        {
+          "mutant": "contracts/openapi.yaml: adminEnableMyTwoFactor declares 50301; only this test of the head version fails, its merge-base version passes; run by the implementing session on its own machine (no database or service needed; 2026-12-28T03:27Z, a disposable clone of a626231be, the head and the merge-base version of this test file side by side, 19 tests each; one mutant at a time)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 5,
+      "note": "Run by the orchestrating session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Round 1 at 4ebc93711: fail, two S1 (revocation in Redis is not atomic with the database commit; a new login within the same second is void), ruled existing mechanisms of main and tracked apart (D10-4655). Round 2 at 4ebc93711: fail, one S1 (stale waiver: a disable request let through while the switch was off still ran after it was switched on again). Round 3 at 1d24e717d: fail, one S1 (stale session: the check under the lock did not look at the account status and the revocation time). Round 4 at 9910ca834: pass, both closed, no finding. Round 5 at a626231be, 2026-12-28T03:23:15Z to 03:24:15Z, incremental after the move onto main eee3fc4a9: pass, no finding; implementation, contract, migration, tests and ledger unchanged."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests written by Codex (gpt-6.3-astra) in three rounds, before the implementation. Reviewed by an independent Claude (tools/agent/claude-run.sh), run by the orchestrating session. Round 1 at bb4a7ead6: fail, four S1 and one S2 (staging expected the wrong way round, ruling D10-4653; missing cases for the waived disable operation, for a stale session ticket and for concurrent changes of one account; login audit). Round 2 at 0b34047ad, 2026-12-27T11:47:19Z to 11:49:05Z: pass, all closed. The rule tests of the task at the spec commit e2be2b656 are byte for byte those of 0b34047ad."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "ee95c0aa6e7898434efa267f3126dced62bfa1c6",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
