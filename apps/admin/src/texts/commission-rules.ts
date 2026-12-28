@@ -95,6 +95,8 @@ export const commissionRulesTexts = {
     total: (n: number): string => `共 ${n} 条`,
     published: (v: string, at: string): string =>
       `已发布 ${v}。${at} 起付款的订单按新比例算，生效前可以撤销。`,
+    publishedNow: (v: string, at: string): string =>
+      `已发布 ${v}，立即生效。${at} 起付款的订单按新比例算。`,
     revokedAfter: (v: string): string => `${v} 已经发布，之后又被撤销了。`,
     gone: (v: string): string => `${v} 不存在，可能已被删除。`,
   },
@@ -159,6 +161,9 @@ export const commissionRulesTexts = {
   params: {
     title: '版本参数',
     effectiveFrom: '生效时间',
+    effectiveMode: '生效方式',
+    effectiveModes: { at: '指定时间', onPublish: '发布后立即生效' },
+    onPublishHint: '发布成功后，新付款的订单就按这一版算。',
     effectiveHint: '到秒，北京时间。这一刻起付款的订单按这一版算。',
     effectivePlaceholder: '选择日期和时间',
     effectiveRequired: '选「指定时间」时要填生效时间',
@@ -177,7 +182,8 @@ export const commissionRulesTexts = {
   editReserves: {
     columns: {
       platform: '平台',
-      current: (base: string): string => `现行值（${base}）`,
+      // 基准版本不一定正在生效（可能还在等生效时间），所以不叫「现行」。
+      base: (base: string): string => `基准值（${base}）`,
       draft: '草稿值',
       change: '变更',
     },
@@ -221,6 +227,8 @@ export const commissionRulesTexts = {
     looking: '正在读最近保存的草稿…',
     lookFailed: '最近保存的草稿没有读出来。',
     none: '最近没有新存的草稿，可以再保存一次。',
+    noneRecent: '最近没有新存的草稿。如果这台电脑的时间不准，也可能漏掉。现在最新的一份草稿是：',
+    noneRecentNext: '不是刚才那份，就可以再保存一次。',
     lookAgain: '重新查',
     open: '打开',
     savedAt: (at: string): string => `保存于 ${at}`,
@@ -287,6 +295,9 @@ export const commissionRulesTexts = {
     effective_not_increasing: (): string =>
       '生效时间没有晚于已发布、未撤销的版本，请改晚一些，或先撤销那个版本',
   } as Readonly<Record<string, (where: string) => string>>,
+  // 发布后立即生效的草稿没有时间可改。撤销待生效的版本后，以它为基准的草稿不能再用，所以要重新起草。
+  notYetInEffect:
+    '还有已发布的版本没到生效时间，这一版不能立即生效。可以改成指定一个更晚的时间；要立即生效，先撤销那个版本，再重新起草',
   problemJoin: ' · ',
   totalRatio: (
     where: string,
@@ -321,6 +332,7 @@ export const commissionRulesTexts = {
       count: '样本订单',
       generatedAt: '生成时间',
       minutes: '有效期',
+      effectiveFrom: '生效时间',
     },
     window: (from: string, to: string): string => `${from} 至 ${to}`,
     windowHint: '近 7 天付款、已经算好分佣的订单。试算只用来核对，不改变任何已经算好的分佣。',
@@ -378,6 +390,9 @@ export const commissionRulesTexts = {
     when: (at: string): string =>
       `${at}（北京时间）起付款的订单，按这一版比例算；在这之前付款的订单不变，已经算好的返利也不会重算。`,
     whenRevoke: '到生效时间之前，可以在列表里撤销这一版。',
+    whenOnPublish:
+      '发布后立即生效：发布成功后付款的订单，按这一版比例算；在这之前付款的订单不变，已经算好的返利也不会重算。',
+    whenOnPublishRevoke: '发布后马上生效，不能撤销；要改回去，就再发一版新的。',
     fields: { base: '基准版本', trial: '试算样本', left: '试算报告剩余' },
     exampleTitle: '举个例子',
     exampleLead: '假设一笔订单联盟给了 10 元佣金（L1 会员自己买、上级也是 L1）：',
@@ -413,6 +428,7 @@ export const commissionRulesTexts = {
       mismatch: '没有发布：这份试算报告不属于当前草稿，请重新试算。',
     },
     invalid: '没有发布：草稿已不满足发布条件（比如生效时间已经过了），请看校验结果。',
+    invalidOnPublish: '没有发布：草稿已不满足发布条件，请看校验结果。',
     stateChanged: (v: string): string => `${v} 的状态已经变了（可能已被发布），请回列表查看。`,
     gone: (v: string): string => `${v} 不存在，可能已被删除。`,
     unknownTitle: '结果未知：没有收到服务器的回应',

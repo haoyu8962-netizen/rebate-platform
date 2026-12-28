@@ -13,8 +13,10 @@ import {
   currentOf,
   derivedStateOf,
   draftsBasedOn,
+  effectiveSecond,
   errorText,
   isMissingVersion,
+  isVersion,
   lastPageWhenPast,
   latestOf,
   listQueryOf,
@@ -415,4 +417,13 @@ it('[F1-08ck-UNIT#25] 最新已发布版本看生效时间，不看版本号，�
   expect(versionAt([early, late], '2026-05-31T23:59:59+08:00')).toBe(early);
   expect(versionAt([early, late], '2026-06-01T00:00:00+08:00')).toBe(late);
   expect(latestOf([])).toBeUndefined();
+});
+
+it('[AC-B2-03zd-UNIT#12] 没有生效时间只对草稿成立，写作「发布后立即生效」；已发布、已撤销的缺了就当读不出', () => {
+  const untimed = version(4, { status: 'draft', effective_from: null });
+  expect(isVersion(untimed)).toBe(true);
+  expect(effectiveSecond(untimed)).toBe('发布后立即生效');
+  expect(countdownText(null, 0)).toBe('');
+  expect(isVersion({ ...untimed, status: 'published' })).toBe(false);
+  expect(isVersion({ ...untimed, status: 'revoked' })).toBe(false);
 });

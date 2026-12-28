@@ -404,7 +404,7 @@ it(
       note: v4.note,
     });
     expect(effective_from).toMatch(/(?:Z|[+-]\d{2}:\d{2})$/);
-    expect(Date.parse(effective_from)).toBe(Date.parse(v4.effective_from));
+    expect(Date.parse(effective_from)).toBe(Date.parse(v4.effective_from ?? ''));
     const order = (list: readonly object[]) => list.map((one) => JSON.stringify(one)).toSorted();
     const sorted = (list: Rule[]) =>
       order(

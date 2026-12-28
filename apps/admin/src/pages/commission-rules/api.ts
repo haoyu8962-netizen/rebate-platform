@@ -19,6 +19,7 @@ import {
   versionDetailOf,
   versionListOf,
   type ListQuery,
+  type PublishedVersion,
   type Version,
   type VersionDetail,
   type VersionList,
@@ -69,7 +70,7 @@ export interface RulesApi {
   /** One trial of a saved draft; it changes no commission. */
   trial(versionId: string): Promise<Trial>;
   /** Resolves only when the answer says that this version is published now. */
-  publish(versionId: string, trialId: string): Promise<Version>;
+  publish(versionId: string, trialId: string): Promise<PublishedVersion>;
 }
 
 export function createRulesApi(getProvider: () => DataProvider): RulesApi {

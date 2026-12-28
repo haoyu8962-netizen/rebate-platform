@@ -86,9 +86,11 @@ function RulesContent({
   const deleted = news?.kind === 'deleted' ? news.versionNo : undefined;
   useEffect(() => {
     if (deleted === undefined) return;
-    void notice.success(
-      commissionRulesTexts.deleteDraft.done(versionLabel({ version_no: deleted })),
-    );
+    // The key: an effect that runs twice (development) still says it once.
+    void notice.success({
+      key: 'deleted',
+      content: commissionRulesTexts.deleteDraft.done(versionLabel({ version_no: deleted })),
+    });
   }, [notice, deleted]);
 
   const address = useListAddress(ADDRESS);
@@ -239,7 +241,7 @@ function RulesContent({
           showIcon
           closable
           role="status"
-          message={t.published(
+          message={(news.onPublish ? t.publishedNow : t.published)(
             versionLabel({ version_no: news.versionNo }),
             beijingSecond(news.effectiveFrom),
           )}

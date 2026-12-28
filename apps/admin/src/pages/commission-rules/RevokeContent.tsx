@@ -4,8 +4,8 @@ import type { ReactElement } from 'react';
 import { commissionRulesTexts } from '../../texts/commission-rules.ts';
 import {
   beijingMinute,
-  beijingSecond,
   countdownText,
+  effectiveSecond,
   versionLabel,
   versionTitle,
   type Version,
@@ -19,10 +19,10 @@ const { listJoin, revoke: t } = commissionRulesTexts;
 function effectText(version: Version, { before, after }: RevokeImpact): string {
   const v = versionLabel(version);
   if (before === undefined) return t.bodyNoneBefore(v);
-  const at = beijingSecond(version.effective_from);
+  const at = effectiveSecond(version);
   return after === undefined
     ? t.body(v, at, versionLabel(before))
-    : t.bodyUntil(v, at, beijingSecond(after.effective_from), versionLabel(before));
+    : t.bodyUntil(v, at, effectiveSecond(after), versionLabel(before));
 }
 
 export function RevokeContent({

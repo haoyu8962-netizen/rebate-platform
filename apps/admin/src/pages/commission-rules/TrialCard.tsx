@@ -72,6 +72,8 @@ export const NO_TRIAL: TrialState = {
 export interface TrialCardProps {
   /** 「v4」. */
   readonly draftText: string;
+  /** When the saved draft takes effect; undefined while there is none. */
+  readonly effective: string | undefined;
   readonly state: TrialState;
   /** Why the report cannot be published with, the local clock's word included. */
   readonly lapse: CardLapse | undefined;
@@ -109,9 +111,9 @@ export function impactText(trial: Trial): string {
       );
 }
 
-/** How long the report counts, from its arrival. */
-export const minutesOf = ({ trial, generatedAt }: TrialRecord): number =>
-  Math.round((Date.parse(trial.expires_at) - generatedAt) / MINUTE_MS);
+/** How long the report counts. Both times are the server's: this computer's clock may be off. */
+export const minutesOf = ({ trial }: TrialRecord): number =>
+  Math.round((Date.parse(trial.expires_at) - Date.parse(trial.sample_to)) / MINUTE_MS);
 
 function Amount({
   row,
@@ -163,7 +165,7 @@ function ReportTable({ trial }: { readonly trial: Trial }): ReactElement {
     key: field,
     title: t.columns[field],
     align: 'right',
-    width: 132,
+    width: 124,
     onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'top' } }),
     render: (_, row) => <Amount row={row} field={field} />,
   });
@@ -171,7 +173,7 @@ function ReportTable({ trial }: { readonly trial: Trial }): ReactElement {
     {
       key: 'platform',
       title: t.columns.platform,
-      width: 88,
+      width: 84,
       rowScope: 'row',
       onCell: () => ({ style: { verticalAlign: 'top' } }),
       render: (_, row) => (row.platform === undefined ? t.total : platformLabel(row.platform)),
@@ -181,7 +183,7 @@ function ReportTable({ trial }: { readonly trial: Trial }): ReactElement {
       key: 'reserveBp',
       title: t.columns.reserveBp,
       align: 'right',
-      width: 112,
+      width: 96,
       onCell: () => ({ style: { whiteSpace: 'nowrap', verticalAlign: 'top' } }),
       render: (_, row) =>
         row.draftReserveBp === undefined ? (
@@ -204,7 +206,7 @@ function ReportTable({ trial }: { readonly trial: Trial }): ReactElement {
       <Table<ReportRow>
         size="middle"
         tableLayout="fixed"
-        style={{ minWidth: 992 }}
+        style={{ minWidth: 924 }}
         rowKey={(row) => row.platform ?? 'total'}
         aria-label={t.title}
         columns={columns}
@@ -217,9 +219,11 @@ function ReportTable({ trial }: { readonly trial: Trial }): ReactElement {
 
 function Report({
   record,
+  effective,
   current,
 }: {
   readonly record: TrialRecord;
+  readonly effective: string | undefined;
   readonly current: Version | undefined;
 }): ReactElement {
   const { trial, generatedAt } = record;
@@ -240,6 +244,9 @@ function Report({
       label: t.fields.minutes,
       value: t.minutes(minutesOf(record)),
     },
+    ...(effective === undefined
+      ? []
+      : [{ key: 'effectiveFrom', label: t.fields.effectiveFrom, value: effective }]),
   ];
   const against = current === undefined ? t.currentNone : t.currentVersion(versionLabel(current));
   return (
@@ -258,6 +265,7 @@ function Report({
 
 export function TrialCard({
   draftText,
+  effective,
   state,
   lapse,
   current,
@@ -278,7 +286,7 @@ export function TrialCard({
         {lapse === undefined ? null : (
           <Alert type="warning" showIcon role="status" message={t.lapses[lapse]} />
         )}
-        <Report record={record} current={current} />
+        <Report record={record} effective={effective} current={current} />
       </>
     );
   else body = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={blocked ?? t.none} />;

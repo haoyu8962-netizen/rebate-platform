@@ -54,7 +54,13 @@ export function cameFromDraftRow(state: unknown): boolean {
 
 /** Router state of the list after a write that left the draft's own page. */
 export type ListNews =
-  | { readonly kind: 'published'; readonly versionNo: number; readonly effectiveFrom: string }
+  | {
+      readonly kind: 'published';
+      readonly versionNo: number;
+      readonly effectiveFrom: string;
+      /** It took effect on publishing: there is nothing left to revoke. */
+      readonly onPublish: boolean;
+    }
   | {
       /** `revokedAfter`, `gone`: what a publication without an answer turned out to be. */
       readonly kind: 'deleted' | 'revokedAfter' | 'gone';
@@ -65,11 +71,11 @@ const stateRecord = (state: unknown): Readonly<Record<string, unknown>> =>
   typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {};
 
 export function listNewsOf(state: unknown): ListNews | undefined {
-  const { kind, versionNo, effectiveFrom } = stateRecord(stateRecord(state)[HANDOVER]);
+  const { kind, versionNo, effectiveFrom, onPublish } = stateRecord(stateRecord(state)[HANDOVER]);
   if (typeof versionNo !== 'number') return undefined;
   if (kind === 'deleted' || kind === 'revokedAfter' || kind === 'gone') return { kind, versionNo };
   return kind === 'published' && typeof effectiveFrom === 'string'
-    ? { kind, versionNo, effectiveFrom }
+    ? { kind, versionNo, effectiveFrom, onPublish: onPublish === true }
     : undefined;
 }
 

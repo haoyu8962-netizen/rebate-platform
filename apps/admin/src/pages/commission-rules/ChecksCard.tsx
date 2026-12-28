@@ -22,6 +22,8 @@ import { groupsOf, reserveOf, ruleOf } from './draft.ts';
 import {
   ORDER_TYPES,
   beijingSecond,
+  effectiveOnPublish,
+  effectiveSecond,
   errorText,
   orderTypeLabel,
   percentOf,
@@ -31,6 +33,7 @@ import {
   versionLabel,
   type Version,
   type VersionContents,
+  type VersionDetail,
 } from './model.ts';
 import { TimeLeft } from './TimeLeft.tsx';
 import { minutesOf, type CardLapse, type TrialRecord } from './TrialCard.tsx';
@@ -47,7 +50,7 @@ export type Checks =
 
 export interface ChecksCardProps {
   /** The saved draft; undefined while there is none. */
-  readonly saved: VersionContents | undefined;
+  readonly saved: VersionDetail | undefined;
   readonly platforms: readonly string[];
   readonly checks: Checks;
   /** The draft is based on the latest published version. */
@@ -88,7 +91,10 @@ function placeOf({ platform, order_type, level }: Problem): string {
     .join(commissionRulesTexts.problemJoin);
 }
 
-export function problemText(problem: Problem): string {
+/** `onPublish`: the draft takes effect on publishing, so there is no time in it to correct. */
+export function problemText(problem: Problem, onPublish: boolean): string {
+  if (onPublish && problem.code === 'effective_not_increasing')
+    return commissionRulesTexts.notYetInEffect;
   const text = Object.hasOwn(problemTexts, problem.code) ? problemTexts[problem.code] : undefined;
   return text === undefined ? t.items.other(problem.code) : text(placeOf(problem));
 }
@@ -121,6 +127,7 @@ function CheckItem({
   result,
   problems = [],
   saved,
+  onPublish,
   onLocate,
 }: {
   readonly name: string;
@@ -129,6 +136,7 @@ function CheckItem({
   readonly result: Result;
   readonly problems?: readonly Problem[];
   readonly saved: VersionContents | undefined;
+  readonly onPublish: boolean;
   readonly onLocate: (target: ProblemTarget) => void;
 }): ReactElement {
   const { token } = theme.useToken();
@@ -148,7 +156,7 @@ function CheckItem({
         </Typography.Text>
       )}
       {problems.map((problem) => {
-        const text = problemText(problem);
+        const text = problemText(problem, onPublish);
         const more = detailOf(problem, saved);
         const target = targetOf(problem);
         return (
@@ -210,6 +218,7 @@ export function ChecksCard({
   const sorted = done === undefined ? undefined : sortProblems(done.problems);
   const groups = groupsOf(platforms);
   const highest = saved === undefined ? undefined : highestTotal(saved);
+  const onPublish = saved !== undefined && effectiveOnPublish(saved);
   const names: Readonly<Record<CheckKey, string>> = {
     rules: t.items.rules(
       saved === undefined ? 0 : groups.filter((group) => ruleOf(saved, group) !== undefined).length,
@@ -238,7 +247,7 @@ export function ChecksCard({
         }),
     ...(latest === undefined
       ? {}
-      : { increasing: t.latest(versionLabel(latest), beijingSecond(latest.effective_from)) }),
+      : { increasing: t.latest(versionLabel(latest), effectiveSecond(latest)) }),
   };
 
   let trialDetail: ReactNode = t.trialNeedsChecks;
@@ -322,6 +331,7 @@ export function ChecksCard({
                 }
                 problems={problems}
                 saved={saved}
+                onPublish={onPublish}
                 onLocate={onLocate}
               />
             );
@@ -329,9 +339,10 @@ export function ChecksCard({
           {sorted?.other.map((problem) => (
             <CheckItem
               key={JSON.stringify(problem)}
-              name={problemText(problem)}
+              name={problemText(problem, onPublish)}
               result="failed"
               saved={saved}
+              onPublish={onPublish}
               onLocate={onLocate}
             />
           ))}
@@ -339,6 +350,7 @@ export function ChecksCard({
             name={latest === undefined ? t.items.baseNone : t.items.base(versionLabel(latest))}
             result={baseIsLatest ? 'passed' : 'failed'}
             saved={saved}
+            onPublish={onPublish}
             onLocate={onLocate}
           />
           <CheckItem
@@ -348,6 +360,7 @@ export function ChecksCard({
               record === undefined ? 'notGenerated' : lapse === undefined ? 'generated' : 'expired'
             }
             saved={saved}
+            onPublish={onPublish}
             onLocate={onLocate}
           />
         </ul>

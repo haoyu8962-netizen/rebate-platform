@@ -640,3 +640,141 @@ it('[F1-08cj-REVIEW-UNIT#2] 间推关闭却存着非零间推比例的草稿：�
   await waitFor(() => expect(page()).toContain('v5'));
   expect(page()).not.toContain('这份草稿存的间推比例不全是 0');
 });
+
+/** Chooses 「生效方式」 in the version's parameters. */
+async function chooseMode(label: string): Promise<void> {
+  await act(async () => {
+    fireEvent.mouseDown(field('生效方式'));
+  });
+  await act(async () => {
+    fireEvent.click(document.querySelector(`.ant-select-item-option[title="${label}"]`)!);
+  });
+}
+const v6 = detail(6, {
+  ...v4,
+  rule_version_id: 'version-6',
+  version_no: 6,
+  effective_from: null,
+});
+const PENDING: Reply = () => ok({ valid: false, problems: [{ code: 'effective_not_increasing' }] });
+
+it('[AC-B2-03zd-UNIT#6] 改成发布后立即生效：不用填时间就能保存，发出去的时间为空；改回来时原来填的还在', async () => {
+  const server = createServer([v4, v2]);
+  server.queued.save.push(saves(server));
+  server.queued.validation.push(PASSES);
+  await mount(server, DRAFT);
+  await waitFor(() => field('生效时间'));
+  const typed = field('生效时间').value;
+  expect(typed).toBe('2026-06-01 00:00:00');
+  await chooseMode('发布后立即生效');
+  expect(screen.queryByLabelText('生效时间')).toBeNull();
+  expect(page()).toContain('发布成功后，新付款的订单就按这一版算。');
+  await chooseMode('指定时间');
+  expect(field('生效时间').value).toBe(typed);
+  expect(button(main(), '保存草稿').disabled).toBe(true);
+  await chooseMode('发布后立即生效');
+  await press(main(), '保存草稿');
+  await waitFor(() => expect(page()).toContain('已保存为新草稿 v5'));
+  expect(server.sent('save').map(({ body }) => body)).toMatchObject([{ effective_from: null }]);
+  // Opened again it is still the same choice, and nothing counts as changed.
+  expect(screen.queryByLabelText('生效时间')).toBeNull();
+  expect(button(main(), '保存草稿').disabled).toBe(true);
+});
+
+it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立即生效、不能撤销，成功后也不说可以撤销', async () => {
+  const server = createServer([v6, v2]);
+  server.queued.validation.push(PASSES);
+  server.queued.trials.push(() => ok(trialData()));
+  await mount(server, `commission-rules/${v6.rule_version_id}`);
+  await waitFor(() => button(main(), '校验'));
+  await press(main(), '校验');
+  await waitFor(() => expect(button(main(), '生成试算报告').disabled).toBe(false));
+  await press(main(), '生成试算报告');
+  await waitFor(() => expect(button(main(), '发布').disabled).toBe(false));
+  expect(page()).toMatch(/生效时间\s*发布后立即生效/);
+  await press(main(), '发布');
+  await waitFor(dialog);
+  expect(textOf(dialog())).toContain('发布后立即生效：发布成功后付款的订单，按这一版比例算');
+  expect(textOf(dialog())).toContain('不能撤销');
+  expect(page()).not.toContain('1970');
+  const at = '2026-03-24T00:00:05+08:00';
+  server.queued.publish.push(() => {
+    const done = { ...v6, status: 'published' as const, effective_from: at, published_at: NOW };
+    server.state.versions = [done, v2];
+    return ok(done);
+  });
+  await press(dialog(), '确认发布');
+  await waitFor(() => expect(page()).toContain('已发布 v6，立即生效。2026-03-24 00:00:05'));
+  expect(page()).not.toContain('生效前可以撤销');
+});
+
+it('[AC-B2-03zd-UNIT#8] 还有版本没到生效时间：说明怎么办，定位到生效方式；改成指定时间后不再标红', async () => {
+  const server = createServer([v6, v7, v2]);
+  server.queued.validation.push(PENDING);
+  await mount(server, `commission-rules/${v6.rule_version_id}`);
+  await waitFor(() => button(main(), '校验'));
+  await press(main(), '校验');
+  await waitFor(() => expect(page()).toContain('还有已发布的版本没到生效时间，这一版不能立即生效'));
+  expect(field('生效方式').getAttribute('aria-invalid')).toBe('true');
+  await press(main(), '定位');
+  expect(document.activeElement).toBe(field('生效方式'));
+  await chooseMode('指定时间');
+  expect(field('生效方式').getAttribute('aria-invalid')).toBeNull();
+  expect(page()).toContain('选「指定时间」时要填生效时间');
+});
+
+it('[AC-B2-03zd-UNIT#9] 保存结果未知又没有刚存的草稿：列出最新的一份让人认，不断言没存上', async () => {
+  const server = createServer([v4, v2]);
+  server.queued.save.push((body) => {
+    void saves(server)(body);
+    const [draft, ...others] = server.state.versions;
+    // This computer's clock is five minutes ahead of the server's.
+    server.state.versions = [{ ...draft!, created_at: '2026-03-23T23:55:00+08:00' }, ...others];
+    return OFFLINE();
+  });
+  await mount(server, DRAFT);
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press(main(), '保存草稿');
+  await waitFor(() => button(main(), '打开'));
+  expect(page()).toContain('如果这台电脑的时间不准');
+  expect(textOf(button(main(), '打开').parentElement!)).toMatch(/^v5/);
+});
+
+it('[AC-B2-03zd-UNIT#10] 重新查还没回来又保存了一次：旧的回答不盖掉这一次的结果', async () => {
+  const server = createServer([v4, v2]);
+  server.queued.save.push(OFFLINE, () => failed(400, 20001, { fields: ['rules.8.r_own_bp'] }));
+  const held = Promise.withResolvers<void>();
+  let hold = false;
+  const { fetch } = server;
+  await mount(
+    {
+      ...server,
+      fetch: async (input, init) => {
+        if (hold && String(input).includes('page_size=5')) await held.promise;
+        return fetch(input, init);
+      },
+    },
+    DRAFT,
+  );
+  await waitFor(() => field(OWN));
+  await type(OWN, '99');
+  await press(main(), '保存草稿');
+  await waitFor(() => button(main(), '重新查'));
+  // The newest draft is the one being edited: nothing was saved after it.
+  await waitFor(() => expect(page()).toContain('最近没有新存的草稿，可以再保存一次'));
+  hold = true;
+  await press(main(), '重新查');
+  await press(main(), '保存草稿');
+  await waitFor(() => expect(page()).toContain('没有保存：标红的地方服务端不接受'));
+  await act(async () => held.resolve());
+  expect(page()).toContain('没有保存：标红的地方服务端不接受');
+  expect(page()).not.toContain('没有收到服务器的回应');
+});
+
+it('[AC-B2-03zd-UNIT#11] 有效期按服务端给的两个时间算，不随本机时钟变', async () => {
+  const server = createServer([v4, v2]);
+  await openPublish(server, '2026-03-24T00:07:00+08:00');
+  expect(textOf(main())).toMatch(/有效期\s*10 分钟/);
+  expect(textOf(main())).toContain('10 分钟内有效');
+});

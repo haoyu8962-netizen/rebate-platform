@@ -15,6 +15,11 @@ export type VersionDetail = Schema<'AdminCommissionRuleVersionDetail'>;
 export type VersionStatus = Schema<'AdminCommissionRuleStatus'>;
 export type Rule = Schema<'AdminCommissionRule'>;
 
+/** A version that is published: it always has its time. */
+export type PublishedVersion = Version & { readonly effective_from: string };
+export const isPublished = (version: Version): version is PublishedVersion =>
+  version.status === 'published' && version.effective_from !== null;
+
 export interface VersionList {
   readonly items: readonly Version[];
   readonly total: number;
@@ -61,7 +66,10 @@ export function isVersion(value: unknown): value is Version {
     Number.isSafeInteger(version_no) &&
     VERSION_STATUSES.some((known) => known === status) &&
     typeof in_effect === 'boolean' &&
-    (status !== 'published' || isTime(effective_from))
+    // Only a draft may have no time: it takes effect on publishing.
+    (effective_from === null
+      ? status === 'draft'
+      : status !== 'published' || isTime(effective_from))
   );
 }
 
@@ -144,7 +152,8 @@ export function hasNote(version: Pick<Version, 'note'>): boolean {
 
 export type DerivedState = 'draft' | 'revoked' | 'inEffect' | 'pending' | 'superseded';
 
-const effectiveMs = (version: Version): number => Date.parse(version.effective_from);
+/** NaN for a draft that takes effect on publishing: it has no time yet. */
+const effectiveMs = (version: Version): number => Date.parse(version.effective_from ?? '');
 
 /** The version in effect among all published ones: the one the server marks, else none. */
 export function currentOf(published: readonly Version[]): Version | undefined {
@@ -265,6 +274,16 @@ export function beijingSecond(iso: string): string {
   return `${date} ${time}`;
 }
 
+/** The draft names no time: it takes effect on publishing (BR-CALC-22). */
+export const effectiveOnPublish = (version: Version): boolean =>
+  version.status === 'draft' && version.effective_from === null;
+
+/** When a version takes effect, to the second in Beijing; the words for a draft without a time. */
+export function effectiveSecond(version: Version): string {
+  if (effectiveOnPublish(version)) return t.params.effectiveModes.onPublish;
+  return version.effective_from === null ? t.dash : beijingSecond(version.effective_from);
+}
+
 /** YYYY-MM-DD HH:mm in Beijing; null shows the dash, unreadable input is shown as is. */
 export function beijingMinute(iso: string | null): string {
   if (iso === null) return t.dash;
@@ -293,7 +312,8 @@ export function countdownOf(effectiveFrom: string, nowMs: number): Countdown {
   return days === 0 ? { kind: 'today', time: beijingParts(at).time } : { kind: 'days', days };
 }
 
-export function countdownText(effectiveFrom: string, nowMs: number): string {
+export function countdownText(effectiveFrom: string | null, nowMs: number): string {
+  if (effectiveFrom === null) return '';
   const left = countdownOf(effectiveFrom, nowMs);
   if (left.kind === 'days') return t.countdown.days(left.days);
   return left.kind === 'today' ? t.countdown.today(left.time) : t.countdown.soon;
