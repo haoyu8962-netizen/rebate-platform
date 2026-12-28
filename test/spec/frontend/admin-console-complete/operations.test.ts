@@ -204,7 +204,7 @@ it.each([
   { permission: 'config.general', own: ORDINARY, other: FUND_TERM, what: '资金用语' },
   { permission: 'content.fund_terms', own: FUND_TERM, other: ORDINARY, what: '普通文案' },
 ])(
-  '[AC-F1-10n-DICT#3] 只有 $permission：$what只读，自己那一类能改；发布的请求里没有不许写的键',
+  '[AC-F1-10n-DICT#3] 只有 $permission：$what 只读，自己那一类能改；发布的请求里没有不许写的键',
   async ({ permission, own, other }) => {
     const url = '/admin/v1/dict-items';
     const server = createServer(

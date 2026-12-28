@@ -194,7 +194,7 @@ it.each([
     has: ['risk.ban', 'risk.freeze'],
   },
 ])(
-  '[AC-F1-10n-APPEAL#5] 对$what的申诉，缺 $lacks（另外两个都有）：不能撤销，仍能维持，不要动态码',
+  '[AC-F1-10n-APPEAL#5] 对 $what 的申诉，缺 $lacks（另外两个都有）：不能撤销，仍能维持，不要动态码',
   async ({ first, has }) => {
     const server = await openAppeal(first, ...has);
     expect(decision('撤销原处理').disabled).toBe(true);
@@ -225,7 +225,7 @@ it.each([
   { what: '订单', needs: 'risk.appeal', first: ORDER_APPEAL, has: [] },
   { what: '被规则拦截的请求', needs: 'risk.appeal', first: blockedAppeal('rule'), has: [] },
 ])(
-  '[AC-F1-10n-APPEAL#6] 对$what的申诉，有 $needs 就能撤销：一次请求就结案、不要动态码',
+  '[AC-F1-10n-APPEAL#6] 对 $what 的申诉，有 $needs 就能撤销：一次请求就结案、不要动态码',
   async ({ first, has }) => {
     const server = await openAppeal(first, ...has);
     expect(decision('撤销原处理').disabled).toBe(false);

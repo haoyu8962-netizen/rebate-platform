@@ -118,7 +118,7 @@ async function pass(server: Server, factor: Factor, write: string): Promise<void
 }
 
 it.each(OPERATIONS)(
-  '[AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：$what要的是短信验证码，不要动态码',
+  '[AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：$what 要的是短信验证码，不要动态码',
   async ({ write, start }) => {
     const server = await start(SMS_ONLY);
     const modal = await stepUpDialog();
@@ -130,7 +130,7 @@ it.each(OPERATIONS)(
 );
 
 it.each(OPERATIONS)(
-  '[AC-F1-10n-FACTOR#2] 两种都有：$what的验证框能换成另一种，换过去后用那一种的码通过',
+  '[AC-F1-10n-FACTOR#2] 两种都有：$what 的验证框能换成另一种，换过去后用那一种的码通过',
   async ({ write, start }) => {
     const server = await start(BOTH);
     // Which one it opens with is not judged here; the field says which one that is.
@@ -149,7 +149,7 @@ it.each(OPERATIONS)(
 );
 
 it.each(OPERATIONS)(
-  '[AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：$what要的是动态码，不去发短信',
+  '[AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：$what 要的是动态码，不去发短信',
   async ({ write, start }) => {
     const server = await start(TOTP_ONLY);
     await pass(server, 'totp', write);

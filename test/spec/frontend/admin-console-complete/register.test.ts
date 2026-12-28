@@ -119,7 +119,7 @@ it.each([
   { way: '用户 UID', value: USER_ID, query: { user_id: USER_ID } },
   { way: '拦截编号', value: BLOCKED_ID, query: { blocked_request_id: BLOCKED_ID } },
 ])(
-  '[AC-F1-10n-REGISTER#1] 按$way查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选',
+  '[AC-F1-10n-REGISTER#1] 按 $way 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选',
   async ({ way, value, query }) => {
     const server = createDesk(['risk.appeal'], { [BLOCKED]: ok(pageOf(blockedRequest())) });
     const form = await openForm(server);
@@ -412,7 +412,7 @@ it(
 );
 
 it(
-  '[AC-F1-10n-REGISTER#9]没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求',
+  '[AC-F1-10n-REGISTER#9] 没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求',
   async () => {
     // The same address for an account that may, so that what is absent below is known to exist.
     await openForm(createDesk(['risk.appeal']));
