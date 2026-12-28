@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import {
   FLOW_TIMEOUT,
   STEP_UP,
+  actions,
   bodyOf,
   click,
   closed,
@@ -100,17 +101,18 @@ it(
 it(
   '[AC-F1-10n-DICT#1] 文案版本冲突（20902）：不重发，填的文案还在，读回线上最新的一版；再发布用新的字典版本',
   async () => {
-    const key = 'order_status_group.credited';
+    // Not a fund term key (specs/fund-term-keys.yaml), so `config.general` may write it.
+    const key = 'help.title';
     const url = '/admin/v1/dict-items';
-    const items = (live: string, version: number) => ({
-      ...(pageOf({ key, class: 'general', default_text: '已结算', text: live, version }) as object),
+    const items = (text: string, version: number) => ({
+      ...(pageOf({ key, class: 'general', default_text: '帮助中心', text, version }) as object),
       dict_version: String(version),
     });
     const server = createServer(
       { permissions: ['config.general'] },
-      { [`GET ${url}`]: ok(items('已到账', 3)) },
+      { [`GET ${url}`]: ok(items('帮助与客服', 3)) },
     );
-    let live = items('已到账', 3);
+    let live = items('帮助与客服', 3);
     for (let read = 0; read < 9; read += 1) {
       server.queue(`GET ${url}`, (request) => ok(live)(request));
     }
@@ -126,7 +128,7 @@ it(
       },
     );
     await open(server, '/config?view=texts');
-    await seen('已到账', main());
+    await seen('帮助与客服', main());
     await press(`修改 ${key}`, main());
     const editor = await dialog('修改文案');
     await type(editor, '新文案', '我的文案');
@@ -160,7 +162,7 @@ it.each(['content.fund_terms', 'content.agreement'])(
     const url = '/admin/v1/dict-items';
     const row = {
       key: 'order_status_group.credited',
-      class: 'general',
+      class: 'fund_terms',
       default_text: '已结算',
       text: '已到账',
       version: 3,
@@ -180,6 +182,63 @@ it.each(['content.fund_terms', 'content.agreement'])(
     await seen('已到账', main());
     await settle();
     expect([...new Set(server.log.slice(before).map(({ key }) => key))]).toEqual([`GET ${url}`]);
+  },
+  FLOW_TIMEOUT,
+);
+
+const ORDINARY = {
+  key: 'help.title',
+  class: 'general',
+  default_text: '帮助中心',
+  text: null,
+  version: null,
+};
+const FUND_TERM = {
+  key: 'order_status_group.credited',
+  class: 'fund_terms',
+  default_text: '已结算',
+  text: null,
+  version: null,
+};
+it.each([
+  { permission: 'config.general', own: ORDINARY, other: FUND_TERM, what: '资金用语' },
+  { permission: 'content.fund_terms', own: FUND_TERM, other: ORDINARY, what: '普通文案' },
+])(
+  '[AC-F1-10n-DICT#3] 只有 $permission：$what只读，自己那一类能改；发布的请求里没有不许写的键',
+  async ({ permission, own, other }) => {
+    const url = '/admin/v1/dict-items';
+    const server = createServer(
+      { permissions: [permission] },
+      {
+        [`GET ${url}`]: (request) => {
+          const { class: wanted, key_prefix: prefix = '' } = request.query;
+          const rows = [ORDINARY, FUND_TERM].filter(
+            (row) => (wanted ?? row.class) === row.class && row.key.startsWith(prefix),
+          );
+          return ok({ ...(pageOf(...rows) as object), dict_version: '3' })(request);
+        },
+        [`PUT ${url}`]: ok({ version: '4', keys: [own.key] }),
+      },
+    );
+    await open(server, '/config?view=texts');
+    // Both are there to read; only one can be changed.
+    await seen(own.key, main());
+    await seen(other.key, main());
+    await waitFor(() => expect(actions(`修改 ${own.key}`, main())).toHaveLength(1));
+    const entries = actions(`修改 ${other.key}`, main()) as HTMLButtonElement[];
+    expect(entries.filter(({ disabled }) => disabled !== true)).toEqual([]);
+    await press(`修改 ${own.key}`, main());
+    const editor = await dialog('修改文案');
+    await type(editor, '新文案', '新的写法');
+    await press('加入待发布', editor);
+    await press('发布', main());
+    await press('确认发布', await dialog('发布文案'));
+    await closed('发布文案');
+    expect(server.writes().map(({ key }) => key)).toEqual([`PUT ${url}`]);
+    expect(bodyOf(server.sent(`PUT ${url}`)[0])).toEqual({
+      changes: [{ key: own.key, text: '新的写法' }],
+      expected_version: '3',
+    });
   },
   FLOW_TIMEOUT,
 );

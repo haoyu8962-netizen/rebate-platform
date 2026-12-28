@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
-import { waitFor, within } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
 import {
-  ADMIN_ID,
+  APPEALS,
+  APPEAL_ID,
+  ORDER_APPEAL,
+  STATEMENT,
+  appeal,
+  blockedAppeal,
+  decision,
+  submitDecision as submit,
+  type Appeal,
+} from './fixtures.ts';
+import {
   FLOW_TIMEOUT,
   IDEMPOTENCY_KEY,
   OTHER_ADMIN_ID,
@@ -28,61 +37,29 @@ import {
   type Server,
 } from './helpers.ts';
 
-type Appeal = Schema<'AdminAppealDetail'>;
-const APPEAL_ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5d01';
-const USER_ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c01';
-const ONE = `/admin/v1/appeals/${APPEAL_ID}`;
+const ONE = `${APPEALS}/${APPEAL_ID}`;
 const CLAIM = `POST ${ONE}/claim`;
 const RESOLVE = `POST ${ONE}/resolve`;
 const TAKE = /^(?:认领|改由我处理)$/;
 
-const appeal = (over: Partial<Appeal> = {}): Appeal => ({
-  appeal_id: APPEAL_ID,
-  user: { user_id: USER_ID, phone_masked: '138****5678' },
-  target_type: 'account',
-  target_id: USER_ID,
-  target_no: USER_ID,
-  request_type: null,
-  prev_risk_state: 'banned',
-  created_at: '2026-11-02T15:00:00+08:00',
-  deadline_at: '2026-11-06T00:00:00+08:00',
-  status: 'processing',
-  handler_id: ADMIN_ID,
-  handler_name: '运营小狸',
-  content: '退款都是商家同意的，请核查。',
-  risk_state: 'appealing',
-  source: 'app',
-  registered_by: null,
-  registered_by_name: null,
-  claimed_at: '2026-11-03T10:00:00+08:00',
-  closed_at: null,
-  row_version: 7,
-  revoke_permission: 'risk.ban',
-  blocked_request: null,
-  risk_hits: [],
-  ...over,
-});
 async function openAppeal(first: Appeal, ...permissions: readonly string[]): Promise<Server> {
   const server = createServer(
     { permissions: ['risk.appeal', ...permissions] },
     { [`GET ${ONE}`]: ok(first) },
   );
   await open(server, `/risk/appeals/${APPEAL_ID}`);
-  await seen('退款都是商家同意的，请核查。', main());
+  await seen(STATEMENT, main());
   return server;
 }
-function decision(name: string): HTMLInputElement {
-  const found = within(main()).queryAllByRole<HTMLInputElement>('radio', {
-    name: new RegExp(`^${name}`),
+/** The appeal as it is answered once closed. */
+const closedAs = (first: Appeal, status: 'upheld' | 'revoked') =>
+  ok({
+    ...first,
+    status,
+    claimed_at: null,
+    closed_at: '2026-11-05T15:30:00+08:00',
+    row_version: first.row_version + 1,
   });
-  expect(found, `one decision ${name}`).toHaveLength(1);
-  return found[0]!;
-}
-/** 【提交结案】 and its confirmation. */
-async function submit(): Promise<void> {
-  await press('提交结案', main());
-  await press('确认结案');
-}
 
 it.each([
   { name: '还没人认领', handler_id: null, handler_name: null, entry: '认领' },
@@ -200,6 +177,71 @@ it(
       { decision: 'upheld', note: '维权记录核实属实', expected_row_version: 9 },
     ]);
     await settle();
+  },
+  FLOW_TIMEOUT,
+);
+
+const FROZEN = appeal({ prev_risk_state: 'frozen', revoke_permission: 'risk.freeze' });
+// The two other points are held each time: a page that takes any of the three for the one asked
+// for, or always asks for the same one, offers 【撤销原处理】 here.
+it.each([
+  { lacks: 'risk.ban', what: '封禁', first: appeal(), has: ['risk.freeze', 'risk.blocklist'] },
+  { lacks: 'risk.freeze', what: '冻结', first: FROZEN, has: ['risk.ban', 'risk.blocklist'] },
+  {
+    lacks: 'risk.blocklist',
+    what: '命中黑名单的请求',
+    first: blockedAppeal('blocklist'),
+    has: ['risk.ban', 'risk.freeze'],
+  },
+])(
+  '[AC-F1-10n-APPEAL#5] 对$what的申诉，缺 $lacks（另外两个都有）：不能撤销，仍能维持，不要动态码',
+  async ({ first, has }) => {
+    const server = await openAppeal(first, ...has);
+    expect(decision('撤销原处理').disabled).toBe(true);
+    expect(decision('维持原处理').disabled).toBe(false);
+    await click(decision('维持原处理'));
+    await type(main(), /^内部说明/, '核实属实');
+    server.queue(RESOLVE, closedAs(first, 'upheld'));
+    await submit();
+    await waitFor(() => expect(actions('提交结案', main())).toEqual([]));
+    expect(server.writes().map(({ key }) => key)).toEqual([RESOLVE]);
+    expect(bodyOf(server.sent(RESOLVE)[0])).toEqual({
+      decision: 'upheld',
+      note: '核实属实',
+      expected_row_version: 7,
+    });
+  },
+  FLOW_TIMEOUT,
+);
+
+// Ban is APPEAL#2, freeze (the one that needs a verification) APPEAL#3.
+it.each([
+  {
+    what: '命中黑名单的请求',
+    needs: 'risk.appeal 加 risk.blocklist',
+    first: blockedAppeal('blocklist'),
+    has: ['risk.blocklist'],
+  },
+  { what: '订单', needs: 'risk.appeal', first: ORDER_APPEAL, has: [] },
+  { what: '被规则拦截的请求', needs: 'risk.appeal', first: blockedAppeal('rule'), has: [] },
+])(
+  '[AC-F1-10n-APPEAL#6] 对$what的申诉，有 $needs 就能撤销：一次请求就结案、不要动态码',
+  async ({ first, has }) => {
+    const server = await openAppeal(first, ...has);
+    expect(decision('撤销原处理').disabled).toBe(false);
+    await click(decision('撤销原处理'));
+    await type(main(), /^内部说明/, '核实为误判');
+    server.queue(RESOLVE, closedAs(first, 'revoked'));
+    await submit();
+    await waitFor(() => expect(actions('提交结案', main())).toEqual([]));
+    expect(server.writes().map(({ key }) => key)).toEqual([RESOLVE]);
+    const [request] = server.sent(RESOLVE);
+    expect(request!.headers.has(PROOF)).toBe(false);
+    expect(bodyOf(request)).toEqual({
+      decision: 'revoked',
+      note: '核实为误判',
+      expected_row_version: 7,
+    });
   },
   FLOW_TIMEOUT,
 );

@@ -136,6 +136,56 @@ it(
   FLOW_TIMEOUT,
 );
 
+it(
+  '[AC-F1-10n-FEEDBACK#2] 当时显示的到手价与返利：分按元显示两位小数，0 就是 ¥0.00，没有返利数写「未显示返利」而不是 0',
+  async () => {
+    const url = '/admin/v1/product-feedbacks';
+    const row = (
+      serial: number,
+      price: number,
+      rebate: number | null,
+    ): Schema<'AdminProductFeedbackListItem'> => ({
+      id: `0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a1${serial}`,
+      platform: 'taobao',
+      product_key: `tb:654321${serial}`,
+      item_ref: null,
+      link_id: `0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b1${serial}`,
+      shown_final_price_fen: price,
+      shown_rebate_fen: rebate,
+      quoted_at: '2026-11-05T10:20:00+08:00',
+      reason: 'rebate',
+      note: `第 ${serial} 条说明`,
+      user_id: null,
+      created_at: '2026-11-05T10:21:00+08:00',
+    });
+    const server = createServer(
+      { permissions: ['feedback.view'] },
+      { [`GET ${url}`]: ok(pageOf(row(1, 1990, 120), row(2, 0, 0), row(3, 2990, null))) },
+    );
+    const range = new URLSearchParams({
+      fb_from: '2026-11-05 10:20:00',
+      fb_to: '2026-11-05 10:22:00',
+    });
+    await open(server, `/agent-traces?${range.toString()}`);
+    await seen('第 3 条说明', main());
+    const line = (serial: number): string => {
+      const found = [...main().querySelectorAll('tbody tr')].filter((node) =>
+        text(node).includes(`第 ${serial} 条说明`),
+      );
+      expect(found, `row ${serial}`).toHaveLength(1);
+      return text(found[0]!).replace(/\s/g, '');
+    };
+    expect(line(1)).toMatch(/到手价[：:]?¥19\.90/);
+    expect(line(1)).toMatch(/返利[：:]?¥1\.20/);
+    expect(line(2)).toMatch(/到手价[：:]?¥0\.00/);
+    expect(line(2)).toMatch(/返利[：:]?¥0\.00/);
+    expect(line(3)).toMatch(/到手价[：:]?¥29\.90/);
+    expect(line(3)).toContain('未显示返利');
+    expect(line(3)).not.toContain('¥0.00');
+  },
+  FLOW_TIMEOUT,
+);
+
 // ---- 退款单（BR-PAY-06；adminListPayRefunds、adminGetPayRefund）----
 it(
   '[AC-F1-10n-REFUND#1] 退款单只读：有退款权限的账号在列表和详情里也没有写入口，不发写请求；详情重新读取这一单',
@@ -180,6 +230,53 @@ it(
     await settle();
     expect(server.writes()).toEqual([]);
     expect(server.sent(STEP_UP)).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10n-REFUND#2] 退款金额：列表里 0 元显示 ¥0.00、非 0 按元显示两位小数，0 元那单的详情也是 ¥0.00',
+  async () => {
+    const row = (serial: number, amount: number): Schema<'AdminPayRefund'> => ({
+      pay_refund_id: `0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7c1${serial}`,
+      target_type: 'pay_order',
+      target_id: `0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7d1${serial}`,
+      out_refund_no: `R2026102109000000001${serial}`,
+      amount_fen: amount,
+      reason_code: 'USER_REQUEST',
+      note: null,
+      status: 'SUCCESS',
+      channel_refund_no: null,
+      operator: ADMIN_ID,
+      created_at: '2026-10-21T09:00:00+08:00',
+      succeeded_at: '2026-10-21T09:05:00+08:00',
+    });
+    const paid = row(1, 1205);
+    const zero = row(2, 0);
+    const server = createServer(
+      { permissions: ['pay.view'] },
+      {
+        'GET /admin/v1/pay-orders': ok(pageOf()),
+        'GET /admin/v1/pay-refunds': ok(pageOf(paid, zero)),
+        [`GET /admin/v1/pay-refunds/${zero.pay_refund_id}`]: ok(zero),
+      },
+    );
+    await open(server, '/pay-orders');
+    await tab('退款单');
+    await seen('¥12.05', main());
+    const line = ({ out_refund_no: number }: Schema<'AdminPayRefund'>): string => {
+      const found = [...main().querySelectorAll('tbody tr')].filter((node) =>
+        text(node).includes(number),
+      );
+      expect(found, `row ${number}`).toHaveLength(1);
+      return text(found[0]!);
+    };
+    expect(line(paid)).toContain('¥12.05');
+    expect(line(zero)).toContain('¥0.00');
+    await press(new RegExp(`^详情 .*${zero.out_refund_no}$`), main());
+    const drawer = await dialog(`退款单 ${zero.out_refund_no}`);
+    await seen('¥0.00', drawer);
+    expect(text(drawer)).not.toContain('¥12.05');
   },
   FLOW_TIMEOUT,
 );

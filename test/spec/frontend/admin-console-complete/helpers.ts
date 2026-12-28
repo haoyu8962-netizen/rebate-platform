@@ -19,6 +19,7 @@ export const NOW = '2026-11-05T15:30:00+08:00';
 export const ADMIN_ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01';
 export const OTHER_ADMIN_ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b02';
 export const STEP_UP = 'POST /admin/v1/auth/step-up';
+export const SMS_CODES = 'POST /admin/v1/auth/step-up/sms-codes';
 const ME = 'GET /admin/v1/me/permissions';
 const TRACE_ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b';
 /** What the page may say of a write it knows nothing definite about: never that it failed. */
@@ -55,6 +56,17 @@ export interface Account {
   readonly permissions?: readonly string[];
   readonly isSuper?: boolean;
   readonly verifyPhone?: string | null;
+  /** No authenticator bound; the server then sends `totp_unbound: true` (absent = bound). */
+  readonly totpUnbound?: boolean;
+}
+
+export type Factor = NonNullable<Schema<'AdminStepUpRequest'>['method']>;
+export const TOTP_CODE = '123456';
+export const SMS_CODE = '654321';
+/** The factor a step-up request asks for: `method`, or its legacy name `tier` without it. */
+export function factorOf(request: Sent): Factor | undefined {
+  const body = JSON.parse(request.raw ?? '{}') as Partial<Schema<'AdminStepUpRequest'>>;
+  return body.method ?? body.tier;
 }
 
 /**
@@ -70,27 +82,46 @@ export function createServer(
   const unexpected: string[] = [];
   const queued = new Map<string, Reply[]>();
   let proofs = 0;
+  /** The SMS code of this account: none sent, one that can be used, or one already used. */
+  let sms: 'none' | 'live' | 'used' = 'none';
+  const phone = account.verifyPhone ?? null;
+  const phoneMissing = refused(403, 10003, { reason: 'verify_phone_missing' });
   const me = {
     admin_id: ADMIN_ID,
     username: 'ops-yi',
     display_name: '运营小狸',
     is_super: account.isSuper ?? false,
-    verify_phone_masked: account.verifyPhone ?? null,
+    verify_phone_masked: phone,
     permissions: (account.permissions ?? []).map((key) => ({
       key,
       step_up_tier: null,
       step_up_operations: [],
     })),
+    ...(account.totpUnbound === true ? { totp_unbound: true } : {}),
   };
   const known: Record<string, Reply> = {
     [ME]: ok(me),
+    [SMS_CODES]: (request) => {
+      if (phone === null) return phoneMissing(request);
+      sms = 'live';
+      return ok({ resend_after_sec: 60, expires_in_sec: 300 })(request);
+    },
     [STEP_UP]: (request) => {
-      const body = JSON.parse(request.raw ?? '{}') as Schema<'AdminStepUpRequest'>;
-      if (body.tier !== 'totp' || body.code !== '123456') return refused(400, 20002)(request);
+      const { code } = JSON.parse(request.raw ?? '{}') as Schema<'AdminStepUpRequest'>;
+      const factor = factorOf(request);
+      if (factor === undefined) return refused(400, 20001, { fields: ['method'] })(request);
+      if (factor === 'sms') {
+        if (phone === null) return phoneMissing(request);
+        if (sms === 'none' || code !== SMS_CODE) return refused(400, 20002)(request);
+        if (sms === 'used') return refused(400, 20003)(request);
+        sms = 'used';
+      } else if (account.totpUnbound === true || code !== TOTP_CODE) {
+        return refused(400, 20002)(request);
+      }
       proofs += 1;
       return ok({
         step_up_token: `proof-${proofs}`,
-        tier: 'totp',
+        tier: factor,
         expire_at: '2099-01-01T00:00:00Z',
       })(request);
     },
@@ -281,9 +312,14 @@ export const closed = (title: string): Promise<void> =>
 export const STEP_UP_TITLE = '二次验证 · 动态码';
 export async function verify(): Promise<void> {
   const modal = await dialog(STEP_UP_TITLE);
-  await type(modal, '动态码', '123456');
+  await type(modal, '动态码', TOTP_CODE);
   await press('验证并继续', modal);
 }
+/** The verification dialogs open now, whichever factor they ask for. */
+export const stepUpDialogs = (): HTMLElement[] =>
+  [...document.querySelectorAll<HTMLElement>('.ant-modal-title')]
+    .filter((node) => text(node).startsWith('二次验证'))
+    .map((node) => node.closest<HTMLElement>('.ant-modal')!);
 /** Lets answers already given, and whatever they start, run out. */
 export async function settle(): Promise<void> {
   await act(async () => {

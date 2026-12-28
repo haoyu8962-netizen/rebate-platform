@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
+import { inspect } from 'node:util';
 import { cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
-import { expect, it } from 'vitest';
-import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { detail } from '../admin-users/fixtures.ts';
+import { ADMINS, ONE_ADMIN as ONE, account, openAccount, permissionBox } from './fixtures.ts';
 import {
   ADMIN_ID,
   FLOW_TIMEOUT,
-  OTHER_ADMIN_ID,
   PROOF,
   STEP_UP,
   STEP_UP_TITLE,
@@ -21,10 +21,10 @@ import {
   field,
   main,
   ok,
-  only,
   open,
   pageOf,
   press,
+  refused,
   seen,
   settle,
   text,
@@ -34,26 +34,9 @@ import {
 } from './helpers.ts';
 
 // ---- 后台账号（BR-ID-34、BR-ID-43；adminCreateAdmin 等）----
-type Account = Schema<'AdminAccount'>;
-const ADMINS = '/admin/v1/admins';
 const PASSWORD = 'example-initial-password';
 const COPY_PASSWORD = 'example-one-time-password';
 const OWNER = { isSuper: true };
-const account = (over: Partial<Account> = {}): Account => ({
-  admin_id: OTHER_ADMIN_ID,
-  username: 'cs.xiaoli',
-  display_name: '客服小狸',
-  is_super: false,
-  status: 'active',
-  totp_bound: true,
-  verify_phone_masked: null,
-  locked_until: null,
-  permissions: ['order.view', 'user.lookup'],
-  created_at: '2026-10-12T10:00:00+08:00',
-  row_version: 4,
-  ...over,
-});
-const ONE = `${ADMINS}/${OTHER_ADMIN_ID}`;
 async function openAdmins(): Promise<Server> {
   const server = createServer(OWNER, {
     [`GET ${ADMINS}`]: ok(pageOf(account())),
@@ -63,11 +46,33 @@ async function openAdmins(): Promise<Server> {
   await seen('cs.xiaoli', main());
   return server;
 }
-/** First red of ADMIN#2, #3 and #5: `only` expects one link of that name in the list. */
-async function openAccount(username = 'cs.xiaoli'): Promise<HTMLElement> {
-  const links = () => within(main()).queryAllByRole('link', { name: username });
-  await click(await only(links, `link ${username}`));
-  return dialog(`账号 ${username}`);
+/** The items of the 【更多】 that is open now. */
+const menuItems = (): Element[] => [
+  ...document.querySelectorAll('.ant-dropdown:not(.ant-dropdown-hidden) [role="menuitem"]'),
+];
+/** The entries a drawer offers, those under its 【更多】 included. */
+async function entriesOf(drawer: HTMLElement): Promise<string> {
+  await settle();
+  const names = actions(/./, drawer).map((node) => text(node));
+  const [more] = actions('更多', drawer);
+  if (more !== undefined) {
+    await click(more);
+    await waitFor(() => expect(menuItems().length).toBeGreaterThan(0));
+    names.push(...menuItems().map((node) => text(node)));
+  }
+  return names.join('|');
+}
+/** Presses an entry of the drawer, wherever it stands: on the drawer or under 【更多】. */
+async function enter(name: string, drawer: HTMLElement): Promise<void> {
+  await waitFor(() =>
+    expect([...actions(name, drawer), ...actions('更多', drawer)].length).toBeGreaterThan(0),
+  );
+  if (actions(name, drawer).length > 0) {
+    await press(name, drawer);
+    return;
+  }
+  if (menuItems().length === 0) await press('更多', drawer);
+  await pick(name);
 }
 async function pick(name: string): Promise<void> {
   const item = await waitFor(() => {
@@ -134,17 +139,9 @@ it(
     );
     await openAccount();
     await press('调整权限点');
-    const box = (code: string) =>
-      waitFor(() => {
-        const found = [
-          ...document.querySelectorAll<HTMLInputElement>('.ant-modal input[type="checkbox"]'),
-        ].filter((node) => text(node.closest('label')!).includes(code));
-        expect(found, `permission ${code}`).toHaveLength(1);
-        return found[0]!;
-      });
-    expect((await box('fund.view')).checked).toBe(true);
-    await click(await box('order.claim'));
-    await click(await box('user.lookup'));
+    expect((await permissionBox('fund.view')).checked).toBe(true);
+    await click(await permissionBox('order.claim'));
+    await click(await permissionBox('user.lookup'));
     const save = `PUT ${ONE}/permissions`;
     server.queue(save, ok(account({ permissions: ['order.view'], row_version: 7 })));
     await press('验证并保存');
@@ -213,7 +210,7 @@ it(
 );
 
 it(
-  '[AC-F1-10n-ADMIN#5] 超管账号的抽屉：看别的超管只能重置动态码（写原因、先过动态码），看自己没有任何写入口',
+  '[AC-F1-10n-ADMIN#5] 超管账号的抽屉：看别的超管能重置动态码（写原因、先过动态码），没有停用、权限点、初始密码与改名；看自己没有重置、停用与权限点',
   async () => {
     const bound = { is_super: true, permissions: [], totp_bound: true };
     const mine = account({ ...bound, admin_id: ADMIN_ID, username: 'ops-yi' });
@@ -225,15 +222,20 @@ it(
     });
     await open(server, '/admins');
     await seen('super.two', main());
-    const entries = (drawer: HTMLElement) =>
-      actions(/^(?!关闭|Close)./, drawer).map((node) => text(node));
+    // The contract refuses these for every super admin (10403, 「不可修改」), one's own account
+    // included; the reset is refused for one's own account only. Other entries are not judged.
+    const refusedForSuper = /停用账号|调整权限点|重新生成初始密码|修改名称/;
     const own = await openAccount('ops-yi');
-    expect(entries(own)).toEqual([]);
+    const mineOffered = await entriesOf(own);
+    expect(mineOffered).not.toMatch(refusedForSuper);
+    expect(mineOffered).not.toContain('重置动态码');
     await click(own.querySelector('.ant-drawer-close')!);
     await closed('账号 ops-yi');
     const drawer = await openAccount('super.two');
-    expect(entries(drawer)).toEqual(['重置动态码']);
-    await press('重置动态码', drawer);
+    const offered = await entriesOf(drawer);
+    expect(offered).toContain('重置动态码');
+    expect(offered).not.toMatch(refusedForSuper);
+    await enter('重置动态码', drawer);
     const modal = await dialog('重置动态码');
     await press('验证并重置', modal);
     await settle();
@@ -247,6 +249,125 @@ it(
     expect(server.writes().map(({ key }) => key)).toEqual([STEP_UP, reset]);
     expect(bodyOf(server.sent(reset)[0])).toEqual({ reason: '当面核实本人' });
     expect(server.sent(reset)[0]!.headers.get(PROOF)).toBe('proof-1');
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10n-ADMIN#6] 同一会话连着保存两次权限点：每次都先过一次验证，两次请求带的凭证不同',
+  async () => {
+    const save = `PUT ${ONE}/permissions`;
+    let current = account();
+    const server = createServer(OWNER, {
+      [`GET ${ADMINS}`]: (request) => ok(pageOf(current))(request),
+      [`GET ${ONE}`]: (request) => ok(current)(request),
+      [save]: (request) => {
+        if (!request.headers.has(PROOF)) return refused(403, 10003, { tier: 'strict' })(request);
+        const { permissions } = bodyOf(request) as { permissions: string[] };
+        current = account({ permissions, row_version: (current.row_version ?? 0) + 1 });
+        return ok(current)(request);
+      },
+    });
+    await open(server, '/admins');
+    await seen('cs.xiaoli', main());
+    for (const [round, code] of ['order.claim', 'fund.view'].entries()) {
+      if (dialogs('账号 cs.xiaoli').length === 0) await openAccount();
+      await press('调整权限点');
+      await click(await permissionBox(code));
+      await press('验证并保存');
+      // Asked again the second time as well, before anything is sent.
+      await dialog(STEP_UP_TITLE);
+      expect(server.sent(save)).toHaveLength(round);
+      await verify();
+      await waitFor(() => expect(server.sent(save)).toHaveLength(round + 1));
+      await waitFor(() => expect(actions('验证并保存')).toEqual([]));
+      await settle();
+    }
+    expect(server.writes().map(({ key }) => key)).toEqual([STEP_UP, save, STEP_UP, save]);
+    const proofs = server.sent(save).map(({ headers }) => headers.get(PROOF));
+    expect(proofs).toEqual(['proof-1', 'proof-2']);
+  },
+  FLOW_TIMEOUT,
+);
+
+const REGENERATE = `POST ${ONE}/initial-password`;
+/** An account whose holder has not signed in yet. */
+const FRESH = account({ totp_bound: false, permissions: [] });
+const regenerated = ok({ account: { ...FRESH, row_version: 5 }, initial_password: PASSWORD });
+async function openFreshAccount(): Promise<Server> {
+  const server = createServer(OWNER, {
+    [`GET ${ADMINS}`]: ok(pageOf(FRESH)),
+    [`GET ${ONE}`]: ok(FRESH),
+  });
+  await open(server, '/admins');
+  await seen('cs.xiaoli', main());
+  return server;
+}
+/** 【重新生成初始密码】 as far as the verification. */
+async function askForPassword(): Promise<void> {
+  await enter('重新生成初始密码', dialogs('账号 cs.xiaoli')[0] ?? (await openAccount()));
+  await press('验证并生成', await dialog('重新生成初始密码'));
+  await dialog(STEP_UP_TITLE);
+}
+/** What an address or a storage would keep. */
+const kept = (): string =>
+  window.location.href +
+  JSON.stringify([window.history.state, { ...window.sessionStorage }, { ...window.localStorage }]);
+
+it(
+  '[AC-F1-10n-ADMIN#7] 重新生成初始密码：先验证再请求；密码只显示一次，不进地址、存储与控制台日志',
+  async () => {
+    const printed: string[] = [];
+    for (const level of ['debug', 'info', 'log', 'warn', 'error'] as const) {
+      const spy = vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        printed.push(inspect(args, { depth: 6 }));
+      });
+      onTestFinished(() => spy.mockRestore());
+    }
+    const server = await openFreshAccount();
+    server.queue(REGENERATE, regenerated);
+    await askForPassword();
+    expect(server.writes()).toEqual([]);
+    await verify();
+    const result = await dialog('新的初始密码');
+    await seen(PASSWORD, result);
+    expect(kept()).not.toContain(PASSWORD);
+    expect(server.writes().map(({ key }) => key)).toEqual([STEP_UP, REGENERATE]);
+    const [request] = server.sent(REGENERATE);
+    expect(request!.headers.get(PROOF)).toBe('proof-1');
+    // The contract has no request body here.
+    expect(bodyOf(request) ?? {}).toEqual({});
+    await press('已记录，关闭', result);
+    await closed('新的初始密码');
+    await settle();
+    nowhere(PASSWORD);
+    expect(printed.join('\n')).not.toContain(PASSWORD);
+    expect(server.sent(REGENERATE)).toHaveLength(1);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10n-ADMIN#8] 本人已改过密码或已绑定（20902）：重新读取账号、不自动重发，不显示密码，上一次生成的也不再出现',
+  async () => {
+    const server = await openFreshAccount();
+    const conflict = refused(409, 20902, { resource: 'admin_account' });
+    server.queue(REGENERATE, regenerated, conflict);
+    await askForPassword();
+    await verify();
+    await press('已记录，关闭', await dialog('新的初始密码'));
+    await closed('新的初始密码');
+    await askForPassword();
+    await verify();
+    await waitFor(() => expect(server.sent(REGENERATE)).toHaveLength(2));
+    const answered = server.log.indexOf(server.sent(REGENERATE)[1]!);
+    const readAgain = () =>
+      server.log.slice(answered).some(({ key }) => key.startsWith(`GET ${ADMINS}`));
+    await waitFor(() => expect(readAgain(), 'the account is read again').toBe(true));
+    await settle();
+    expect(dialogs('新的初始密码')).toEqual([]);
+    nowhere(PASSWORD);
+    expect(server.sent(REGENERATE)).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
