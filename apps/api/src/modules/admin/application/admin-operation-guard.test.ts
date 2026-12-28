@@ -175,3 +175,18 @@ it('[AC-B1-18l-UNIT#8] the operationId comes from the matched contract route unl
   expect(s.seen[2]).not.toHaveProperty('operationId');
   expect(business).toHaveBeenCalledTimes(3);
 });
+
+it('[AC-B1-34x-UNIT#11] the waiver of the request check reaches the guard; any value but true does not', async () => {
+  const s = setup();
+  const business = vi.fn(async () => OK);
+  const withWaiver = (stepUpWaived: unknown) => ({
+    ...s.request,
+    adminPrincipal: { ...s.request.adminPrincipal, stepUpWaived },
+  });
+  await s.port.run({ request: withWaiver(true), permission: 'x.y' }, business);
+  expect(s.seen[0]!.principal).toMatchObject({ stepUpWaived: true });
+  for (const value of [false, 'true', 1, undefined]) {
+    await s.port.run({ request: withWaiver(value), permission: 'x.y' }, business);
+    expect(s.seen.at(-1)!.principal).not.toHaveProperty('stepUpWaived');
+  }
+});

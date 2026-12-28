@@ -105,3 +105,26 @@ it('[AC-F1-06m] a verify phone that does not decrypt under its context fails ins
   const { read } = reader([bad]);
   await expect(read.get(APP, bad.id)).rejects.toThrow('context mismatch');
 });
+
+it('[AC-B1-34x-UNIT#14] twoFactorOff is present only for a switched-off account where the environment honours it', async () => {
+  const views = async (login2faEnabled: boolean | undefined, appEnv?: string) => {
+    const directory = {
+      byId: async () => row(login2faEnabled === undefined ? {} : { login2faEnabled }),
+    } as unknown as AdminDirectory;
+    return await createAdminAccountsReader({
+      clock: new FixedClock(NOW),
+      directory,
+      crypto: { decrypt: () => '' },
+      ...(appEnv === undefined ? {} : { appEnv }),
+    }).get(APP, row().id);
+  };
+  expect(await views(false, 'staging')).toMatchObject({ twoFactorOff: true, totpBound: false });
+  for (const [enabled, env] of [
+    [true, 'staging'],
+    [undefined, 'staging'],
+    [false, 'prod'],
+    [false, undefined],
+  ] as const) {
+    expect(await views(enabled, env)).not.toHaveProperty('twoFactorOff');
+  }
+});

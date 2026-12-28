@@ -117,6 +117,7 @@ export interface AdminUsers {
   id: string;
   is_super: boolean;
   locked_until: Timestamp | null;
+  login_2fa_enabled: Generated<boolean>;
   login_name: string;
   password_hash: string;
   password_must_change: Generated<boolean>;

@@ -28,7 +28,6 @@ import {
   type AdminPrincipal,
   type CheckedRequest,
 } from '../../../platform/index.ts';
-import type { AdminAccountView } from '../../application/admin-accounts-read.ts';
 import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
 import type {
   AdminVerifyPhoneService,
@@ -39,12 +38,11 @@ import type {
 } from '../../application/admin-verify-phone.ts';
 import type { AdminStepUpGate } from '../../application/permission-guard.ts';
 import { ADMIN_STEP_UP_GATE, ADMIN_VERIFY_PHONE } from '../../application/tokens.ts';
-import { adminStepUpTierOf } from '../../domain/step-up-catalog.ts';
+import { runStepped, toAccount } from './admin-account.ts';
 
 type SendResponse = Schema<'SendSmsCodeResponse'>;
 type MineResponse = Schema<'AdminVerifyPhoneResponse'>;
 type AccountResponse = Schema<'AdminAccountResponse'>;
-type Account = Schema<'AdminAccount'>;
 
 /** Fallback texts (clients show their dictionary text error.<code>). */
 const MESSAGES = Object.freeze({
@@ -81,22 +79,6 @@ function callerOf(request: VerifyPhoneRequest): VerifyPhoneCaller {
     appId: principal.appId,
     adminId: principal.adminId,
     ip: typeof request.ip === 'string' && request.ip.length > 0 ? request.ip : null,
-  };
-}
-
-function toAccount(view: AdminAccountView): Account {
-  return {
-    admin_id: view.adminId,
-    username: view.username,
-    ...(view.displayName === null ? {} : { display_name: view.displayName }),
-    is_super: view.isSuper,
-    status: view.status as Account['status'],
-    totp_bound: view.totpBound,
-    verify_phone_masked: view.verifyPhoneMasked,
-    locked_until: view.lockedUntil === null ? null : view.lockedUntil.toISOString(),
-    permissions: view.permissions,
-    created_at: view.createdAt.toISOString(),
-    row_version: view.rowVersion,
   };
 }
 
@@ -163,19 +145,7 @@ export class AdminVerifyPhoneController {
     operationId: string,
     write: () => Promise<T>,
   ): Promise<T> {
-    const tier = adminStepUpTierOf(operationId);
-    if (tier === null) return await write();
-    const principal = principalOf(request);
-    let response: T | undefined;
-    await this.gate.run(
-      { principal, tier, operationId, headers: request.headers, traceId: request.id },
-      async () => {
-        response = await write();
-        return { statusCode: 200, body: response };
-      },
-    );
-    if (response === undefined) throw new Error('admin: step-up gate returned without an answer');
-    return response;
+    return await runStepped(this.gate, request, () => principalOf(request), operationId, write);
   }
 
   /** Runs `send` and maps its answer (BR-ID-34: sending is none, no step-up); a refusal is thrown. */

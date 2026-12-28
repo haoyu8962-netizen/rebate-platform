@@ -31,7 +31,7 @@ import type {
   SendStepUpSmsResult,
   StepUpResult,
 } from '../../application/admin-step-up.ts';
-import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
+import { ADMIN_MESSAGES, isStepUpWaived } from '../../application/admin-check.ts';
 import { verifyPhoneMissing } from '../../application/permission-guard.ts';
 import { ADMIN_STEP_UP } from '../../application/tokens.ts';
 import { logTotpReplay, type TotpReplayLog } from './auth.controller.ts';
@@ -71,6 +71,7 @@ function caller(request: AdminRequest<unknown>): AdminCaller {
     adminId: principal.adminId,
     sessionId: principal.sessionId,
     ip: request.ip,
+    ...(isStepUpWaived(principal) ? { stepUpWaived: true } : {}),
   };
 }
 
@@ -194,6 +195,9 @@ export class AdminStepUpController {
             tier: item.tier,
           })),
         })),
+        // Sent only when true (contract): absent is today's behaviour.
+        ...(me.two_factor_off === true ? { two_factor_off: true as const } : {}),
+        ...(me.step_up_waived === true ? { step_up_waived: true as const } : {}),
       },
       trace_id: request.id,
     };
