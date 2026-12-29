@@ -46,6 +46,7 @@ import {
   isPhone,
   noteLength,
   noteProblem,
+  platformLabel,
   rebateStatusLabel,
   requestTypeLabel,
   type AppealDetail,
@@ -470,6 +471,12 @@ function Results({
       title: t.orderColumns.no,
       width: 208,
       render: (_, row) => <IdText value={row.sub_order_id} full copyable={false} />,
+    },
+    {
+      key: 'platform',
+      title: t.orderColumns.platform,
+      width: 88,
+      render: (_, row) => platformLabel(row.platform),
     },
     {
       key: 'title',

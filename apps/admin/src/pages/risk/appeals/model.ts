@@ -96,6 +96,7 @@ const dictLabel = (kind: string, code: string): string => {
 export const statusLabel = (code: string): string => dictLabel('appeal_status', code);
 export const riskStateLabel = (code: string | null): string =>
   code === null ? t.dash : dictLabel('risk_state', code);
+export const platformLabel = (code: string): string => dictLabel('platform', code);
 export const rebateStatusLabel = (code: string): string => dictLabel('rebate_status', code);
 export const sourceLabel = (code: string): string => named(t.sources, code);
 export const refLabel = (code: string): string => named(t.refs, code);

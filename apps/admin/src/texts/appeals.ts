@@ -179,7 +179,7 @@ export const appealsTexts = {
     reasonPlaceholder: '写明联系渠道与核实方式',
     submit: '登记',
     cancel: '取消',
-    orderColumns: { no: '订单号', title: '商品', status: '返利状态' },
+    orderColumns: { no: '订单号', platform: '平台', title: '商品', status: '返利状态' },
     errors: {
       uid: '请输入完整的用户 UID',
       orderId: '请输入完整的订单 ID',
