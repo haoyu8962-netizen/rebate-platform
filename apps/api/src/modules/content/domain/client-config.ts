@@ -15,6 +15,7 @@ import { effectiveAiConsentVersion, type AiConsentVersionKey } from './ai-consen
 import type { ConfigReport, ConfigValues } from './config-values.ts';
 import { isDedicatedConfigKey } from './dedicated-config-keys.ts';
 import { deriveInviteEligibilityDays } from './invite-eligibility.ts';
+import { killSwitchDescriptor } from './kill-switch.ts';
 
 export type ClientConfig = Schema<'Config'>;
 type PlatformCode = Schema<'PlatformCode'>;
@@ -298,7 +299,10 @@ export function isSwitchOn(value: unknown): boolean {
   return value === true || value === 'on';
 }
 
-/** on when convert is on; else maintenance only for off_reason exactly 'maintenance'. */
+/**
+ * on when convert is on; else maintenance only for off_reason exactly 'maintenance'. `enabled` is
+ * the value in effect: the caller resolves an absent key to its registered default first.
+ */
 export function purchaseStatus(enabled: unknown, offReason: unknown): PurchaseStatus {
   if (isSwitchOn(enabled)) return 'on';
   return offReason === 'maintenance' ? 'maintenance' : 'not_launched';
@@ -444,8 +448,12 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
   const platformStatus = {} as Record<PlatformCode, PurchaseStatus>;
   const searchStatuses = {} as Record<PlatformCode, SearchStatus>;
   for (const platform of PLATFORM_CODES) {
+    // B1-06zz (BR-PROD-10): an absent key takes its registered default; an invalid value is off.
+    const convertKey = `convert.enabled.${platform}`;
     platformStatus[platform] = purchaseStatus(
-      switchValue(`convert.enabled.${platform}`, (v) => isBoolean(v) || v === 'on'),
+      values.has(convertKey)
+        ? switchValue(convertKey, (v) => isBoolean(v) || v === 'on')
+        : killSwitchDescriptor(convertKey)?.default,
       switchValue(
         `convert.off_reason.${platform}`,
         (v) => v === 'maintenance' || v === 'not_launched',

@@ -26,15 +26,11 @@ import {
   type UnionPidService,
   type UnionRegistry,
 } from '../../union/index.ts';
-import {
-  CONVERT_CACHE_TTL_SEC,
-  MAX_CONVERT_CACHE_TTL_SEC,
-  intSetting,
-  isSwitchOn,
-} from '../domain/rules.ts';
+import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
 import {
+  convertEnabled,
   convertOffReasonKey,
   convertPausedData,
   type ConvertPausedData,
@@ -546,18 +542,13 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
     return at.toISOString();
   }
 
-  async function switchOn(appId: string, key: string): Promise<boolean> {
-    const value = await config.configValue(appId, key);
-    return isSwitchOn(value?.value);
-  }
-
   async function admit(owner: LinkOpenAdmitted): Promise<void> {
     const { platform, app_id: appId } = owner.link;
     if (platform !== 'jd' && platform !== 'pdd') {
       // TODO(规划/11 §4.5): 淘宝百川打开指令 — blocked on B1-06f。
       throw paused('linking: platform conversion not available');
     }
-    if (!(await switchOn(appId, `convert.enabled.${platform}`))) {
+    if (!(await convertEnabled(config, appId, platform))) {
       throw paused(
         'linking: platform conversion switched off',
         await convertPausedData(config, appId, platform),
