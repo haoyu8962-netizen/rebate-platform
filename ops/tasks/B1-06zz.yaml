@@ -104,4 +104,4 @@ accept:
   - 'test/spec/content/**'
   - 'test/spec/campaigns/**'
   - 'test/spec/drills/switches/**'
-status: todo
+status: done
