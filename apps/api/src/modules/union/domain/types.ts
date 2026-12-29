@@ -3,6 +3,7 @@
 // data, never an upstream response format.
 import type { components } from '@couli/contracts-ts';
 import type { QuotaPurpose } from '../../platform/index.ts';
+import type { UnionOrderDisplay } from './order-display.ts';
 import type { PriceAnomalyReason } from './taobao-price.ts';
 
 export type Platform = components['schemas']['PlatformCode'];
@@ -622,8 +623,8 @@ export interface UnionOrderNeutralFields {
 /**
  * B1-08zi（FU-REFUNDED-QUANTITY-WRITER，D10-814）：子订单的件数与已退件数，非负整数（≤ int4 上限）。
  * 只有京东映射给出（skuNum → quantity、skuReturnNum → refunded_quantity，同一行即同一 skuId）；
- * 京东本行缺字段或 JSON null 为 null。淘宝 / 拼多多不给（缺键），也不由 refund_tag / item_num /
- * return_status 推算。null 与缺键都表示「平台这次没给」：orders 沿用库内值。
+ * 京东本行缺字段或 JSON null 为 null。淘宝 / 拼多多不给（缺键）：它们的购买件数只供展示，走
+ * display.quantity（B1-40）；已退件数没有字段，也不由 refund_tag / return_status 推算。null 与缺键都表示「平台这次没给」：orders 沿用库内值。
  */
 export interface UnionOrderQuantityFields {
   readonly quantity?: number | null;
@@ -662,6 +663,8 @@ export interface UnionOrder
    * est / settle）；报文分不开补贴的平台（京东、拼多多）为 null 或不给。没有值是 null，不是 0。
    */
   readonly subsidy_commission_fen?: bigint | null;
+  /** B1-40：只供展示的字段（标题、图、店铺名、件数、佣金比例）；不参与归因、金额与内容哈希。 */
+  readonly display?: UnionOrderDisplay;
 }
 
 export interface OrderInput extends ItemRef {

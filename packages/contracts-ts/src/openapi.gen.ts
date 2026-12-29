@@ -5582,8 +5582,9 @@ export interface paths {
          *     account without `order.view`, which came in through `user.lookup` with `user_id` (a super
          *     admin holds every point and is not such an account), `last_hold_note`,
          *     `commission_rate_bp` and `commission_split.reserve_bp` are null. The amounts, the statuses,
-         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, and
-         *     the shape of the response does not change. An account holding `order.view` is not affected.
+         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, except
+         *     that the optional `pid` and `union_user_param` are left out (B1-40). An account holding
+         *     `order.view` is not affected.
          */
         get: operations["adminGetOrder"];
         put?: never;
@@ -5630,7 +5631,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminHoldOrder"];
         delete?: never;
@@ -5672,7 +5673,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminUnholdOrder"];
         delete?: never;
@@ -5720,7 +5721,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminSetOrderReasonSub"];
         delete?: never;
@@ -5768,7 +5769,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminReassignOrder"];
         delete?: never;
@@ -13573,6 +13574,18 @@ export interface components {
             reason_sub?: components["schemas"]["OrderReasonSub"] | null;
             est_rebate_fen: components["schemas"]["NullableFen"];
             /**
+             * Format: int64
+             * @description 实返 / 推广收益 (BR-TEXT-02), the same figure as OrderDetail.actual_fen; absent while the
+             *     order is not credited. Optional: added to an existing /v1 shape (contracts/README rule 8).
+             */
+            actual_fen?: number;
+            /**
+             * Format: int64
+             * @description Clawed back so far (BR-TEXT-02), the same figure as OrderDetail.clawback_fen; absent
+             *     when nothing was clawed back. Optional, as actual_fen.
+             */
+            clawback_fen?: number;
+            /**
              * Format: date-time
              * @description Payment time (the final payment of a pre-sale order); null for a pre-sale order still in
              *     DEPOSIT_PAID (BR-ATTR-25 keeps paid_at for the final payment).
@@ -20787,6 +20800,27 @@ export interface components {
              * @description Union commission rate in basis points; null when the union gave none, and on GET /admin/v1/orders/{order_id} for an account without order.view (D10-1048).
              */
             commission_rate_bp: number | null;
+            /** @description The union's shop id (orders.shop_id); absent when the union gave none (B1-40). */
+            shop_id?: string;
+            /** @description The shop's name as the union reported it (orders.shop_name); absent when it gave none (B1-40). */
+            shop_name?: string;
+            /**
+             * @description The promotion slot the order came through (orders.pid). Absent when unknown, and on
+             *     GET /admin/v1/orders/{order_id} for an account without order.view (B1-40).
+             */
+            pid?: string;
+            /**
+             * @description The user identifier the union reported with the order, as stored: Pinduoduo
+             *     orders.custom_params, JD orders.sub_union_id, Taobao orders.relation_id. What the
+             *     attribution read, for checking an order without a user. Absent when none was reported,
+             *     and on GET /admin/v1/orders/{order_id} for an account without order.view (B1-40).
+             */
+            union_user_param?: string;
+            /**
+             * Format: int64
+             * @description The union's service fee of this order (orders.service_fee_fen), already deducted from est_commission_fen; absent when the union gave none (B1-40).
+             */
+            service_fee_fen?: number;
             /**
              * Format: int32
              * @description CAS value of the order row (orders.row_version); the expected_row_version of hold and unhold.

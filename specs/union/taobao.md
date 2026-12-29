@@ -73,7 +73,9 @@
 | `pub_share_rate_bp` | `pub_share_rate` | 百分比转 bp |
 | `total_commission_rate_bp` | `total_commission_rate` | 百分比转 bp |
 
-报文里的其他字段不读、不进 DTO。大淘客自算的 income、income_by_one、price_by_one、day 不映射。淘宝订单不给件数与已退件数（`quantity`、`refunded_quantity` 缺键）。
+报文里的其他字段不读、不进 DTO。大淘客自算的 income、income_by_one、price_by_one、day 不映射。淘宝订单没有已退件数字段，顶层 `quantity`、`refunded_quantity` 缺键，退款判断不读 `display.quantity`。
+
+`display`（B1-40，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单也不告警）：标题 `item_title`、图 `item_img`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `seller_shop_title`、件数 `item_num`（≥ 1）、佣金比例 `total_commission_rate`。
 
 ## 金额
 

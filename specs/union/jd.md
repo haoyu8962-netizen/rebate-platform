@@ -9,7 +9,7 @@
 ## 请求
 
 - 业务参数只有 `orderReq`：`pageIndex`（从 1）、`pageSize` 200、`type` 3（按更新时间）、`startTime`、`endTime`（GMT+8 的 `yyyy-MM-dd HH:mm:ss`）。
-- 不带 `positionId`：它不是过滤参数。不带 `fields`：只影响商品与类目附加信息，这里不映射。
+- 不带 `positionId`：它不是过滤参数。带 `fields: 'goodsInfo'`：商品图与店铺名只在这一段里，不点名就不回；其他映射字段不受它影响。
 - 时间窗按毫秒原值判：from < to、跨度 ≤ 1 小时、from ≥ 当前时刻 − 90 天，不合格 `invalid_dto`、不发请求；拆窗归 order-sync。
 - 内层 403、2002403（无访问权限）→ `upstream_misconfigured` 并告警一次（B1-04zzzzc，D10-1073）。
 - 内层 2002452（窗口内订单量超接口上限）仍是 `upstream_rejected`，适配器不重试、不缩窗，只在错误上带 `windowTooLarge`。订单侧在同一任务内把窗口对半切开、从第 1 页重查，跨度 ≤ 60 秒不再切，抛原错误；水位只在原窗全部完成后按原窗推进一次（B1-04zt，`orders/application/fetch-window.ts`）。
@@ -36,7 +36,9 @@
 | `service_fee_fen` | 无 | 不给 |
 | `raw_payload_id` | 无 | 该页归档行 id，取传输回传的元数据，不读报文 |
 
-报文里的其他字段（含图片）不读、不进 DTO。
+请求带 `fields=goodsInfo`。`display`（B1-40，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单）：标题 `skuName`、图 `goodsInfo.imageUrl`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `goodsInfo.shopName`、佣金比例 `commissionRate`（百分比转万分比）；件数走 `quantity`。这几个字段只按文档，未见真实报文。
+
+报文里的其他字段不读、不进 DTO。
 
 ## 金额
 
