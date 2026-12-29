@@ -87,6 +87,7 @@ function createServer(start: readonly VersionDetail[]) {
     versions: [...start],
     problems: [] as object[],
     outdated: false,
+    denied: false,
     off: [] as string[],
   };
   const writes: { readonly step: string; readonly body: unknown }[] = [];
@@ -125,7 +126,9 @@ function createServer(start: readonly VersionDetail[]) {
     if (found === undefined) return failed(20001, { fields: ['rule_version_id'] });
     // Only drafts are checked or deleted.
     if ((step === 'validation' || method === 'DELETE') && found.status !== 'draft')
-      return failed(20902, { resource: 'commission_rule_version' });
+      return state.denied
+        ? failed(10403, { reason: 'admin_permission_denied' })
+        : failed(20902, { resource: 'commission_rule_version' });
     if (step === 'validation')
       return ok({ valid: state.problems.length === 0, problems: state.problems });
     if (step === 'trials')
@@ -267,6 +270,18 @@ it('[F1-08czn-UNIT#23] 别人刚改过：不覆盖，要重新加载才能再改
   await press('重新加载');
   await waitFor(() => expect(field(OWN).value).toBe('40.00'));
   expect(field(OWN).disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#39] 核实不了有没有保存成功：不说已保存，也不说还没保存', async () => {
+  const server = createServer([inUse]);
+  server.state.denied = true;
+  await mount(server);
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('不确定是否保存成功'));
+  expect(document.body.textContent).not.toMatch(/已保存|还没保存/);
+  expect(button('保存').disabled).toBe(true);
 });
 
 it('[F1-08czn-UNIT#24] 填错、没填全都不能保存；撤回改动就回到原来的', async () => {

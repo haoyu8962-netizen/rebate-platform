@@ -343,7 +343,7 @@ function RatiosForm({
   let status: ReactElement | null = null;
   if (fault !== undefined)
     status = <Typography.Text type="danger">{t.faults[fault]}</Typography.Text>;
-  else if (changed > 0)
+  else if (changed > 0 && !stale)
     status = <Typography.Text type="secondary">{t.changed(changed)}</Typography.Text>;
 
   return (
