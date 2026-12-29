@@ -1,0 +1,23 @@
+id: F1-10p
+repo: rebate-platform
+title: 后台组件单测（apps/admin，jsdom）单条超时由 Vitest 默认 5 秒提到 15 秒：线上机器慢时筛选卡单测偶发超时（flake）
+type: test-change
+# 2026-12-29 入账，偶发登记（规划/11 §3.2「不许重跑到绿」要求先登记再重跑）。
+# 现象：#1430（纯改名热修，只改一个迁移文件名）的 verify-unit，运行 52536492976、作业 162543230541：
+#   apps/admin/src/components/filter-card/filter-card.test.tsx:97「收起的条件有值时自动展开且不能收起，清空后留在原处、可以收起；
+#   collapseAfter 为 Infinity 时不收」报 Test timed out in 5000ms，实际用时 6105 毫秒；同包其余 1024 条通过，同次 packages/db 57 条通过。
+# 判断：只与机器快慢有关。那次整包用时 1142 秒，本机约 120 秒；这条本机约 260 毫秒，是同步用例，不等网络、不用随机数，所以没有种子可登。
+# 重现（macOS，在 apps/admin 下，限到低优先级并把上限按比例调低）：
+#   taskpolicy -b ../../node_modules/.bin/vitest run src/components/filter-card/filter-card.test.tsx --maxWorkers=1 --testTimeout=1000
+#   → 同一条以 Test timed out 失败（1278 毫秒），没有断言失败；同样限速、用默认 5 秒时 7 条全过。
+# 做：只在 apps/admin/vitest.config.ts 设 testTimeout 15 秒，与规则测试层（F1-06za，test/vitest.config.ts）一致。不改断言、不加重试、不动 vitest.shared.ts。
+refs: []
+refs_hash: {}
+deps: [F1-06za]
+paths:
+  - 'apps/admin/vitest.config.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
