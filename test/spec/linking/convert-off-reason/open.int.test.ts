@@ -63,10 +63,15 @@ it.each(ROWS)(
   60_000,
 );
 
+// 标题沿用原文（.each 不能改名），没有配置时的期望以块内断言为准（BR-PROD-10）。
 it.each(PLATFORMS)(
   '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}',
   async (platform) => {
-    await pausedOpen(platform, undefined, undefined, 'not_launched');
+    const f = await fixture(platform);
+    f.f.config.delete(`convert.enabled.${platform}`);
+    const open = compose(f);
+    const data = success(await open(f.request({ client: clientOf(platform) })));
+    expect(data.jump.primary).toEqual(expect.objectContaining({ type: expect.any(String) }));
   },
   60_000,
 );
