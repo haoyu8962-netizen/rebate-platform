@@ -84,6 +84,7 @@ import {
   thisOrderRejectedText,
   userAddress,
   userText,
+  type DictKind,
   type OrderDetail,
   type OrdersBackState,
 } from './model.ts';
@@ -394,6 +395,8 @@ function DetailBody({
   const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
   const mono = (value: string | null): ReactNode =>
     value === null ? dash : <span style={{ ...code, wordBreak: 'break-all' }}>{value}</span>;
+  const named = (kind: DictKind, value: string | null): ReactNode =>
+    value === null ? dash : <CodeName kind={kind} code={value} />;
 
   // BR-TEXT-05 / BR-TEXT-12: a code this console does not know shows only order_status.UNKNOWN
   // (「状态更新中」), never the raw code; the raw code is left to the diagnostic report (the console
@@ -564,9 +567,9 @@ function DetailBody({
           </Flex>
         ),
     },
-    { key: 'buyType', label: a.buyType, children: mono(order.buy_type) },
-    { key: 'sceneBasis', label: a.sceneBasis, children: mono(order.scene_basis) },
-    { key: 'userBasis', label: a.userBasis, children: mono(order.user_basis) },
+    { key: 'buyType', label: a.buyType, children: named('buy_type', order.buy_type) },
+    { key: 'sceneBasis', label: a.sceneBasis, children: named('scene_basis', order.scene_basis) },
+    { key: 'userBasis', label: a.userBasis, children: named('user_basis', order.user_basis) },
     { key: 'pid', label: a.pid, children: mono(order.pid ?? null) },
     {
       key: 'unionUserParam',
@@ -588,7 +591,7 @@ function DetailBody({
             span: tier === 'narrow' ? 1 : 2,
             children: mono(split.rule_version_id),
           },
-          { key: 'type', label: s.orderType, children: mono(split.order_type) },
+          { key: 'type', label: s.orderType, children: named('buy_type', split.order_type) },
           { key: 'raw', label: s.rawN, children: money(split.raw_n_fen) },
           { key: 'subsidy', label: s.subsidy, children: money(split.subsidy_commission_fen) },
           { key: 'reserveBp', label: s.reserveBp, children: percent(split.reserve_bp) },

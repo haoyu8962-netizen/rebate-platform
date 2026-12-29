@@ -1,5 +1,5 @@
 // 分佣规则页文案：版本列表、生效版本卡、待生效条、只读详情、撤销与删除草稿（F1-08cj），草稿编辑器与发布前
-// 校验（F1-08ck），试算与发布（F1-08cl）。存储状态与平台的中文名只从后台字典读（BR-TEXT-25），不写在这里；
+// 校验（F1-08ck），试算与发布（F1-08cl）。存储状态、平台与订单类型的中文名只从后台字典读（BR-TEXT-25），不写在这里；
 // 派生状态（生效中 / 待生效 / 已被取代）是本页自己的说法。错误措辞按 BR-TEXT-14。
 // 比例上限只由服务端检查，页面上不写任何上限数值。
 export const commissionRulesTexts = {
@@ -11,7 +11,6 @@ export const commissionRulesTexts = {
     version: '版本',
     draft: (v: string): string => `草稿 ${v}`,
   },
-  orderTypes: { self: '自购', share: '分享' } as Readonly<Record<string, string>>,
   roles: { own: '本人', direct: '直推', indirect: '间推' },
   derived: { inEffect: '生效中', pending: '待生效', superseded: '已被取代' },
   seedAccount: '系统种子',
