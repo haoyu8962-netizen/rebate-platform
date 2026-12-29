@@ -24,6 +24,8 @@ table inet couli_prod_iso {
     iifname "cprod-pay" ip daddr 10.78.42.2 tcp dport 5433 accept
     iifname "cprod-*" counter drop
     iifname != "lo" ip daddr { 10.78.42.1, 10.78.42.2 } counter drop
+    # The monitoring listens on every address and mostly asks for no password.
+    iifname != "lo" tcp dport { 3000, 8428, 8686, 8880, 9059, 9100, 9121, 9428, 9598, 9630, 9854 } counter drop
   }
 
   chain forward {
@@ -58,18 +60,22 @@ table inet couli_prod_iso {
 
   # Programs on the host: only root (docker-proxy) reaches the containers, only the web server the
   # three published HTTP ports, only root the metrics ports, Redis and the database entries, and only
-  # root and the users of the database PostgreSQL, Patroni and etcd. PostgreSQL itself reaches the
-  # backup bucket and nothing else, HAProxy and Redis nothing outside the host.
+  # root and the users of the database PostgreSQL, Patroni and etcd. The monitoring reads the metrics
+  # of each, and only root and its own users reach it. PostgreSQL itself reaches the backup bucket and
+  # nothing else, HAProxy, Redis and the monitoring nothing outside the host.
   chain output {
     type filter hook output priority filter - 10; policy accept;
     oifname "cprod-*" ct state established,related accept
     oifname "cprod-*" meta skuid != 0 counter drop
     oifname "lo" tcp dport { 3200, 3201, 3202 } meta skuid != { 0, @WEB_UID@ } counter drop
     oifname "lo" tcp dport { 9561, 9562, 9563 } meta skuid != 0 counter drop
+    oifname "lo" tcp dport { 2379, 8008 } meta skuid @VICTORIA_UID@ accept
+    oifname "lo" ip daddr 10.78.42.1 tcp dport 6379 meta skuid @PROMETHEUS_UID@ accept
     oifname "lo" tcp dport { 2379, 2380, 5432, 8008 } meta skuid != { 0, @PG_UID@, @ETCD_UID@, @HAPROXY_UID@ } counter drop
     oifname "lo" ip daddr { 10.78.42.1, 10.78.42.2 } tcp dport { 5433, 5434, 6379 } meta skuid != 0 counter drop
-    oifname "lo" tcp dport 9101 meta skuid != 0 counter drop
-    oifname "@WAN_IF@" meta skuid { @HAPROXY_UID@, @REDIS_UID@ } counter drop
+    oifname "lo" tcp dport 9101 meta skuid != { 0, @VICTORIA_UID@ } counter drop
+    oifname "lo" tcp dport { 3000, 8428, 8686, 8880, 9059, 9100, 9121, 9428, 9598, 9630, 9854 } meta skuid != { 0, @VICTORIA_UID@, @PROMETHEUS_UID@, @GRAFANA_UID@ } counter drop
+    oifname "@WAN_IF@" meta skuid { @HAPROXY_UID@, @REDIS_UID@, @VICTORIA_UID@, @PROMETHEUS_UID@, @GRAFANA_UID@ } counter drop
     oifname "@WAN_IF@" meta skuid @PG_UID@ ip daddr @oss4 tcp dport 443 accept
     oifname "@WAN_IF@" meta skuid @PG_UID@ counter drop
   }

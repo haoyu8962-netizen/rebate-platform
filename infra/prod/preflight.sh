@@ -113,12 +113,14 @@ if [[ -z "$ROOT" ]]; then
     problem "$DATA is on the system disk (ADR-0002 wants a separate one); COULI_PROD_ALLOW_SYSTEM_DISK=1 accepts that"
   fi
 fi
+# Decided by the owner on 2026-12-28: the memory of this host does not cover both at their peaks.
+! grep -Eq '^couli-(staging-|pg$|redis$)' <<< "$(docker ps --format '{{.Names}}')" || problem 'staging is running; it stays stopped while production runs (README section 4)'
 USED="$(df --output=pcent / | tail -n 1 | tr -dc 0-9)"
 [[ "$USED" -lt 80 ]] || problem "system disk is ${USED}% full"
 AVAILABLE="$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)"
 # A first release starts 2304 MB of limits; a later one reuses what the running processes hold.
 if [[ "$(docker ps --format '{{.Names}}')" != *couli-prod-api* ]]; then
-  [[ "$AVAILABLE" -ge 2560 ]] || problem "only ${AVAILABLE} MB memory available, 2560 needed: stop staging first"
+  [[ "$AVAILABLE" -ge 2560 ]] || problem "only ${AVAILABLE} MB memory available, 2560 needed"
 fi
 
 if [[ "$PROBLEMS" -gt 0 ]]; then printf '[preflight] %s problem(s)\n' "$PROBLEMS" >&2; exit 1; fi

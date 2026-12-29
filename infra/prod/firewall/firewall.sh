@@ -20,8 +20,12 @@ PG_UID="$(id -u postgres)"
 ETCD_UID="$(id -u etcd)"
 HAPROXY_UID="$(id -u haproxy)"
 REDIS_UID="$(id -u redis)"
+VICTORIA_UID="$(id -u victoria)"
+PROMETHEUS_UID="$(id -u prometheus)"
+GRAFANA_UID="$(id -u grafana)"
 
-render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" -e "s/@PG_UID@/$PG_UID/g" -e "s/@ETCD_UID@/$ETCD_UID/g" -e "s/@HAPROXY_UID@/$HAPROXY_UID/g" -e "s/@REDIS_UID@/$REDIS_UID/g" "$HERE/couli-prod.nft.template"; }
+render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" -e "s/@PG_UID@/$PG_UID/g" -e "s/@ETCD_UID@/$ETCD_UID/g" -e "s/@HAPROXY_UID@/$HAPROXY_UID/g" -e "s/@REDIS_UID@/$REDIS_UID/g" \
+  -e "s/@VICTORIA_UID@/$VICTORIA_UID/g" -e "s/@PROMETHEUS_UID@/$PROMETHEUS_UID/g" -e "s/@GRAFANA_UID@/$GRAFANA_UID/g" "$HERE/couli-prod.nft.template"; }
 
 refresh() {
   local set allowed names name address status=0

@@ -15,7 +15,14 @@ import { bootstrap, marker, prod, put, read } from './kit.ts';
 
 const script = 'pigsty/install.sh';
 const packages =
-  'etcd postgresql-18 postgresql-client-18 postgresql-18-pgvector patroni python3-etcd pgbackrest haproxy redis-server';
+  'etcd postgresql-18 postgresql-client-18 postgresql-18-pgvector patroni python3-etcd pgbackrest haproxy redis-server ' +
+  'victoria-metrics victoria-logs vmutils alertmanager grafana grafana-victoriametrics-ds grafana-victorialogs-ds ' +
+  'vector node-exporter pg-exporter pgbackrest-exporter redis-exporter';
+const monitoring =
+  'vmetrics vlogs vmalert alertmanager grafana-server vector node_exporter pg_exporter pgbackrest_exporter redis_exporter'.split(
+    ' ',
+  );
+const services = monitoring.map((name) => `${name}.service`).join(' ');
 const checksum = '64c272eb7bd125dadcac6ff453cd0d03e167974eaee94a52af19bd0988e3cbbc';
 const reviewed = /^MANIFEST_SHA256=([0-9a-f]{64})$/m.exec(asset(`infra/prod/${script}`))?.[1] ?? '';
 const secrets = ['patroni_password', 'pg_admin_password', 'redis_password'];
@@ -36,11 +43,18 @@ function installer(plan = fresh) {
   put(join(conf, 'pigsty.yml.template'), manifest);
   put(join(root, 'plan'), plan + '\n');
   const units = join(root, 'etc/systemd/system');
-  stub('getent', '[[ -e "$HOME/etcd-user" ]] || exit 2; echo etcd');
-  stub('groupadd', '[[ "$*" == "-r -g 545 etcd" ]]; echo groupadd >> "$TRACE"');
-  stub('useradd', '[[ "$*" == "-r -u 545 -g etcd "* ]]; touch "$HOME/etcd-user"');
+  stub('getent', '[[ -e "$HOME/user-$2" ]] || exit 2; echo "$2"');
+  stub(
+    'groupadd',
+    `case "$*" in "-r -g 545 etcd") echo groupadd >> "$TRACE" ;; "-r infra") ;; *) exit 97 ;; esac`,
+  );
+  stub(
+    'useradd',
+    `[[ "$*" == "-r -u 545 -g etcd "* || "$*" == "-r -U -G infra "*" -s /usr/sbin/nologin "* ]]
+touch "$HOME/user-\${!#}"`,
+  );
   stub('ansible-playbook', 'exit 97');
-  stub('python3', '[[ "$*" == "-c import jmespath" ]]');
+  stub('python3', '[[ "$*" == "-c import jmespath, requests" ]]');
   stub(
     'sha256sum',
     `case "$1" in
@@ -62,14 +76,18 @@ esac`,
     `case "$*" in
   "is-active -q couliprod.slice"|daemon-reload) ;;
   "mask --quiet redis-server.service") touch "$HOME/redis-masked" ;;
-  "mask --runtime --quiet etcd.service patroni.service haproxy.service") touch "$HOME/masked" ;;
-  "unmask --runtime --quiet etcd.service patroni.service haproxy.service") rm "$HOME/masked" ;;
+  "mask --runtime --quiet etcd.service patroni.service haproxy.service ${services}") touch "$HOME/masked" ;;
+  "unmask --runtime --quiet etcd.service patroni.service haproxy.service ${services}") rm "$HOME/masked" ;;
   "enable --now --quiet couli-prod-firewall.service") echo firewall >> "$TRACE" ;;
   "enable --quiet haproxy.service redis-prod-1-6379.service") ;;
   "restart haproxy.service redis-prod-1-6379.service") echo started >> "$TRACE" ;;
+  "enable --quiet ${services}") ;;
+  "restart ${services}") echo monitoring >> "$TRACE" ;;
+  "is-active -q "*.service) [[ "$3" != "$(cat "$HOME/broken" 2> /dev/null)" ]] ;;
   *) exit 97 ;;
 esac`,
   );
+  stub('sleep', '');
   stub(
     'runuser',
     `[[ "$*" == "-u postgres -- pgbackrest --stanza=couli-prod check" ]]
@@ -90,6 +108,9 @@ case "$*" in
     [[ "$(cat "$HOME/etc/postgresql-common/createcluster.conf")" == "create_main_cluster = false" ]]
     for unit in patroni etcd haproxy redis-prod-1-6379; do
       grep -qx Slice=couliprod.slice "${units}/$unit.service.d/couli-prod.conf"
+    done
+    for unit in ${monitoring.join(' ')}; do
+      grep -qx Slice=couliprodmon.slice "${units}/$unit.service.d/couli-prod.conf"
     done
     echo packages >> "$TRACE" ;;
   *) exit 97 ;;
@@ -112,8 +133,14 @@ case "$*" in
     mkdir -p "$HOME/etc/redis"
     [[ "$unexpected" == redis.conf ]] || echo 'appendfsync everysec' > "$HOME/etc/redis/redis-prod-1-6379.conf"
     touch "$HOME/etc/redis/redis-prod-1-6379.conf" ;;
+  *vector_config*)
+    mkdir -p "$HOME"/etc/{vector,couli-prod/pigsty/pki/{ca,infra}} "$HOME/infra/targets/ping"
+    [[ "$unexpected" == node.yaml ]] || printf '    type: journald\n    since_now: false\n' > "$HOME/etc/vector/node.yaml"
+    touch "$HOME/etc/vector/node.yaml" "$HOME"/etc/couli-prod/pigsty/pki/{ca/ca.crt,infra/infra-1.crt,infra/infra-1.key}
+    printf '      %s\n' 'ca_file:   /etc/pki/ca.crt' 'cert_file: /etc/pki/infra.crt' 'key_file:  /etc/pki/infra.key' > "$HOME/infra/prometheus.yml" ;;
+  *infra_dir*) mkdir -p "$HOME/data/couli-prod/infra" ;;
 esac
-if [[ "$*" == *pgsql* ]]; then
+if [[ "$*" == *"slim.yml "*pgsql* ]]; then
   mkdir -p "$HOME/etc/profile.d"
   touch "$HOME"/etc/profile.d/{pgsql,pg-alias,etcdctl,other}.sh
   [[ ! -e "$HOME/fail" ]] || exit 4
@@ -123,7 +150,7 @@ fi`,
     read(trace)
       .split('\n')
       .filter((line) =>
-        /^(groupadd|unpacked|packages|firewall|started|checked|play .*)$/.test(line),
+        /^(groupadd|unpacked|packages|firewall|started|checked|monitoring|play .*)$/.test(line),
       );
   return { ...node, conf, units, events, install: () => run(script, ['--production']) };
 }
@@ -134,11 +161,16 @@ const order = [
   'play slim.yml -t id,pg_dbsu',
   'packages',
   'firewall',
+  'play infra.yml -t id,infra_dir --skip-tags infra_dir_link',
   'play slim.yml -t id,ca,etcd,pgsql --skip-tags pg_service',
   'play slim.yml -t id,haproxy_install,haproxy_config,pg_service_config --skip-tags haproxy_reload',
   'play redis.yml -t redis_dir,redis_config',
   'started',
   'checked',
+  'play infra.yml -t id,infra_cert_issue,vmetrics,vlogs,vmalert,alertmanager,grafana,node_exporter,vector_config,node_register,infra_register --skip-tags add_ds',
+  'play pgsql.yml -t id,pg_exporter,pgbackrest_exporter,pg_register --skip-tags add_ds',
+  'play redis.yml -t redis_exporter,redis_register',
+  'monitoring',
 ];
 
 it('[AC-B1-26c#74] D8 install runs only the parts of Pigsty that are needed, inside the limits', () => {
@@ -155,8 +187,24 @@ it('[AC-B1-26c#74] D8 install runs only the parts of Pigsty that are needed, ins
     expect(limits).toMatch(/^OOMScoreAdjust=[1-9]\d*$/m);
     expect(limits).toMatch(/^MemoryMax=\d+M$/m);
   }
+  // The monitoring goes before the database, and never listens without the firewall.
+  for (const unit of monitoring) {
+    const limits = read(join(units, `${unit}.service.d/couli-prod.conf`));
+    expect(limits).toMatch(/^OOMScoreAdjust=900$/m);
+    expect(limits).toMatch(/^Requires=couli-prod-firewall\.service$/m);
+    expect(limits).toMatch(/^After=couli-prod-firewall\.service$/m);
+  }
+  expect(read(join(units, 'grafana-server.service.d/couli-prod.conf'))).toMatch(
+    /^Environment=GF_AUTH_ANONYMOUS_ENABLED=false$/m,
+  );
+  // Staging's directory of certificates is not touched, and the other systems' logs are not read.
+  expect(existsSync(join(root, 'etc/pki'))).toBe(false);
+  expect(read(join(root, 'infra/prometheus.yml'))).not.toContain('/etc/pki');
+  expect(read(join(root, 'etc/vector/node.yaml'))).toMatch(
+    /^ {4}include_units: \[.*\bpatroni,.*\]$/m,
+  );
   // The statistics page on this host only, and a confirmed Redis write survives a crash.
-  expect(read(join(root, 'etc/haproxy/haproxy.cfg'))).toMatch(/^ *bind 127\.0\.0\.1:9101 /m);
+  expect(read(join(root, 'etc/haproxy/haproxy.cfg'))).toMatch(/^ *bind 10\.78\.42\.1:9101 /m);
   expect(read(join(root, 'etc/haproxy/haproxy.cfg'))).not.toContain('*:');
   expect(read(join(root, 'etc/redis/redis-prod-1-6379.conf'))).toBe('appendfsync always\n');
   // Pigsty would point every login shell on the shared host at this database.
@@ -267,7 +315,10 @@ const refusals: [string, (node: Node) => void][] = [
     ({ root }) => put(join(root, 'etc', name), 'theirs\n'),
   ]),
   ['a source directory', ({ root }) => put(join(root, 'opt/couli/pigsty/x'), '')],
-  ['a database user', ({ root }) => put(join(root, 'etcd-user'), '')],
+  ['another monitoring', ({ root }) => put(join(root, 'etc/systemd/system/vmetrics.service'), '')],
+  ['another Grafana', ({ root }) => put(join(root, 'etc/grafana/grafana.ini'), '')],
+  ['a database user', ({ stub }) => stub('getent', '[[ "$*" == *" etcd "* ]]; echo etcd')],
+  ['a monitoring user', ({ stub }) => stub('getent', '[[ "$*" == *grafana* ]]; echo grafana')],
   ['a proxy user', ({ stub }) => stub('getent', '[[ "$*" == *haproxy* ]]; echo haproxy')],
   ['no firewall settings', ({ etc }) => rmSync(join(etc, 'firewall.env'))],
   ['another inventory', ({ root }) => put(join(root, 'other-manifest'), 'f'.repeat(64))],
@@ -348,6 +399,31 @@ it.each([
   expect(install().status).toBe(1);
   expect(events()).not.toContain('started');
   expect(existsSync(join(conf, 'installed'))).toBe(false);
+});
+
+it('[AC-B1-26c#90] D8 the monitoring is not started when it would read the logs of others', () => {
+  const { root, conf, events, install } = installer();
+  put(join(root, 'unexpected'), 'node.yaml');
+  expect(install().status).toBe(1);
+  expect(events()).not.toContain('monitoring');
+  expect(existsSync(join(conf, 'installed'))).toBe(false);
+});
+
+it.each(monitoring)('[AC-B1-26c#91] C8 not finished when %s did not start', (unit) => {
+  const { root, conf, install } = installer();
+  put(join(root, 'broken'), `${unit}.service`);
+  const { status, output } = install();
+  expect(status).toBe(1);
+  expect(output).toContain(unit);
+  expect(existsSync(join(conf, 'installed'))).toBe(false);
+});
+
+it('[AC-B1-26c#92] D8 the monitoring has a limit of its own, outside the one of the database', () => {
+  const slice = asset('infra/prod/systemd/couliprodmon.slice');
+  expect(slice).toMatch(/^MemoryMax=1200M$/m);
+  expect(slice).toMatch(/^MemorySwapMax=0$/m);
+  // Near the limit one part is ended; a soft limit would hold up all of them.
+  expect(slice).not.toMatch(/^MemoryHigh=/m);
 });
 
 it('[AC-B1-26c#85] ADR-0002 the inventory is not in the public repository', () => {

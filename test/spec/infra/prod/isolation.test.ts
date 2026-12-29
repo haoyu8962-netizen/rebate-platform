@@ -186,7 +186,7 @@ PAYOUT_HOSTS=${gateway}
   );
   stub(
     'id',
-    'case "$*" in "-u fixture") echo 900 ;; "-u postgres") echo 901 ;; "-u etcd") echo 902 ;; "-u haproxy") echo 903 ;; "-u redis") echo 904 ;; *) exit 97 ;; esac',
+    'case "$*" in "-u fixture") echo 900 ;; "-u postgres") echo 901 ;; "-u etcd") echo 902 ;; "-u haproxy") echo 903 ;; "-u redis") echo 904 ;; "-u victoria") echo 905 ;; "-u prometheus") echo 906 ;; "-u grafana") echo 907 ;; *) exit 97 ;; esac',
   );
   stub(
     'getent',
@@ -221,6 +221,7 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
     'iifname "cprod-pay" ip daddr 10.78.42.2 tcp dport 5433 accept',
     'iifname "cprod-*" counter drop',
     'iifname != "lo" ip daddr { 10.78.42.1, 10.78.42.2 } counter drop',
+    'iifname != "lo" tcp dport { 3000, 8428, 8686, 8880, 9059, 9100, 9121, 9428, 9598, 9630, 9854 } counter drop',
   ]);
   const local = /chain output \{([\s\S]*?)\n\s*\}/.exec(rules);
   expect(
@@ -233,10 +234,13 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
     'oifname "cprod-*" meta skuid != 0 counter drop',
     'oifname "lo" tcp dport { 3200, 3201, 3202 } meta skuid != { 0, 900 } counter drop',
     'oifname "lo" tcp dport { 9561, 9562, 9563 } meta skuid != 0 counter drop',
+    'oifname "lo" tcp dport { 2379, 8008 } meta skuid 905 accept',
+    'oifname "lo" ip daddr 10.78.42.1 tcp dport 6379 meta skuid 906 accept',
     'oifname "lo" tcp dport { 2379, 2380, 5432, 8008 } meta skuid != { 0, 901, 902, 903 } counter drop',
     'oifname "lo" ip daddr { 10.78.42.1, 10.78.42.2 } tcp dport { 5433, 5434, 6379 } meta skuid != 0 counter drop',
-    'oifname "lo" tcp dport 9101 meta skuid != 0 counter drop',
-    'oifname "eth0" meta skuid { 903, 904 } counter drop',
+    'oifname "lo" tcp dport 9101 meta skuid != { 0, 905 } counter drop',
+    'oifname "lo" tcp dport { 3000, 8428, 8686, 8880, 9059, 9100, 9121, 9428, 9598, 9630, 9854 } meta skuid != { 0, 905, 906, 907 } counter drop',
+    'oifname "eth0" meta skuid { 903, 904, 905, 906, 907 } counter drop',
     'oifname "eth0" meta skuid 901 ip daddr @oss4 tcp dport 443 accept',
     'oifname "eth0" meta skuid 901 counter drop',
   ]);

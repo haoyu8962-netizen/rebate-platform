@@ -29,3 +29,48 @@ Pin-Priority: 1001
 Package: etcd
 Pin: version 3.7.5-1PGSTY
 Pin-Priority: 1001
+
+# Monitoring, from Pigsty's repository as of v4.5.0.
+Package: victoria-metrics vmutils
+Pin: version 1.159.0-1PGSTY
+Pin-Priority: 1001
+
+Package: victoria-logs
+Pin: version 1.57.0-1PGSTY
+Pin-Priority: 1001
+
+Package: alertmanager
+Pin: version 0.35.1-1PGSTY
+Pin-Priority: 1001
+
+Package: grafana
+Pin: version 13.4.1
+Pin-Priority: 1001
+
+Package: grafana-victoriametrics-ds
+Pin: version 1.0.3-1PGSTY
+Pin-Priority: 1001
+
+Package: grafana-victorialogs-ds
+Pin: version 0.36.1-1PGSTY
+Pin-Priority: 1001
+
+Package: vector
+Pin: version 0.64.0-1
+Pin-Priority: 1001
+
+Package: node-exporter
+Pin: version 1.13.1-1PGSTY
+Pin-Priority: 1001
+
+Package: pg-exporter
+Pin: version 1.8.0-1PGSTY
+Pin-Priority: 1001
+
+Package: pgbackrest-exporter
+Pin: version 0.25.0-1PGSTY
+Pin-Priority: 1001
+
+Package: redis-exporter
+Pin: version 1.100.0-1PGSTY
+Pin-Priority: 1001

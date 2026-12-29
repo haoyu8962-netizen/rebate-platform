@@ -26,7 +26,7 @@
 | | staging | 生产 |
 | --- | --- | --- |
 | compose 项目 | `couli-staging`、`couli-data` | `couli-prod`、`couli-prod-data` |
-| 限额组 | `couli.slice` | `couliprod.slice`（名字里不能有短横线，否则会变成 staging 的下级） |
+| 限额组 | `couli.slice` | `couliprod.slice`（名字里不能有短横线，否则会变成 staging 的下级）；监控单独一组 `couliprodmon.slice` |
 | 网络 | 10.78.16.0/24 | 应用 10.78.40.0/24，打款 10.78.41.0/24，数据库和 Redis 10.78.42.1，打款的数据库入口 10.78.42.2 |
 | 数据库、Redis | 容器 | 直接装在主机上，由 Pigsty 管（ADR-0002） |
 | 本机端口 | 3100–3102、9461–9463 | 3200–3202、9561–9563 |
@@ -51,7 +51,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `pigsty/` | 用 Pigsty 4.5.0 装数据库、HAProxy 和 Redis：`install.sh`、锁定的软件版本。清单在私有仓库 `ops/pigsty/prod/`，`install.sh` 只认评审过的那一份（核对校验值），改清单要同时改这里的校验值 |
+| `pigsty/` | 用 Pigsty 4.5.0 装数据库、HAProxy、Redis 和它们的监控：`install.sh`、锁定的软件版本。清单在私有仓库 `ops/pigsty/prod/`，`install.sh` 只认评审过的那一份（核对校验值），改清单要同时改这里的校验值 |
 | `init-node.sh` | 首次准备：建网络、数据库账号和空库，生成签名密钥，写配置文件 |
 | `init-keys.sh` | 生成字段主密钥和两份密钥环，只能跑一次 |
 | `preflight.sh` | 发布前检查，只读 |
@@ -66,10 +66,10 @@
 
 在服务器上以 root 执行。先把本仓库同一版本的 `infra/prod` 放到 `/opt/couli/prod`，`db/bootstrap` 放到 `/opt/couli/bootstrap`，`db/invariants/ledger` 放到 `/opt/couli/invariants`。
 
-1. 停掉 staging，腾出内存；挂好数据盘。
+1. 停掉 staging：应用和数据库两个 compose 项目都执行 `docker compose stop`，重启机器后也不会自己起来。**正式环境运行期间 staging 一直停着**（负责人 2026-12-28 定）。这台机器的内存装不下两套同时到高点；staging 开着时 `preflight.sh` 不放行，`check.sh` 会报。挂好数据盘。
 2. 把 `systemd/` 里的文件放到 `/etc/systemd/system/`，`systemctl daemon-reload`，`systemctl start couliprod.slice`，`systemctl enable --now couli-prod-db-net.service`（数据库和 Redis 的地址，**必须 enable**）。
 3. 数据库和 Redis：
-   - 机器上不能已有别的 PostgreSQL、Patroni、etcd、HAProxy 或 Redis（容器里的不算），有就先卸掉。装好 `ansible` 和 `python3-jmespath`。
+   - 机器上不能已有别的 PostgreSQL、Patroni、etcd、HAProxy、Redis、Grafana 或 VictoriaMetrics（容器里的不算），有就先卸掉。装好 `ansible`、`python3-jmespath` 和 `python3-requests`。
    - 把 `https://repo.pigsty.cc/src/pigsty-v4.5.0.tgz` 放到 `/etc/couli-prod/pigsty/`，脚本会核对它的校验值。
    - 把私有仓库的 `ops/pigsty/prod/pigsty.yml.template` 放到同一个目录，不用改，口令由脚本生成。
    - 照 `pigsty/repo.yml.example` 写 `/etc/couli-prod/pigsty/repo.yml`（备份桶）。**加密口令另存一份离线的，丢了所有备份都打不开。**
@@ -108,12 +108,14 @@
 
 ## 6. 日常
 
-- 恢复演练：先停 staging，再 `COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到 `/data/couli-prod/restore-drill` 里的一次性数据库（不监听端口、不写备份桶），磁盘要有库的两倍以上空闲；跑账务不变量并比对行数，最后一行记进私有库的演练记录。
+- 恢复演练：`COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到 `/data/couli-prod/restore-drill` 里的一次性数据库（不监听端口、不写备份桶），磁盘要有库的两倍以上空闲；跑账务不变量并比对行数，最后一行记进私有库的演练记录。
 - 改数据库参数用 Patroni：`runuser -u postgres -- patronictl -c /etc/patroni/patroni.yml edit-config`，不要直接改 `postgresql.conf`。
 - Redis 的设置在 `/etc/redis/redis-prod-1-6379.conf`。重新跑 Pigsty 的 `redis.yml` 会把 `appendfsync` 改回 `everysec`，已确认的写入可能丢，跑完要改回 `always` 再重启。
 - 从备份恢复成正式库之前，先停掉 `payout` 和 `worker`（自动审核、入账都在 `worker` 里），并关掉 `payout.enabled` 和各平台 `credit.enabled`；这期间不要运行 `deploy.sh`，它会把五个进程都拉起来。用支付宝账单逐单核对 `PAYING`、`APPROVED`、`PENDING_REVIEW` 三类提现单，用联盟订单补齐缺的订单，账务不变量全过，才恢复进程，最后再开开关（ADR-0002 §3）。
 - 看版本：`/var/lib/couli-prod/history` 是唯一的发布记录，每行“序号 版本”，最后一行是当前版本，往上第一个不同的版本就是上一版本；`releases/<序号>.yaml` 是那次发布用的编排文件。不要手改。实际运行的版本和它不一致，或上一版本的镜像不在，`check.sh` 会报。
 - 清磁盘：脚本不自动删镜像。手工删时，留下当前版本、上一版本和 staging 正在用的版本；`switching` 还在就先不删，重新运行一次 `deploy.sh` 再看。
+- 监控：Grafana、指标、日志都在本机，各留 15 天，只有 root 能连。看图表先开隧道 `ssh -L 3000:127.0.0.1:3000 <服务器>`，再打开 `http://127.0.0.1:3000/ui/`，用户名 `admin`，口令是 `/etc/couli-prod/pigsty/pigsty.yml` 里的 `grafana_admin_password`。
+- 监控的告警由 `check.sh` 一起推到企业微信，INFO 级的只在图表里看。监控合计最多用 1.2 GB 内存，整机内存不够时系统最先停它。那时图表和它的告警会断，`check.sh` 自己的检查照常，并会报监控停了。
 - 整机宕机时 `check.sh` 也停了，必须另配外部拨测。
 
 ## 7. 上线前核对
@@ -134,13 +136,15 @@
 
 都在内网测试机上，不是生产。
 
-2026-12-28，数据库、HAProxy、Redis 都由 Pigsty 管，在一个带 systemd 的隔离节点里照 §4 从头走了一遍（`APP_ENV=prod`、假凭据、当前分支构建的后端镜像；三家联盟换成连不通的假地址，外部域名解析切断；OSS 用一个 S3 兼容服务代替，走 TLS 和加密）：
+2026-12-28 至 29，数据库、HAProxy、Redis 和监控都由 Pigsty 管，在一个带 systemd 的隔离节点里照 §4 从头走了一遍（`APP_ENV=prod`、假凭据、当前分支构建的后端镜像；三家联盟换成连不通的假地址，外部域名解析切断；OSS 用一个 S3 兼容服务代替，走 TLS 和加密）：
 
 - 安装：备份桶不存在时报失败，建好后重跑能装完；装完已有软件包、`/etc/pki/ca.crt` 没变。
 - 登录和网络：五个账号各从自己的入口能登录；走错入口、不加密、口令不对、换数据库、用超级用户都被拒。打款只连得到自己的数据库入口，连不到 Redis；别的容器和机器上的普通用户都连不到。
 - Redis：清空和调试命令已禁用，没口令连不上；写入确认后立刻强杀，200 个键都在，约 6 秒自动拉起。强杀 HAProxy 也约 6 秒恢复。
 - 发布：Redis 停着或缺配置时停下、发布成功、冒烟不过自动回退。
-- 故障：重启数据库或 Redis 后五个进程不用重启就恢复；整机重启 46 秒后全部健康，防火墙先于数据库、HAProxy 和 Redis；防火墙加载不了时它们和 Docker 都不启动。
+- 故障：重启数据库或 Redis 后五个进程不用重启就恢复；整机重启 43 秒后全部健康，防火墙先于数据库、HAProxy、Redis 和监控；防火墙加载不了时它们和 Docker 都不启动。
+- 监控：数据库、etcd、Redis、HAProxy、备份的指标都有，75 张图表；日志只收本目录这些服务的，不收别的系统的。别的机器、容器和普通用户都连不到。平时约占 650～950 MB，故意占满 1.2 GB 时只停掉了占内存的那个，数据库没重启。停掉指标库，`check.sh` 会报。没试过存满 15 天数据，也没有真实负载。
+- staging 的容器在跑时，发布前检查不放行，`check.sh` 会报。
 - 恢复演练：恢复到最新通过。账务表是空的，只证明能恢复，没证明有账时不变量照样过。
 
 同一天稍早，Redis 还是容器、应用直连 5432 时试过，这次没有重跑的：会升级已有软件包、已有同名文件时拒绝安装；安装中途被强杀后接着装完（要先按提示跑 `dpkg --configure -a`）；数据库大量写入时备份；两次演练同时启动；恢复到指定时间点；备份桶断开时告警；ufw 没放行时发布前检查会报。

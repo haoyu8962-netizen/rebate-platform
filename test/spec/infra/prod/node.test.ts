@@ -122,12 +122,13 @@ fi`,
         [[ "$asked" != "$CUT_OFF" ]] ;;
     esac ;;
   inspect) [[ "$3" == '{{.State.Health.Status}}' ]]; echo healthy ;;
-  ps) [[ "$2" == --format ]]; echo couli-prod-api-1 ;;
+  ps) [[ "$2" == --format ]]; printf '%s\\n' couli-prod-api-1 $RUNNING ;;
   *) exit 97 ;;
 esac`,
   );
-  function check(ok: boolean, image = 'couli-api:candidate', cutOff = '-') {
+  function check(ok: boolean, image = 'couli-api:candidate', cutOff = '-', running = '') {
     const { output, status } = run('preflight.sh', ['candidate'], {
+      RUNNING: running,
       EXPECTED_IMAGE: image,
       CUT_OFF: cutOff,
     });
@@ -531,6 +532,13 @@ function answering({ root, stub }: ReturnType<typeof nodeFixture>, refused = '-'
     `[[ "$*" == "-h 10.78.42.1 ping" && "$REDISCLI_AUTH" == "${marker}" && "${refused}" != redis ]]; echo PONG`,
   );
   stub('pg_isready', `[[ "$*" == "-q -t 5 -h "* && "$*" != *" -h ${refused}" ]]`);
+  put(join(root, 'alerts'), '[{"labels":{"alertname":"PostgresRestart","severity":"INFO"}}]');
+  stub(
+    'curl',
+    `for address; do :; done
+[[ "$address" == http://127.0.0.1:* && "$address" != *":$(cat "$HOME/stopped" 2> /dev/null || echo -)/"* ]]
+[[ "$address" != */api/v2/alerts* ]] || cat "$HOME/alerts"`,
+  );
 }
 
 it.each([
@@ -547,6 +555,48 @@ it.each([
   const { status, output } = node.run('check.sh', []);
   expect(status).toBe(1);
   expect(output.trim()).toBe(problem);
+});
+
+it.each(['couli-staging-api-1', 'couli-pg', 'couli-redis'])(
+  '[AC-B1-26c#93] D8 production does not run beside %s of staging',
+  (name) => {
+    const output = prepared().check(false, undefined, undefined, name);
+    expect(output).toContain('[preflight] 1 problem(s)');
+    expect(output).toContain('staging');
+    const node = nodeFixture();
+    node.stub('docker', `[[ "$1" == ps ]] && echo ${name} || echo healthy`);
+    node.stub('df', 'echo 10%');
+    node.stub('awk', 'echo 4096');
+    node.stub('runuser', database());
+    answering(node);
+    expect(node.run('check.sh', []).output.trim()).toBe('测试环境在运行：正式环境运行时要停着');
+  },
+);
+
+const alert = (name: string, severity: string) => ({ labels: { alertname: name, severity } });
+it.each([
+  ['nothing for the dashboards', '-', [alert('PostgresRestart', 'INFO')], ''],
+  [
+    'alerts, once each',
+    '-',
+    [alert('RedisDown', 'CRIT'), alert('NodeFsSpaceFull', 'WARN'), alert('RedisDown', 'CRIT')],
+    '监控告警：NodeFsSpaceFull RedisDown',
+  ],
+  ['a stopped sender', '9059', [], '监控停了，图表和它的告警都没有'],
+  ['a stopped store', '8428', [], '监控停了，图表和它的告警都没有'],
+  ['stopped rules', '8880', [], '监控停了，图表和它的告警都没有'],
+])('[AC-B1-26c#94] C8 check.sh passes on %s from the monitoring', (_, stopped, alerts, problem) => {
+  const node = nodeFixture();
+  node.stub('docker', 'echo healthy');
+  node.stub('df', 'echo 10%');
+  node.stub('awk', 'echo 4096');
+  node.stub('runuser', database());
+  answering(node);
+  put(join(node.root, 'stopped'), stopped);
+  put(join(node.root, 'alerts'), JSON.stringify(alerts));
+  const { status, output } = node.run('check.sh', []);
+  expect(output.trim()).toBe(problem);
+  expect(status).toBe(problem ? 1 : 0);
 });
 
 it.each([

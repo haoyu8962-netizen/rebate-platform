@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Host check every 2 minutes (B1-26c): containers, database, Redis, backup age, WAL archiving, disk, memory, firewall.
+# Host check every 2 minutes (B1-26c): containers, database, Redis, backup age, WAL archiving, disk, memory,
+# firewall, and what the monitoring reports. It needs none of the monitoring, which goes first when memory is short.
 # Exit 1 with one line per problem. When /etc/couli-prod/alert-webhook (a WeCom robot address, root,
 # 400) exists, a changed list of problems, or an unchanged one every 6 hours, is pushed there.
 # It runs on the same machine, so a dead machine stays silent: the outside probe covers that.
@@ -22,6 +23,14 @@ for path in / "$DATA"; do
 done
 [[ "$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)" -ge 800 ]] || PROBLEMS+=('可用内存低于 800 MB')
 [[ -n "$ROOT" ]] || nft list table inet couli_prod_iso > /dev/null 2>&1 || PROBLEMS+=('防火墙规则没有加载')
+
+! grep -Eq '^couli-(staging-|pg$|redis$)' <<< "$(docker ps --format '{{.Names}}')" || PROBLEMS+=('测试环境在运行：正式环境运行时要停着')
+# Alerts of the monitoring, by name; INFO is for the dashboards only.
+alerts="$(curl -fsS -m 5 'http://127.0.0.1:9059/api/v2/alerts?active=true&silenced=false&inhibited=false' 2> /dev/null \
+  | python3 -c 'import json,sys; print(*sorted({a["labels"]["alertname"] for a in json.load(sys.stdin) if a["labels"].get("severity") != "INFO"}))' 2> /dev/null)" \
+  && curl -fsS -m 5 -o /dev/null http://127.0.0.1:8428/health 2> /dev/null && curl -fsS -m 5 -o /dev/null http://127.0.0.1:8880/health 2> /dev/null \
+  || PROBLEMS+=('监控停了，图表和它的告警都没有')
+[[ -z "$alerts" ]] || PROBLEMS+=("监控告警：$alerts")
 
 # Through the entries the processes use.
 for entry in 10.78.42.1:5433 10.78.42.1:5434 10.78.42.2:5433; do
