@@ -109,7 +109,7 @@
     "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
     "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
     "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
-    "test/spec": "95b1f572a5bed5dd5b8334e6617e200d8fbe1f98",
+    "test/spec": "43aac8e7b70a0afbdc43c56971b6f404ff46fb9f",
     "specs": "d2816ef2009c992fb299c6b590cca2f2509d1fb2"
   },
   "modify_existing": [
@@ -152,6 +152,18 @@
         "test/spec/orders/snapshot-scene-persist/sync.int.test.ts > [AC-B1-08zzi#11] 权利流水测试的 order() 夹具键与实际订单表列一致"
       ],
       "note": "Reverse check on the test machine (verify-container --tests, run tests/8, tree 355d73327799d924a01f2803de849ddb8c739cf8): the implementation with only this file put back to the merge base; 1 of 163 tests fails, no load error."
+    },
+    {
+      "file": "test/spec/contracts/orders-quantity/baseline.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-02"],
+      "before_sha256": "3f78d38462e5bc0ce6dcf910538e812ba392d87c2813ace9a4b812fdd304a190",
+      "after_sha256": "e6d2db91611b002a103b3b404eac99fb5ac0bd4c0d0c0c3b590016c9ccb4c2aa",
+      "reverse_red": [
+        "test/spec/contracts/orders-quantity/orders-quantity.test.ts > [AC-CT-04b#1] OrderSummary 的必填 quantity 可空且保留整数约束，其他结构及 planned 状态不变"
+      ],
+      "note": "The implementation with this file as at the merge base is the head a4c82aa8b of pull request #1428: CI run 52503049149, job verify-spec-1, 1 of 11764 tests fails, this one."
     }
   ],
   "longrun": {
