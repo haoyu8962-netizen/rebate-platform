@@ -275,6 +275,8 @@ it('[F1-08czn-UNIT#25] 以前定了时间的比例挡住保存；撤销后就能
   const server = createServer([inUse, waiting]);
   await mount(server);
   await waitFor(() => expect(textOf(main())).toContain('2026-05-01 00:00:00 才开始用'));
+  // What is shown is in use now, not the ratios that wait for their time.
+  expect(field(OWN).value).toBe('50.00');
   await type(OWN, '60');
   expect(button('保存').disabled).toBe(true);
   await press('撤销');

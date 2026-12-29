@@ -2,7 +2,7 @@
 // （负责人 2026-12-29）；下面是修改记录。持 config.business 可以改，只持 fund.view 只能看；两项都没有时
 // 整页说明、不发请求。不弹二次验证。
 // 以前定了时间、还没到点的比例会挡住保存，所以单独提示，撤销后才能改。
-import { Alert, Button, Card, Empty, Flex, Popconfirm, Switch, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Flex, Modal, Switch, Typography, message } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { HelpTip } from '../../components/help-tip/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
@@ -24,9 +24,9 @@ import {
 import { HistoryTable } from './HistoryTable.tsx';
 import {
   beijingSecond,
+  currentOf,
   errorText,
   isForbidden,
-  latestOf,
   pendingOf,
   type Version,
   type VersionDetail,
@@ -74,8 +74,8 @@ export function CommissionRulesPage({ access }: CommissionRulesPageProps): React
 interface Reading {
   readonly round: number;
   readonly published: readonly Version[];
-  /** The ratios saved last; undefined: there are none yet. */
-  readonly latest: VersionDetail | undefined;
+  /** The ratios in use, never those waiting for their time; undefined: there are none yet. */
+  readonly inUse: VersionDetail | undefined;
 }
 
 function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
@@ -88,11 +88,11 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
     keep: 'page',
     read: async (): Promise<Reading> => {
       const published = await api.published();
-      const latest = latestOf(published);
+      const inUse = currentOf(published);
       return {
         round,
         published,
-        latest: latest === undefined ? undefined : await api.detail(latest.rule_version_id),
+        inUse: inUse === undefined ? undefined : await api.detail(inUse.rule_version_id),
       };
     },
   });
@@ -108,7 +108,7 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
         <RulesLoading rows={8} />
       </Card>
     );
-  else if (shown.latest === undefined)
+  else if (shown.inUse === undefined)
     content = (
       <Card>
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.none} />
@@ -130,7 +130,7 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
           <RatiosForm
             // What was read again replaces what is on the page, typed values included.
             key={shown.round}
-            latest={shown.latest}
+            inUse={shown.inUse}
             blocked={pending.length > 0}
             onSaved={() => {
               void notice.success(t.saved);
@@ -140,7 +140,7 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
           />
         ) : (
           <Card>
-            <VersionRatios detail={shown.latest} />
+            <VersionRatios detail={shown.inUse} />
           </Card>
         )}
         <HistoryTable published={shown.published} />
@@ -168,6 +168,7 @@ function PendingNotice({
 }): ReactElement {
   const api = useRulesApi();
   const [notice, noticeHolder] = message.useMessage();
+  const [modal, modalHolder] = Modal.useModal();
   const revoke = async (): Promise<void> => {
     try {
       await api.revoke(version.rule_version_id);
@@ -180,19 +181,28 @@ function PendingNotice({
   return (
     <>
       {noticeHolder}
+      {modalHolder}
       <Alert
         type="warning"
         showIcon
         message={t.pending.text(beijingSecond(version.effective_from ?? ''))}
         action={
           writer ? (
-            <Popconfirm
-              title={t.pending.confirm}
-              okText={t.pending.revoke}
-              onConfirm={() => void revoke()}
+            <Button
+              size="small"
+              onClick={() =>
+                void modal.confirm({
+                  title: t.pending.question,
+                  content: t.pending.confirm,
+                  okText: t.pending.revoke,
+                  cancelText: t.pending.keep,
+                  autoFocusButton: 'cancel',
+                  onOk: revoke,
+                })
+              }
             >
-              <Button size="small">{t.pending.revoke}</Button>
-            </Popconfirm>
+              {t.pending.revoke}
+            </Button>
           ) : null
         }
       />
@@ -203,12 +213,12 @@ function PendingNotice({
 type Failure = Exclude<SaveResult, { readonly kind: 'saved' }>;
 
 function RatiosForm({
-  latest,
+  inUse,
   blocked,
   onSaved,
   onReload,
 }: {
-  readonly latest: VersionDetail;
+  readonly inUse: VersionDetail;
   /** Ratios for a later time are waiting: nothing can be saved. */
   readonly blocked: boolean;
   readonly onSaved: () => void;
@@ -216,7 +226,7 @@ function RatiosForm({
 }): ReactElement {
   const api = useRulesApi();
   const prefix = useId();
-  const [start] = useState<DraftForm>(() => formOf(latest));
+  const [start] = useState<DraftForm>(() => formOf(inUse));
   const [form, setForm] = useState(start);
   const [saving, setSaving] = useState(false);
   // Read at once by a second click, before the page renders the first one's state.
@@ -226,7 +236,7 @@ function RatiosForm({
   const [marks, setMarks] = useState<ReturnType<typeof markedBy>>(NOTHING_MARKED);
   const [asked, setAsked] = useState<readonly string[]>([]);
 
-  const platforms = editorPlatforms([latest], asked);
+  const platforms = editorPlatforms([inUse], asked);
   const changed = changedCount(form, start, platforms);
   const fault = faultOf(form, platforms);
   // After these the page has to be read again before anything can be saved.
@@ -245,7 +255,7 @@ function RatiosForm({
   };
 
   const save = async (): Promise<void> => {
-    const request = buildRequest(form, latest.rule_version_id, platforms);
+    const request = buildRequest(form, inUse.rule_version_id, platforms);
     if (request === undefined || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
@@ -270,7 +280,7 @@ function RatiosForm({
     setSaving(false);
   };
 
-  const tables = { form, platforms, base: latest, disabled: locked };
+  const tables = { form, platforms, base: inUse, disabled: locked };
   const idOf = (key: string): string => `${prefix}${key}`;
   let status: ReactElement | null = null;
   if (fault !== undefined)

@@ -8,7 +8,6 @@ import {
   currentOf,
   derivedStateOf,
   errorText,
-  latestOf,
   matrixRows,
   pendingOf,
   percentOf,
@@ -245,11 +244,4 @@ it('[AC-F1-08cj-UNIT#75] 状态与平台的名字从后台字典读；字典里�
   expect(statusLabel('not_there')).toBe('not_there');
   expect(platformLabel('constructor')).toBe('constructor');
   warn.mockRestore();
-});
-
-it('[F1-08ck-UNIT#25] 最新已发布版本看生效时间，不看版本号，也不管生效了没有', () => {
-  const early = version(9, { in_effect: true, effective_from: '2026-01-01T00:00:00+08:00' });
-  const late = version(3, { effective_from: '2026-06-01T00:00:00+08:00' });
-  expect(latestOf([early, late])).toBe(late);
-  expect(latestOf([])).toBeUndefined();
 });

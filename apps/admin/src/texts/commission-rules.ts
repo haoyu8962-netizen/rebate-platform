@@ -84,7 +84,9 @@ export const commissionRulesTexts = {
     `${where}：本人最高 ${own} + 直推最高 ${direct} + 间推最高 ${indirect} = ${sum}，超过了系统允许的上限，请调低`,
   pending: {
     text: (at: string): string => `以前定了一组比例，${at} 才开始用。撤销它，才能改现在的比例`,
+    question: '撤销这组比例？',
     revoke: '撤销',
+    keep: '不撤销',
     confirm: '撤销后，那组比例不会再生效',
   },
   history: {

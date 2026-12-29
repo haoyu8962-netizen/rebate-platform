@@ -184,17 +184,6 @@ export const STATE_COLORS: Readonly<Record<DerivedState, StatusColor>> = {
   superseded: 'default',
 };
 
-/**
- * The latest published version: the one that takes effect last, waiting or not (BR-CALC-22). A new
- * draft is based on it, and only a draft based on it can be published.
- */
-export function latestOf(published: readonly Version[]): Version | undefined {
-  let latest: Version | undefined;
-  for (const version of published)
-    if (latest === undefined || effectiveMs(version) > effectiveMs(latest)) latest = version;
-  return latest;
-}
-
 /** The published versions waiting for their time, the earliest first. */
 export function pendingOf(published: readonly Version[]): readonly Version[] {
   const current = currentOf(published);
