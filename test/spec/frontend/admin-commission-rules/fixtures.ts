@@ -16,7 +16,9 @@ function id(number: number): string {
   return '0199a3b4-5c6d-7e8f-9a0b-' + number.toString(16).padStart(12, '0');
 }
 
-export function version(number: number, overrides: Partial<Version> = {}): Version {
+type TimedVersion = Version & { effective_from: string };
+
+export function version(number: number, overrides: Partial<TimedVersion> = {}): TimedVersion {
   return {
     rule_version_id: id(number),
     version_no: number,
@@ -329,7 +331,7 @@ export function createServer(initial: readonly Version[] = VERSIONS) {
       if (log.method === 'POST' && revoke) {
         if (item === undefined) return missingVersion();
         if (item.status !== 'published') return conflict();
-        if (item.in_effect || Date.parse(item.effective_from) <= Date.parse(NOW)) {
+        if (item.in_effect || Date.parse(item.effective_from ?? '') <= Date.parse(NOW)) {
           return conflict('already_effective');
         }
         const updated = revoked(item);
