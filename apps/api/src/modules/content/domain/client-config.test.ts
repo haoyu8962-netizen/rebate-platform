@@ -158,6 +158,47 @@ it('[AC-F1-02c] platform and search status read their own switch rules', () => {
   expect(searchStatus(true)).toBe('on');
 });
 
+it('[AC-B1-06zz] an absent conversion switch takes its registered default, off_reason still read', () => {
+  const { config, invalid } = build({
+    'convert.off_reason.taobao': 'maintenance',
+    'convert.off_reason.meituan': 'maintenance',
+  });
+  expect(config!.features.platform_status).toEqual({
+    taobao: 'on',
+    jd: 'on',
+    pdd: 'on',
+    meituan: 'maintenance',
+    vip: 'not_launched',
+    douyin: 'not_launched',
+    eleme: 'not_launched',
+    kuaishou: 'not_launched',
+    suning: 'not_launched',
+  });
+  expect(invalid).toEqual([]);
+});
+
+it('[AC-B1-06zz] a stored conversion switch wins over the default; an invalid one is reported and off', () => {
+  for (const value of [null, 0, 1, 'true', 'off', {}]) {
+    const { config, invalid } = build({
+      'convert.enabled.jd': value,
+      'convert.off_reason.jd': 'maintenance',
+    });
+    expect(config!.features.platform_status.jd).toBe('maintenance');
+    expect(invalid).toEqual(['convert.enabled.jd']);
+  }
+  const { config, invalid } = build({
+    'convert.enabled.jd': false,
+    'convert.enabled.pdd': 'on',
+    'convert.enabled.meituan': true,
+  });
+  expect(config!.features.platform_status).toMatchObject({
+    jd: 'not_launched',
+    pdd: 'on',
+    meituan: 'on',
+  });
+  expect(invalid).toEqual([]);
+});
+
 it('[AC-F1-02c] agent availability: master switch, whitelist and guests', () => {
   const base = { enabled: true, whitelistOnly: true, whitelist: ['u1'] };
   expect(agentOpen({ ...base, userId: null })).toBe(false);

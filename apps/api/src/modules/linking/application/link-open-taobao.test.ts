@@ -14,6 +14,7 @@ import {
   createDemoUnionAuthApps,
   parseTaobaoSdkAppRef,
 } from '../infra/auth-apps.ts';
+import { pausedDataOf } from './convert-paused.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import {
   composeTaobaoConversion,
@@ -251,7 +252,7 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
   const USER = '0199a3b4-5c6d-7000-8000-0000000000e1';
 
   /** The composed port over synthetic readers; `slot` is the scene's active slot now. */
-  function port() {
+  function port(appEnv = 'staging', settings: Readonly<Record<string, unknown>> = {}) {
     const state = { slot: { pid: 'synthetic-jd-1', union_account_id: ACCOUNT_X } };
     const getActivePid = vi.fn(async (query: Record<string, unknown>) => ({
       ...state.slot,
@@ -263,12 +264,15 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
     const unionReads = { prepare: vi.fn(async () => undefined) };
     const options = {
       clock: new FixedClock('2032-04-01T00:00:00.000Z'),
-      config: { configValue: async () => null },
+      config: {
+        configValue: async (_app: string, key: string) =>
+          key in settings ? { value: settings[key], version: 1 } : null,
+      },
       pids: { getActivePid },
       attrCodes: { attrCode: async () => 'synth001' },
       logger: { warn: vi.fn() },
-      appEnv: 'staging',
-      environment: { appEnv: 'staging', apps: { apps: {} }, verifiedPaths: {} },
+      appEnv,
+      environment: { appEnv, apps: { apps: {} }, verifiedPaths: {} },
       unionReads,
     } as unknown as TaobaoLinkOpenOptions;
     return {
@@ -330,6 +334,29 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       } as Parameters<NonNullable<typeof conversion.prepare>>[0];
       await conversion.prepare!(plan);
       expect(unionReads.prepare.mock.calls).toEqual([[plan]]);
+    },
+  );
+
+  // B1-06zz (BR-PROD-10): the default of the switch never opens an unverified production path.
+  it.each(['taobao', 'jd', 'pdd'] as const)(
+    '[AC-B1-06zz] %s with no switch row: admitted outside prod; in prod the unverified path is a 50301 without switch data',
+    async (platform) => {
+      const owner = {
+        link: { app_id: 'synthetic-app', platform },
+      } as unknown as LinkOpenOwnerResult;
+      await expect(port().conversion.admit(owner, 'ios')).resolves.toBeUndefined();
+
+      const refused: unknown = await port('prod')
+        .conversion.admit(owner, 'ios')
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: 50301 });
+      expect(pausedDataOf(refused)).toBeUndefined();
+
+      const off = port('prod', { [`convert.enabled.${platform}`]: false });
+      await expect(off.conversion.admit(owner, 'ios')).rejects.toMatchObject({
+        code: 50301,
+        data: { platform, reason: 'not_launched' },
+      });
     },
   );
 
