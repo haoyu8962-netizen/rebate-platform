@@ -394,3 +394,30 @@ it('[F1-08czn-UNIT#32] 保存中要离开：说明离开不会取消保存', asy
   });
   await waitFor(() => expect(textOf(main())).toContain('v3'));
 });
+
+it('[F1-08czn-UNIT#33] 保存中真的离开：保存照常做完，不留草稿', async () => {
+  const server = createServer([detail(1), inUse]);
+  const gate = Promise.withResolvers<void>();
+  const answer = server.fetch;
+  await mount({
+    ...server,
+    fetch: async (input, init) => {
+      if (String(input).endsWith('/trials')) await gate.promise;
+      return answer(input, init);
+    },
+  });
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(document.body.textContent).toContain('现在离开不会取消保存'));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '离开' }));
+  });
+  await waitFor(() => expect(main().querySelector('input')).toBeNull());
+  await act(async () => gate.resolve());
+  await waitFor(() => expect(server.steps()).toContain('publish'));
+  expect(server.state.versions.filter((row) => row.status === 'draft')).toEqual([]);
+});
