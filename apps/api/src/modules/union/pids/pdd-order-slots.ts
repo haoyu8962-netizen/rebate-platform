@@ -5,7 +5,12 @@ import type { Kysely } from 'kysely';
 
 /** Every pdd PID registered for `appId` in union_pids, whatever its status or scene. */
 export async function readPddOrderSlots(db: Kysely<DB>, appId: string): Promise<readonly string[]> {
-  void db;
-  void appId;
-  throw new Error('NotImplemented');
+  const rows = await db
+    .withSchema('app')
+    .selectFrom('union_pids')
+    .select('pid')
+    .where('app_id', '=', appId)
+    .where('platform', '=', 'pdd')
+    .execute();
+  return rows.map((row) => row.pid);
 }

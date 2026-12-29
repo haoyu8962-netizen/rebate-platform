@@ -247,6 +247,7 @@ export function createUnionRegistry(options?: UnionRegistryOptions): UnionRegist
           endpoint,
           ...(live.warn === undefined ? {} : { warn: live.warn }),
           ...(live.queryIdentity === undefined ? {} : { queryIdentity: live.queryIdentity }),
+          ...(live.orderSlots === undefined ? {} : { orderSlots: live.orderSlots }),
           // B1-18e: only the pdd key, read with the call's ctx.
           ...(serviceFeeConfig === undefined
             ? {}
