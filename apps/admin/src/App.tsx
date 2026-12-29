@@ -1037,7 +1037,7 @@ function ShellFrame({
       content = <PayOrdersPage access={access} />;
     } else if (match !== undefined && match.item.id === COMMISSION_RULES_MENU_ID) {
       // 分佣规则: config.business or fund.view reads; only config.business writes.
-      content = <CommissionRulesPage access={access} />;
+      content = <CommissionRulesPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === UNIONS_MENU_ID) {
       content = <UnionsPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === APP_VERSIONS_MENU_ID) {
@@ -1126,7 +1126,7 @@ function ShellFrame({
     } else if (menuId === COMMISSION_RULES_MENU_ID) {
       // A direct address to /commission-rules without the menu (neither config.business nor
       // fund.view): the page itself says so and sends nothing.
-      content = <CommissionRulesPage access={access} />;
+      content = <CommissionRulesPage access={access} clock={options.clock} />;
     } else if (inviteRewardsRoute && (snapshot.isSuper || snapshot.permissions.length > 0)) {
       // A direct address without the 配置中心 menu (fund.view alone reads; without it the page
       // itself says so and sends nothing).

@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { useHoldPage } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { SYSTEM_CLOCK, type AuthClock } from '../../providers/auth/index.ts';
 import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import { useRulesApi } from './api.ts';
 import {
@@ -56,9 +57,11 @@ const NOTHING_MARKED = { cells: new Set<string>(), reserves: new Set<string>() }
 
 export interface CommissionRulesPageProps {
   readonly access: AccessControl;
+  /** Console clock; the system's when not given. */
+  readonly clock?: AuthClock | undefined;
 }
 
-export function CommissionRulesPage({ access }: CommissionRulesPageProps): ReactElement {
+export function CommissionRulesPage({ access, clock }: CommissionRulesPageProps): ReactElement {
   const planned = usePlanned('adminListCommissionRuleVersions', 'adminGetCommissionRuleVersion');
   const savePlanned = usePlanned(
     'adminCreateCommissionRuleDraft',
@@ -68,7 +71,9 @@ export function CommissionRulesPage({ access }: CommissionRulesPageProps): React
   );
   if (!canReadRules(access)) return <RulesForbidden />;
   if (planned) return <PlannedPage title={t.title} />;
-  return <RulesContent writer={canWriteRules(access) && !savePlanned} />;
+  return (
+    <RulesContent writer={canWriteRules(access) && !savePlanned} clock={clock ?? SYSTEM_CLOCK} />
+  );
 }
 
 interface Reading {
@@ -78,7 +83,13 @@ interface Reading {
   readonly inUse: VersionDetail | undefined;
 }
 
-function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
+function RulesContent({
+  writer,
+  clock,
+}: {
+  readonly writer: boolean;
+  readonly clock: AuthClock;
+}): ReactElement {
   const api = useRulesApi();
   const [notice, noticeHolder] = message.useMessage();
   const [round, setRound] = useState(0);
@@ -98,7 +109,7 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
   });
   const shown = shownOf(reading);
   const pending = pendingOf(shown?.published ?? []);
-  useReadAgainAt(pending[0]?.effective_from, round, refresh);
+  useReadAgainAt(clock, pending[0]?.effective_from, round, refresh);
 
   if (reading.status === 'failed' && isForbidden(reading.cause)) return <RulesForbidden />;
   let content: ReactElement;
@@ -162,14 +173,19 @@ const MINUTE_MS = 60_000;
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 /** Ratios that wait for `at` are in use from then on: reads again, also with an unattended page. */
-function useReadAgainAt(at: string | null | undefined, round: number, refresh: () => void): void {
+function useReadAgainAt(
+  clock: AuthClock,
+  at: string | null | undefined,
+  round: number,
+  refresh: () => void,
+): void {
   const latest = useRef(refresh);
   useEffect(() => {
     latest.current = refresh;
   });
   useEffect(() => {
     if (at === undefined || at === null) return undefined;
-    const left = Date.parse(at) - Date.now();
+    const left = Date.parse(at) - clock.now();
     // Still waiting although its time has come: the clocks differ, so a few more times.
     if (!(left > -MINUTE_MS)) return undefined;
     const timer = setTimeout(
@@ -177,7 +193,7 @@ function useReadAgainAt(at: string | null | undefined, round: number, refresh: (
       Math.min(left > 0 ? left + 1000 : 5000, LONGEST_TIMER_MS),
     );
     return () => clearTimeout(timer);
-  }, [at, round]);
+  }, [clock, at, round]);
 }
 
 /** Ratios published earlier for a later time: saving is refused until they are revoked. */
