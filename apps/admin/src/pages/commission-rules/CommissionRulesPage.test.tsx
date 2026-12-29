@@ -477,3 +477,57 @@ it('[F1-08czn-UNIT#36] 有还没到时间的比例：比例先不能改；电脑
   await waitFor(() => expect(field(OWN).value).toBe('70.00'));
   expect(field(OWN).disabled).toBe(false);
 });
+
+/** Holds back the answers `slow` picks until they are let go, one after the other. */
+function slowly(server: Server, slow: (url: string, method: string) => boolean) {
+  const held: (() => void)[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const answer = await server.fetch(input, init);
+    if (slow(String(input), init?.method ?? 'GET'))
+      await new Promise<void>((resolve) => held.push(resolve));
+    return answer;
+  };
+  return { held, server: { ...server, fetch } };
+}
+
+it('[F1-08czn-UNIT#37] 重新读得慢：读完之前不再安排下一次，不会把回答丢掉', async () => {
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  const again = () => timers.mock.calls.filter(([, delay]) => delay === 30_000);
+  const waiting = detail(3, { effective_from: '2026-03-24T00:10:00+08:00' });
+  let slow = false;
+  const { held, server } = slowly(
+    createServer([inUse, waiting]),
+    (url) => slow && url.includes('status='),
+  );
+  await mount(server);
+  await waitFor(() => expect(textOf(main())).toContain('才开始用'));
+  slow = true;
+  const before = again().length;
+  await act(async () => (again().at(-1)![0] as () => void)());
+  await waitFor(() => expect(held.length).toBeGreaterThan(0));
+  expect(again()).toHaveLength(before);
+  await act(async () => held.forEach((release) => release()));
+  await waitFor(() => expect(again().length).toBeGreaterThan(before));
+  timers.mockRestore();
+});
+
+it('[F1-08czn-UNIT#38] 撤销的回应来得比重新读还晚：不再刷新，刚填的还在', async () => {
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  const waiting = detail(3, { effective_from: '2026-03-24T00:10:00+08:00' });
+  const { held, server } = slowly(createServer([inUse, waiting]), (url) => url.endsWith('/revoke'));
+  await mount(server);
+  await waitFor(() => expect(textOf(main())).toContain('才开始用'));
+  const again = timers.mock.calls.findLast(([, delay]) => delay === 30_000);
+  timers.mockRestore();
+  await press('撤销');
+  await act(async () => {
+    fireEvent.click(await screen.findByText('撤销', { selector: '.ant-modal-confirm-btns *' }));
+  });
+  await waitFor(() => expect(held).toHaveLength(1));
+  await act(async () => (again![0] as () => void)());
+  await waitFor(() => expect(field(OWN).disabled).toBe(false));
+  await type(OWN, '34.56');
+  await act(async () => held[0]!());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(field(OWN).value).toBe('34.56');
+});

@@ -14,7 +14,8 @@ const NO_ANSWER = new AdminApiError({
 });
 const refused = (code: number, data: unknown): AdminApiError =>
   new AdminApiError({ kind: 'api', code, msg: '', httpStatus: 400, data });
-const conflict = (reason?: string): AdminApiError => refused(20902, { reason });
+const conflict = (reason?: string): AdminApiError =>
+  refused(20902, { resource: 'commission_rule_version', reason });
 
 /** Each step gives its answers in turn, the last one again and again; an Error is thrown. */
 function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
@@ -135,6 +136,10 @@ it('[F1-08czn-UNIT#20] 发布了但生效前被别人撤销：不说已保存；
   expect(revoked.calls.slice(-2)).toEqual(['deleteDraft', 'detail']);
   const silent = setup({ detail: [NO_ANSWER] });
   expect(await silent.run()).toEqual({ kind: 'unknown' });
-  const unsure = setup({ deleteDraft: [NO_ANSWER] });
-  expect(await unsure.run()).toEqual({ kind: 'unknown' });
+  // These did not wait for a revocation under way: what is read then may still change.
+  for (const cause of [NO_ANSWER, refused(10403, null), refused(20902, { resource: 'other' })]) {
+    const unsure = setup({ deleteDraft: [cause] });
+    expect(await unsure.run()).toEqual({ kind: 'unknown' });
+    expect(unsure.calls).not.toContain('detail');
+  }
 });

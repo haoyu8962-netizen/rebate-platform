@@ -31,6 +31,11 @@ const conflictOf = (cause: unknown): unknown =>
   cause instanceof AdminApiError && cause.code === STATE_CHANGED
     ? dataOf(cause)['reason']
     : undefined;
+/** The server's own refusal to delete what is no draft, given under the version lock. */
+const isNoDraft = (cause: unknown): boolean =>
+  cause instanceof AdminApiError &&
+  cause.code === STATE_CHANGED &&
+  dataOf(cause)['resource'] === 'commission_rule_version';
 const isOutdated = (cause: unknown): boolean => conflictOf(cause) === 'base_version_changed';
 const needsNewTrial = (cause: unknown): boolean =>
   ['trial_sample_changed', 'trial_expired'].includes(String(conflictOf(cause)));
@@ -104,10 +109,11 @@ export async function saveRatios(
   if (result.kind === 'saved') {
     await wait(IN_EFFECT_AFTER_MS);
     // Until it took effect somebody else could still revoke it. Deleting refuses what is published,
-    // but only after waiting for a revocation under way, so what is read next is final.
+    // but only after waiting for a revocation under way, so what is read next is final. Any other
+    // answer (no permission any more, say) did not wait for it.
     try {
       await api.deleteDraft(versionId).catch((cause: unknown) => {
-        if (outcomeUnknown(cause)) throw cause;
+        if (!isNoDraft(cause)) throw cause;
       });
       if ((await api.detail(versionId)).status !== 'published') result = { kind: 'withdrawn' };
     } catch {

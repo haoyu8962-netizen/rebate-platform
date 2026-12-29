@@ -113,7 +113,9 @@ function RulesContent({
   });
   const shown = shownOf(reading);
   const pending = pendingOf(shown?.published ?? []);
-  useReadAgainAt(clock, pending[0]?.effective_from, round, refresh);
+  // Not while it is being read: a slow answer would be given up for the next one, again and again.
+  const next = reading.status === 'ready' ? pending[0]?.effective_from : undefined;
+  useReadAgainAt(clock, next, round, refresh);
 
   if (reading.status === 'failed' && isForbidden(reading.cause)) return <RulesForbidden />;
   let content: ReactElement;
@@ -211,14 +213,22 @@ function PendingNotice({
   const api = useRulesApi();
   const [notice, noticeHolder] = message.useMessage();
   const [modal, modalHolder] = Modal.useModal();
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const revoke = async (): Promise<void> => {
     try {
       await api.revoke(version.rule_version_id);
     } catch (cause) {
       void notice.error(errorText(cause));
     }
-    // Also after a failure: what is read then is how it stands.
-    onSettled();
+    // Also after a failure: what is read then is how it stands. Not when the page was read again
+    // without these ratios in the meantime: that would take away what is being typed.
+    if (here.current) onSettled();
   };
   return (
     <>
