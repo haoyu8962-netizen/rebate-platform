@@ -123,6 +123,9 @@ function createServer(start: readonly VersionDetail[]) {
     }
     const found = state.versions.find((row) => row.rule_version_id === id);
     if (found === undefined) return failed(20001, { fields: ['rule_version_id'] });
+    // Only drafts are checked or deleted.
+    if ((step === 'validation' || method === 'DELETE') && found.status !== 'draft')
+      return failed(20902, { resource: 'commission_rule_version' });
     if (step === 'validation')
       return ok({ valid: state.problems.length === 0, problems: state.problems });
     if (step === 'trials')
@@ -143,7 +146,6 @@ function createServer(start: readonly VersionDetail[]) {
       );
     }
     if (method === 'DELETE') {
-      if (found.status !== 'draft') return failed(20902, { resource: 'commission_rule_version' });
       state.versions = state.versions.filter((row) => row !== found);
       return ok({ rule_version_id: id, deleted_at: '2026-03-24T00:00:00+08:00' });
     }
@@ -220,7 +222,7 @@ it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表
   await press('保存');
   await waitFor(() => expect(document.body.textContent).toContain('已保存，已经生效'));
   await waitFor(() => expect(textOf(main())).toContain('v3'));
-  expect(server.steps()).toEqual(['save', 'trials', 'publish', 'delete']);
+  expect(server.steps()).toEqual(['save', 'trials', 'publish']);
   expect(server.writes[0]?.body).toMatchObject({
     effective_from: null,
     base_version_id: 'version-2',
@@ -232,7 +234,7 @@ it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表
   await type(OWN, '61');
   await press('保存');
   await waitFor(() => expect(textOf(main())).toContain('v4'));
-  expect(server.writes[4]?.body).toMatchObject({ base_version_id: 'version-3' });
+  expect(server.writes[3]?.body).toMatchObject({ base_version_id: 'version-3' });
 });
 
 it('[F1-08czn-UNIT#22] 合计超上限：没有保存、写明是哪里和合计，填的都在，改好能再存', async () => {

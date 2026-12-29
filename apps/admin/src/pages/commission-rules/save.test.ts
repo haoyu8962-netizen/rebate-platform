@@ -25,23 +25,21 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
     validate: [[]],
     trial: [{ trial_id: 't-1' }],
     publish: [{}],
-    // As the server does it: only drafts are deleted, what is published is refused.
     deleteDraft: [undefined],
     detail: [{ status: 'published' }],
     ...Object.fromEntries(Object.entries(answers).map(([name, list]) => [name, [...list]])),
   };
   const api = Object.fromEntries(
-    Object.entries(all).map(([name, list]) => [
+    Object.keys(all).map((name) => [
       name,
       async (...args: unknown[]) => {
         calls.push(name === 'publish' ? `publish ${String(args[1])}` : name);
+        const list = all[name]!;
         const answer = list.length > 1 ? list.shift() : list[0];
-        if (
-          name === 'publish' &&
-          !(answer instanceof Error) &&
-          answers['deleteDraft'] === undefined
-        )
-          all['deleteDraft']!.splice(0, 1, conflict());
+        // As the server does it: what is published is neither validated nor deleted any more.
+        if (name === 'publish' && !(answer instanceof Error))
+          for (const step of ['validate', 'deleteDraft'])
+            if (answers[step] === undefined) all[step] = [conflict()];
         if (answer instanceof Error) throw answer;
         return answer;
       },
@@ -54,7 +52,7 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
 it('[F1-08czn-UNIT#11] 保存成功：四步各一次，等到生效后才算完', async () => {
   const { calls, wait, run } = setup();
   expect(await run()).toEqual({ kind: 'saved' });
-  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'deleteDraft', 'detail']);
+  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'validate', 'detail']);
   expect(wait).toHaveBeenCalledExactlyOnceWith(1100);
 });
 
@@ -99,7 +97,11 @@ it('[F1-08czn-UNIT#15] 发布没有回应、但那份删得掉：肯定没发布
 });
 
 it('[F1-08czn-UNIT#16] 发布没有回应、那份已经发布：算保存成功，同样等到生效', async () => {
-  const { wait, run } = setup({ publish: [NO_ANSWER], deleteDraft: [conflict()] });
+  const { wait, run } = setup({
+    validate: [[], conflict()],
+    publish: [NO_ANSWER],
+    deleteDraft: [conflict()],
+  });
   expect(await run()).toEqual({ kind: 'saved' });
   expect(wait).toHaveBeenCalledOnce();
 });
@@ -132,13 +134,13 @@ it('[F1-08czn-UNIT#19] 没保存成、清理也失败：结论不变', async () 
 it('[F1-08czn-UNIT#20] 发布了但生效前被别人撤销：不说已保存；核实不了就说结果未知', async () => {
   const revoked = setup({ detail: [{ status: 'revoked' }] });
   expect(await revoked.run()).toEqual({ kind: 'withdrawn' });
-  // Waits for a revocation under way (a refused deletion) before it reads how the version stands.
-  expect(revoked.calls.slice(-2)).toEqual(['deleteDraft', 'detail']);
+  // Waits for a revocation under way (a refused validation) before it reads how the version stands.
+  expect(revoked.calls.slice(-2)).toEqual(['validate', 'detail']);
   const silent = setup({ detail: [NO_ANSWER] });
   expect(await silent.run()).toEqual({ kind: 'unknown' });
   // These did not wait for a revocation under way: what is read then may still change.
   for (const cause of [NO_ANSWER, refused(10403, null), refused(20902, { resource: 'other' })]) {
-    const unsure = setup({ deleteDraft: [cause] });
+    const unsure = setup({ validate: [[], cause] });
     expect(await unsure.run()).toEqual({ kind: 'unknown' });
     expect(unsure.calls).not.toContain('detail');
   }

@@ -31,7 +31,7 @@ const conflictOf = (cause: unknown): unknown =>
   cause instanceof AdminApiError && cause.code === STATE_CHANGED
     ? dataOf(cause)['reason']
     : undefined;
-/** The server's own refusal to delete what is no draft, given under the version lock. */
+/** The server's own refusal of what is no draft any more, given only once it has the versions' lock. */
 const isNoDraft = (cause: unknown): boolean =>
   cause instanceof AdminApiError &&
   cause.code === STATE_CHANGED &&
@@ -108,11 +108,12 @@ export async function saveRatios(
   }
   if (result.kind === 'saved') {
     await wait(IN_EFFECT_AFTER_MS);
-    // Until it took effect somebody else could still revoke it. Deleting refuses what is published,
-    // but only after waiting for a revocation under way, so what is read next is final. Any other
-    // answer (no permission any more, say) did not wait for it.
+    // Until it took effect somebody else could still revoke it, and that may be stored only now.
+    // Reading does not wait for it. Validating does: the server refuses what is no draft, but first
+    // takes the versions' lock (a shared one: orders being written go on), so what is read next is
+    // final. Any other answer (no permission any more, say) did not wait.
     try {
-      await api.deleteDraft(versionId).catch((cause: unknown) => {
+      await api.validate(versionId).catch((cause: unknown) => {
         if (!isNoDraft(cause)) throw cause;
       });
       if ((await api.detail(versionId)).status !== 'published') result = { kind: 'withdrawn' };
