@@ -126,6 +126,8 @@ export function unwrapPddResponse(
   method: string,
   response: UnionTransportResponse,
   warn?: (event: PddWarning) => void,
+  /** `error_code/sub_code` 只在这一次调用里有的含义，优先于两张通用表。 */
+  own?: ReadonlyMap<string, UnionErrorCode>,
 ): unknown {
   const key = pddEnvelopeKey(method);
   if (key === undefined) throw unregistered(method);
@@ -146,6 +148,7 @@ export function unwrapPddResponse(
     const errorCode = codeText(failure.error_code);
     const subCode = codeText(failure.sub_code);
     const code =
+      own?.get(`${errorCode}/${subCode}`) ??
       SUB_CLASSIFICATION.get(`${errorCode}/${subCode}`) ??
       CLASSIFICATION.get(errorCode) ??
       'upstream_rejected';

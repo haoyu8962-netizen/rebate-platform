@@ -477,6 +477,11 @@ export const CONTRACT_SIGNING_ROUTES = [
     "signed": false
   },
   {
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "signed": false
+  },
+  {
     "method": "POST",
     "path": "/v1/campaigns/:campaign_id/open",
     "signed": true

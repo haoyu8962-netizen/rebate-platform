@@ -2862,6 +2862,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/campaigns/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Standing campaign venues
+         * @description The venues a union keeps open without any dates (BR-WATCH-22): a fixed list of the server, in no
+         *     calendar day and without a reminder. Only those of the platforms whose
+         *     campaign.open.enabled.<platform> is on, so the list may be empty. One is entered with POST
+         *     /v1/campaigns/{campaign_id}/open, on the same terms as a campaign (BR-ATTR-29); no upstream
+         *     address is returned here. Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["listCampaignVenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/campaigns/{campaign_id}/open": {
         parameters: {
             query?: never;
@@ -3450,6 +3474,9 @@ export interface paths {
          *     二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
+         *     `totp_unbound` is present, and then true, only while the account has no authenticator
+         *     bound: the authenticator method is not offered (BR-ID-34: only the methods the account has
+         *     enabled).
          *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
          *     verification is off for the account and the environment allows it: local and test
          *     environments only, not production and not where the environment cannot be determined
@@ -14722,6 +14749,21 @@ export interface components {
             data: components["schemas"]["CampaignList"];
             trace_id: components["schemas"]["TraceId"];
         };
+        /** @description A venue without dates (BR-WATCH-22); its id never changes. */
+        CampaignVenue: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+        };
+        CampaignVenueList: {
+            items: components["schemas"]["CampaignVenue"][];
+        };
+        CampaignVenueListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignVenueList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
         CampaignOpenRequest: {
             /** @description Default unknown; H5 always sends unknown (BR-ATTR-27 ①). */
             installed?: components["schemas"]["InstalledState"];
@@ -17101,6 +17143,11 @@ export interface components {
             verify_phone_masked: string | null;
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
+            /**
+             * @description Sent only as true, while the account has no authenticator bound; the totp method of POST /admin/v1/auth/step-up is then unavailable (BR-ID-34). Absent = bound.
+             * @enum {boolean}
+             */
+            totp_unbound?: true;
             /**
              * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
              * @enum {boolean}
@@ -24723,7 +24770,7 @@ export interface components {
         PageKeyPath: string;
         /** @description Version of the page, counted per page from 1. */
         PageVersionPath: number;
-        /** @description The campaign's id. */
+        /** @description The campaign's id; a UUID names the same campaign in either letter case. */
         CampaignIdPath: components["schemas"]["Id"];
         /**
          * @description Article id, a lowercase canonical UUID (04 §6.2 articles); any other spelling, or an id that
@@ -31499,6 +31546,59 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    listCampaignVenues: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venues that can be entered now. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "01a2be3d-0605-7501-934f-2a1ac9ca3eb7",
+                     *             "platform": "pdd",
+                     *             "title": "超级补贴"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignVenueListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     openCampaign: {
         parameters: {
             query?: never;
@@ -31536,7 +31636,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description The campaign's id. */
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
                 campaign_id: components["parameters"]["CampaignIdPath"];
             };
             cookie?: never;
@@ -31669,7 +31769,7 @@ export interface operations {
                 "X-Device-Id": components["parameters"]["DeviceId"];
             };
             path: {
-                /** @description The campaign's id. */
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
                 campaign_id: components["parameters"]["CampaignIdPath"];
             };
             cookie?: never;
@@ -31722,7 +31822,7 @@ export interface operations {
                 "X-Device-Id": components["parameters"]["DeviceId"];
             };
             path: {
-                /** @description The campaign's id. */
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
                 campaign_id: components["parameters"]["CampaignIdPath"];
             };
             cookie?: never;
@@ -41517,7 +41617,7 @@ export interface operations {
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
             };
             path: {
-                /** @description The campaign's id. */
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
                 campaign_id: components["parameters"]["CampaignIdPath"];
             };
             cookie?: never;

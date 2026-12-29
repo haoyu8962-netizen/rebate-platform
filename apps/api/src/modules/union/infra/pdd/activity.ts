@@ -7,8 +7,10 @@ import {
   type ActivityConvertReq,
   type ActivityConvertResult,
   type UnionActivity,
+  type UnionErrorCode,
   type UnionIdentity,
 } from '../../domain/types.ts';
+import { STANDING_VENUES } from '../../domain/standing-venues.ts';
 import {
   DAY_MS,
   isRecord,
@@ -32,6 +34,26 @@ const TMC_CHANNEL = 34;
 const DAYS_BACK = 6;
 const DAYS_AHEAD = 7;
 const TARGET_REF = /^tmc:([1-9]\d{0,18})$/;
+/** 长期会场：targetRef `rp:<channel_type>`，只收登记过的频道（BR-WATCH-22）。 */
+const CHANNEL_REFS: ReadonlyMap<string, number> = new Map(
+  STANDING_VENUES.filter((venue) => venue.platform === 'pdd').map((venue) => [
+    venue.targetRef,
+    Number(venue.targetRef.slice('rp:'.length)),
+  ]),
+);
+/**
+ * 链接里回显归因参数的名字：2026-12-29 实测真实链接是 customParameters；请求参数与订单字段叫
+ * custom_parameters。两个名字都算，出现的每一个都要核对。
+ */
+const ECHO_NAMES = ['customParameters', 'custom_parameters'] as const;
+/**
+ * 会场转链自己的拒绝：50001 / 子码 2「活动已下线」（2026-12-29 实测）是这个会场进不去，不是上游故障，
+ * 不计熔断（B1-38b）。只用于会场转链，同一接口的备案链接不套用。
+ */
+export const PDD_VENUE_REFUSALS: ReadonlyMap<string, UnionErrorCode> = new Map<
+  string,
+  UnionErrorCode
+>([['50001/2', 'item_unavailable']]);
 const PDD_DOMAINS = ['yangkeduo.com', 'pinduoduo.com'];
 const PDD_SCHEME = 'pinduoduo:';
 
@@ -95,6 +117,20 @@ export function mapPddActivity(row: unknown): UnionActivity | null {
   });
 }
 
+/** 神券活动带活动编号，长期会场只有频道号；都不是就转不了。 */
+function venueOf(targetRef: unknown): PddParameters {
+  if (typeof targetRef === 'string') {
+    const channel = CHANNEL_REFS.get(targetRef);
+    if (channel !== undefined) return { channel_type: channel };
+    const match = TARGET_REF.exec(targetRef);
+    // 线路上本来就是紧凑 JSON 文本；直接写文本，id 不经过 number。
+    if (match !== null) {
+      return { channel_type: TMC_CHANNEL, tmcc_param: `{"tmc_config_id":${match[1]!}}` };
+    }
+  }
+  throw new UnionError('item_unavailable', 'pdd convertActivity: not a known venue', 'pdd');
+}
+
 /** 没有 uid 就归不到用户，会场没有无返利路径，直接拒。 */
 export function pddVenueParameters(
   req: ActivityConvertReq,
@@ -105,15 +141,8 @@ export function pddVenueParameters(
   if (typeof uid !== 'string' || uid.trim() === '') {
     throw new UnionError('invalid_identity', 'pdd convertActivity: identity has no uid', 'pdd');
   }
-  const targetRef: unknown = req?.targetRef;
-  const match = typeof targetRef === 'string' ? TARGET_REF.exec(targetRef) : null;
-  if (match === null) {
-    throw new UnionError('item_unavailable', 'pdd convertActivity: not a tmc activity', 'pdd');
-  }
   return {
-    channel_type: TMC_CHANNEL,
-    // 线路上本来就是紧凑 JSON 文本；直接写文本，id 不经过 number。
-    tmcc_param: `{"tmc_config_id":${match[1]!}}`,
+    ...venueOf(req?.targetRef),
     p_id_list: [promotionSlot],
     custom_parameters: customParameters,
     generate_schema_url: true,
@@ -121,7 +150,7 @@ export function pddVenueParameters(
   };
 }
 
-/** 回显的 custom_parameters 与发出的是同一组键值（不计键序）；解析不了的不算一致。 */
+/** 回显的归因参数与发出的是同一组键值（不计键序）；解析不了的不算一致。 */
 function sameParameters(echoed: string, sent: string): boolean {
   let parsed: unknown;
   try {
@@ -136,12 +165,12 @@ function sameParameters(echoed: string, sent: string): boolean {
 }
 
 /**
- * 地址写明是本人的：pid 与 custom_parameters 都必须有，且每一个都与本次发出的一致。推广位是共用的，
+ * 地址写明是本人的：pid 与归因参数都必须有，且每一个都与本次发出的一致。推广位是共用的，
  * 只有 pid 核对不出是谁。
  */
 function isOwnLink(url: URL, sent: PddIdentityParameters): boolean {
   const pids = url.searchParams.getAll('pid');
-  const echoes = url.searchParams.getAll('custom_parameters');
+  const echoes = ECHO_NAMES.flatMap((name) => url.searchParams.getAll(name));
   return (
     pids.length > 0 &&
     pids.every((pid) => pid === sent.promotionSlot) &&
@@ -165,7 +194,8 @@ export function mapPddVenueLink(
   const list = isRecord(envelope) ? envelope.url_list : undefined;
   const row: unknown = Array.isArray(list) ? list[0] : undefined;
   if (!isRecord(row)) throw noPromotionLink('pdd');
-  const url = promotionLink(row.mobile_url, PDD_DOMAINS, 'pdd');
+  // 有的频道只给 url；mobile_url 给了就只认它。
+  const url = promotionLink(row.mobile_url ?? row.url, PDD_DOMAINS, 'pdd');
   if (!isOwnLink(new URL(url), sent)) throw noPromotionLink('pdd');
   const schemaUrl = ownSchema(row.schema_url, sent);
   return schemaUrl === undefined ? { url } : { url, schemaUrl };

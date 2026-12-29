@@ -9,6 +9,7 @@ import { toPlusEight } from '../domain/card.ts';
 import { CampaignError } from './errors.ts';
 import { blockedTextFields } from './texts.ts';
 import type { CampaignRow } from './view.ts';
+import { standingVenueOf } from './venues.ts';
 
 export interface CampaignAdminActor {
   readonly appId: string;
@@ -129,6 +130,10 @@ export function createCampaignAdmin(options: CampaignAdminOptions): CampaignAdmi
         ...(coverUrl === null || isHttps(coverUrl) ? [] : ['cover_url']),
         ...(texts.title.trim() === '' ? ['title'] : blockedTextFields(texts)),
       ]);
+      // The ids of the standing venues are taken for good (B1-38b), without a row to conflict with.
+      if (standingVenueOf(body.campaign_id) !== null) {
+        throw new CampaignError(20902, { resource: 'campaign' });
+      }
       return db.transaction().execute(async (trx) => {
         const now = clock.now();
         const row = await trx

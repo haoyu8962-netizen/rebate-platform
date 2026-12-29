@@ -20,6 +20,7 @@ import {
 import { createUnionPidService, type UnionPidService } from '../union/index.ts';
 import { createCatalogCardEntry } from './application/card-entry.ts';
 import { createCampaignReads, type CampaignReads } from './campaigns/calendar.ts';
+import { createCampaignVenues, type CampaignVenues } from './campaigns/venues.ts';
 import { createCampaignReminders, type CampaignReminders } from './campaigns/reminders.ts';
 import type { SentCampaignReminder } from './campaigns/types.ts';
 import { createCatalog } from './application/catalog.ts';
@@ -46,7 +47,11 @@ import {
   CAMPAIGN_REMINDERS,
   CampaignRemindersController,
 } from './http/public/campaign-reminders.controller.ts';
-import { CAMPAIGN_READS, CampaignsController } from './http/public/campaigns.controller.ts';
+import {
+  CAMPAIGN_READS,
+  CAMPAIGN_VENUES,
+  CampaignsController,
+} from './http/public/campaigns.controller.ts';
 import { HotWordsController } from './http/public/hot-words.controller.ts';
 import { ProductController } from './http/public/product.controller.ts';
 import { HotRankController } from './http/public/hot-rank.controller.ts';
@@ -457,6 +462,12 @@ export class CatalogModule {
             db === undefined
               ? UNAVAILABLE_CAMPAIGN_READS
               : createCampaignReads({ db, clock, config }),
+        },
+        {
+          provide: CAMPAIGN_VENUES,
+          inject: [CatalogConfigReader],
+          useFactory: (config: CatalogConfigReader): CampaignVenues =>
+            createCampaignVenues({ config }),
         },
         {
           provide: PRICE_TREND,

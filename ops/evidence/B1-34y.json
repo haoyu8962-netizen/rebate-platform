@@ -1,0 +1,98 @@
+{
+  "task": "B1-34y",
+  "spec_ref": "2258d51fd3b8067e86cf714a086386c86fb911c4",
+  "spec_commit": "efcce814fb76b321b40fb3d241e10a771f341adf",
+  "red_tests": [
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#1] 已绑定的超管省略标志，只登记手机的本人返回 true，均不泄露密钥",
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 只有密钥 时提示未绑定，动态码不能换取二次验证凭证",
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 只有绑定时间 时提示未绑定，动态码不能换取二次验证凭证",
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 两者都没有 时提示未绑定，动态码不能换取二次验证凭证",
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#3] 同一会话下一次读取就反映超管本人解绑和重新绑定，其他账号始终已绑定",
+    "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#4] 权限接口的成功响应契约允许省略标志，提供时只接受布尔值 true",
+    "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] agreements.type 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+    "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] personal_data_copy_status 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+    "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] personal_data_copy_delivery 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+    "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#2] 14 个键各命中普通清单一次，均不命中资金术语清单",
+    "test/spec/content/admin-dict-copies/permissions.int.test.ts > [AC-B1-34y-DICT#3] 仅有资金术语权限逐键被拒，仅有普通配置权限可保存全部 14 个键"
+  ],
+  "risk_note": "B1-34y (BR-ID-34, BR-TEXT-25, BR-TEXT-12). GET /admin/v1/me/permissions gets an optional totp_unbound, sent only as true while the account has no authenticator bound (secret and binding time, the same test as the totp branch of step-up); the answer of a bound account is unchanged, and the secret's cipher never leaves the database for this read. The admin dictionary gets 14 names, all under config.general. Login, lockout, step-up decisions, permission points and the database are not changed. No page uses the field yet (F1-10n, F1-08czm). Not verified: no run on the test environment.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "efcce814fb76b321b40fb3d241e10a771f341adf",
+      "tree": "bacb2053e36a4b071f380a667595ae0d1ef6301d",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-28T14:47:37Z",
+      "finished_at": "2026-12-28T14:49:32Z",
+      "red_tests": [
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#1] 已绑定的超管省略标志，只登记手机的本人返回 true，均不泄露密钥",
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 只有密钥 时提示未绑定，动态码不能换取二次验证凭证",
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 只有绑定时间 时提示未绑定，动态码不能换取二次验证凭证",
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#2] 两者都没有 时提示未绑定，动态码不能换取二次验证凭证",
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#3] 同一会话下一次读取就反映超管本人解绑和重新绑定，其他账号始终已绑定",
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts > [AC-B1-34y-ME#4] 权限接口的成功响应契约允许省略标志，提供时只接受布尔值 true",
+        "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] agreements.type 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+        "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] personal_data_copy_status 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+        "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#1] personal_data_copy_delivery 的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+        "test/spec/content/admin-dict-copies/dictionary.test.ts > [AC-B1-34y-DICT#2] 14 个键各命中普通清单一次，均不命中资金术语清单",
+        "test/spec/content/admin-dict-copies/permissions.int.test.ts > [AC-B1-34y-DICT#3] 仅有资金术语权限逐键被拒，仅有普通配置权限可保存全部 14 个键"
+      ],
+      "expected": [
+        "test/spec/admin/me-totp-unbound/permissions.int.test.ts",
+        "test/spec/content/admin-dict-copies/dictionary.test.ts",
+        "test/spec/content/admin-dict-copies/permissions.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "6be85b035bc4ad5cf2a09a5b708df2f592ae32fdfa7ce47e7c7e3570781cb044"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "a75782d098b3e8709317ef760bf6bdc877f56616eb85f39ba9554f70151b8b89"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Round 1 at 619e8052b: pass, no finding."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests written by Codex (gpt-6.3-astra) through tools/agent/codex-run.sh --phase test, in one pass, on a worktree of main without the implementation. Reviewed by an independent Claude through tools/agent/claude-run.sh, read only, no test run by the reviewer. Round 1 at efcce814f: pass with one S2 (no rule test for an account without an authenticator while two-step verification is on); the unit test AC-B1-34y-UNIT#1 covers it, the rule tests are unchanged. The implementation existed before the rule tests were written; the red run is on a tree without it."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "baa7bb7880e90c3fece9226344c9bdee8be7c527",
+    "specs": "45c075abe062d2614cced75f0e8f62e5bb2c0029"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

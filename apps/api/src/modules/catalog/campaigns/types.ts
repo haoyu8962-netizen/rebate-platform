@@ -22,8 +22,9 @@ export interface CampaignForOpen {
   readonly platform: Platform;
   /** null: shown in the calendar only, never enterable. */
   readonly targetRef: string | null;
-  readonly startAt: Date;
-  readonly endAt: Date;
+  /** null: a standing venue, open at any time (B1-38b). */
+  readonly startAt: Date | null;
+  readonly endAt: Date | null;
 }
 
 /** Read only, scoped by app; a campaign id that is no UUID is null without a query. */

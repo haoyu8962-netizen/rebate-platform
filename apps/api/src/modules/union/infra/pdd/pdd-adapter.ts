@@ -38,6 +38,7 @@ import { collectOrderRows } from '../order-row.ts';
 import type { ArchiveContext, UnionTransport, UnionTransportResponse } from '../replay.ts';
 import {
   mapPddActivity,
+  PDD_VENUE_REFUSALS,
   mapPddVenueLink,
   pddActivityParameters,
   pddActivityRows,
@@ -571,14 +572,17 @@ export class PddUnionAdapter implements UnionAdapter {
     const parameters = pddVenueParameters(req, identity);
     const sent = pddIdentityParameters(identity, 'convertActivity');
     const appId = ctx?.appId;
-    const envelope = await this.request(
+    const response = await this.#send(
       PDD_RP_PROM_URL_GENERATE,
       parameters,
       ctx?.signal,
       // 同一接口的备案链接归 authority（pddArchiveKind），这里是转链。
       typeof appId === 'string' ? { appId, kind: 'convert' } : undefined,
     );
-    return mapPddVenueLink(envelope, sent);
+    return mapPddVenueLink(
+      unwrapPddResponse(PDD_RP_PROM_URL_GENERATE, response, this.#warn, PDD_VENUE_REFUSALS),
+      sent,
+    );
   }
 
   /** member.authority.query：pid = identity.promotionSlot（备案按推广位分开，D-u3）；bind 为整数 1 才算已备案。 */
