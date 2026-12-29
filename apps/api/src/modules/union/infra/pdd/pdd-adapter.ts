@@ -73,6 +73,8 @@ import {
 import {
   incrementCursor,
   incrementWindow,
+  isForeignPddRow,
+  pddRowSlot,
   lastOrderId,
   mapPddOrder,
   type PddOrderLogger,
@@ -87,6 +89,7 @@ import {
   PDD_ORDER_DETAIL,
   PDD_ORDER_INCREMENT,
   PDD_ORDER_RANGE,
+  pddOrderArchiveBody,
   pddRowIdentity,
   rangeCursor,
   rangeWindow,
@@ -110,6 +113,9 @@ export interface PddCredentials {
 
 export type { PddQueryIdentity } from './goods.ts';
 
+/** 该次调用的 app 登记过的全部拼多多推广位。 */
+export type PddOrderSlotReader = (ctx: CallCtx) => Promise<readonly string[]>;
+
 export interface PddAdapterOptions {
   readonly credentials: () => Promise<PddCredentials>;
   readonly transport: UnionTransport;
@@ -126,6 +132,11 @@ export interface PddAdapterOptions {
    * 没有它即没有配置：缺服务费的行 est 仍为 null，绝不按 0 扣。
    */
   readonly serviceFeeBp?: ServiceFeeBpReader;
+  /**
+   * B1-38c（BR-ATTR-02、规划/02 §6.1）：该 app 登记过的全部拼多多推广位（含停用），每次订单调用读一次。
+   * 应用与别家共用，订单接口按应用返回：别家推广位的行原文不归档。没有它即不过滤。
+   */
+  readonly orderSlots?: PddOrderSlotReader;
 }
 
 /** 公共参数名；业务参数不得占用（4_PDD_附 §3.2）。 */
@@ -168,13 +179,37 @@ function orderRows(
   page: PddOrderPage,
   ctx: CallCtx,
   serviceFeeBp: unknown,
+  slots: OrderSlots,
 ): Pick<OrderPage, 'items' | 'rejected'> {
   // B1-18e：本次 listOrders 读到的 union.pdd.service_fee_bp 随页元数据交给映射。
   const meta: PddOrderPage = { ...page, serviceFeeBp };
-  const map = (row: unknown): UnionOrder => mapPddOrder(row, source, meta);
+  const map = (row: unknown): UnionOrder => {
+    // B1-38c：有清单时，列表里推广位读不出的行分不清是谁的，算坏行；详情按映射原样。
+    if (slots !== null && source !== 'detail' && pddRowSlot(row, source) === null) {
+      throw new UnionError('invalid_dto', 'pdd order: p_id is unreadable', 'pdd');
+    }
+    const foreign = slots !== null && isForeignPddRow(row, source, slots);
+    return mapPddOrder(row, source, foreign ? withoutLogger(meta) : meta);
+  };
   return ctx?.rowErrors === 'collect'
     ? collectOrderRows(rows, meta.rawPayloadId, map, pddRowIdentity)
     : { items: rows.map(map) };
+}
+
+/** B1-38c：这一行映射得了（不打逐单告警）；映射不了是 invalid_dto，其他错误照抛。 */
+function mapsPddOrder(row: unknown, source: PddOrderSource, page: PddOrderPage): boolean {
+  try {
+    mapPddOrder(row, source, withoutLogger(page));
+    return true;
+  } catch (error) {
+    if (error instanceof UnionError && error.code === 'invalid_dto') return false;
+    throw error;
+  }
+}
+
+/** B1-38c：别家的单不打逐单告警（带 fail_reason 原值），日志里不留别家订单的内容。 */
+function withoutLogger(page: PddOrderPage): PddOrderPage {
+  return { ...page, logger: { warn: () => undefined } };
 }
 
 /** 调用上下文的 app（服务端注入的 ctx.appId）与该方法的用途；没有 app 时不带归档上下文。 */
@@ -185,6 +220,16 @@ function archiveContext(method: string, ctx: CallCtx | undefined): ArchiveContex
 
 /** 订单接口的一次上游请求（B1-04w：见 PddUnionAdapter#orderSender）。 */
 type OrderSender = (method: string, parameters: PddParameters) => Promise<OrderReply>;
+
+/** B1-38c：该 app 登记过的全部推广位；null 为没有读取端口，不过滤。 */
+type OrderSlots = ReadonlySet<string> | null;
+
+/** 一次 listOrders 里不变的东西：调用上下文，与请求之前读到的服务费率、推广位。 */
+interface OrderReading {
+  readonly ctx: CallCtx;
+  readonly serviceFeeBp: unknown;
+  readonly slots: OrderSlots;
+}
 
 /** B1-08e：订单接口一次响应解出的信封，与这页报文的元数据（归档行 id）。 */
 interface OrderReply {
@@ -209,6 +254,7 @@ export class PddUnionAdapter implements UnionAdapter {
   readonly #warn: ((event: PddWarning) => void) | undefined;
   readonly #queryIdentity: ((ctx: CallCtx) => Promise<PddQueryIdentity>) | undefined;
   readonly #serviceFeeBp: ServiceFeeBpReader | undefined;
+  readonly #orderSlots: PddOrderSlotReader | undefined;
 
   constructor(options: PddAdapterOptions) {
     if (options.endpoint.platform !== 'pdd') {
@@ -221,6 +267,7 @@ export class PddUnionAdapter implements UnionAdapter {
     this.#warn = options.warn;
     this.#queryIdentity = options.queryIdentity;
     this.#serviceFeeBp = options.serviceFeeBp;
+    this.#orderSlots = options.orderSlots;
   }
 
   /**
@@ -263,8 +310,16 @@ export class PddUnionAdapter implements UnionAdapter {
     parameters: PddParameters,
     signal: AbortSignal | undefined,
     archive: ArchiveContext | undefined,
+    source: PddOrderSource,
+    slots: OrderSlots,
   ): Promise<OrderReply> {
-    const response = await this.#send(method, parameters, signal, archive);
+    const response = await this.#send(
+      method,
+      parameters,
+      signal,
+      archive,
+      slots === null ? undefined : (body) => pddOrderArchiveBody(body, source, slots),
+    );
     unwrapPddResponse(method, response, this.#warn);
     const envelope = parsePddOrderEnvelope(response.body, pddEnvelopeKey(method)!);
     // B1-08e：归档行 id 只取传输回传的元数据（十进制字符串），不读报文里的同名值。
@@ -316,6 +371,7 @@ export class PddUnionAdapter implements UnionAdapter {
     parameters: PddParameters,
     signal: AbortSignal | undefined,
     archive: ArchiveContext | undefined,
+    archiveBody?: (body: string) => string,
   ): Promise<UnionTransportResponse> {
     // 先做不需要凭据的同步检查，再取凭据：取凭据之前不 await 别的东西。
     if (pddEnvelopeKey(method) === undefined) {
@@ -346,6 +402,7 @@ export class PddUnionAdapter implements UnionAdapter {
         body,
         ...(signal === undefined ? {} : { signal }),
         ...(archive === undefined ? {} : { archive }),
+        ...(archiveBody === undefined ? {} : { archiveBody }),
       });
     } catch (error) {
       if (error instanceof UnionError) throw error;
@@ -629,12 +686,27 @@ export class PddUnionAdapter implements UnionAdapter {
     if (mode !== 'pay_time' && mode !== 'increment') {
       throw new UnionError('invalid_dto', 'pdd listOrders: unknown queryMode', 'pdd');
     }
-    const send = this.#orderSender(ctx);
-    const serviceFeeBp = await this.#readServiceFeeBp(ctx);
-    if (mode === 'pay_time') {
-      return await this.#listByPayTime(win, opt.cursor, send, ctx, serviceFeeBp);
+    const slots = await this.#readOrderSlots(ctx);
+    if (slots?.size === 0) {
+      // 同淘宝：账号总有登记过的推广位才会同步，空清单是配置错误，不当成「没有订单」推进水位。
+      throw new UnionError(
+        'adapter_unimplemented',
+        'pdd listOrders: no promotion slot is registered for this app',
+        'pdd',
+      );
     }
-    return await this.#listIncrement(win, opt?.cursor, send, ctx, serviceFeeBp);
+    const serviceFeeBp = await this.#readServiceFeeBp(ctx);
+    const reading = { ctx, serviceFeeBp, slots };
+    if (mode === 'pay_time') {
+      return await this.#listByPayTime(
+        win,
+        opt.cursor,
+        this.#orderSender('range', reading),
+        reading,
+      );
+    }
+    const send = this.#orderSender('increment', reading);
+    return await this.#listIncrement(win, opt?.cursor, send, reading);
   }
 
   /**
@@ -642,24 +714,51 @@ export class PddUnionAdapter implements UnionAdapter {
    * token、单独超时与重试，取消信号是该次尝试的）；直接构造、没有回调时用 ctx.signal 直接发。
    * 缓存命中的页不再经过这里，所以不重复计量。
    */
-  #orderSender(ctx: CallCtx): OrderSender {
+  #orderSender(source: PddOrderSource, { ctx, slots }: OrderReading): OrderSender {
     const gate: UpstreamGate | undefined = ctx?.gateUpstream;
-    if (gate === undefined) {
-      return (method, parameters) =>
-        this.#requestOrders(method, parameters, ctx?.signal, archiveContext(method, ctx));
+    const send = (method: string, parameters: PddParameters, signal: AbortSignal | undefined) =>
+      this.#requestOrders(method, parameters, signal, archiveContext(method, ctx), source, slots);
+    if (gate === undefined) return (method, parameters) => send(method, parameters, ctx?.signal);
+    return (method, parameters) => gate((signal) => send(method, parameters, signal));
+  }
+
+  /** B1-38c：该次调用的 app 登记过的全部推广位；没有读取端口即不过滤（null）。读失败不吞。 */
+  async #readOrderSlots(ctx: CallCtx): Promise<OrderSlots> {
+    return this.#orderSlots === undefined ? null : new Set(await this.#orderSlots(ctx));
+  }
+
+  /**
+   * B1-38c：列表一页的行 → DTO。别家推广位的行照常映射、交给入库判定计入 PID_NOT_OURS（BR-ATTR-02）；
+   * 映射不了的别家行不能拖累这一页，也不进自家的坏行：去掉并告警一条，只带数量。
+   * 没有清单（slots 为 null）时不区分。
+   */
+  #listRows(
+    rows: readonly unknown[],
+    source: 'increment' | 'range',
+    page: PddOrderPage,
+    { ctx, serviceFeeBp, slots }: OrderReading,
+  ): Pick<OrderPage, 'items' | 'rejected'> {
+    if (slots === null) return orderRows(rows, source, page, ctx, serviceFeeBp, null);
+    const kept = rows.filter(
+      (row) => !isForeignPddRow(row, source, slots) || mapsPddOrder(row, source, page),
+    );
+    if (kept.length < rows.length) {
+      this.#warn?.({
+        error_code: 'pdd_order_foreign_slot',
+        event: 'pdd_order_foreign_slot',
+        type: source === 'increment' ? PDD_ORDER_INCREMENT : PDD_ORDER_RANGE,
+        platform: 'pdd',
+        count: rows.length - kept.length,
+      });
     }
-    return (method, parameters) =>
-      gate((signal) =>
-        this.#requestOrders(method, parameters, signal, archiveContext(method, ctx)),
-      );
+    return orderRows(kept, source, page, ctx, serviceFeeBp, slots);
   }
 
   async #listIncrement(
     win: TimeWindow,
     cursor: string | undefined,
     send: OrderSender,
-    ctx: CallCtx,
-    serviceFeeBp: unknown,
+    reading: OrderReading,
   ): Promise<OrderPage> {
     const window = incrementWindow(win, this.#clock.now().getTime());
     // 缓存的是该页实际取回的那次响应：行与那次响应的归档行 id 一起，命中时不重新计量。
@@ -682,7 +781,7 @@ export class PddUnionAdapter implements UnionAdapter {
       return result;
     };
     const pageOf = (page: number, result: FetchedPage): OrderPage => ({
-      ...orderRows(result.rows, 'increment', result.meta, ctx, serviceFeeBp),
+      ...this.#listRows(result.rows, 'increment', result.meta, reading),
       nextCursor: page > 1 ? incrementCursor(page - 1) : null,
     });
 
@@ -725,8 +824,7 @@ export class PddUnionAdapter implements UnionAdapter {
     win: TimeWindow,
     cursor: string | undefined,
     send: OrderSender,
-    ctx: CallCtx,
-    serviceFeeBp: unknown,
+    reading: OrderReading,
   ): Promise<OrderPage> {
     const window = rangeWindow(win);
     const token = cursor === undefined ? undefined : parseRangeCursor(cursor);
@@ -739,7 +837,7 @@ export class PddUnionAdapter implements UnionAdapter {
     // 空批、没有迭代器、或迭代器原样不变都结束，避免死循环。空批看报文行数：一批全坏时 items 也是空的。
     const done = rows.length === 0 || next === null || next === token;
     return {
-      ...orderRows(rows, 'range', page, ctx, serviceFeeBp),
+      ...this.#listRows(rows, 'range', page, reading),
       nextCursor: done ? null : rangeCursor(next),
     };
   }
@@ -753,17 +851,23 @@ export class PddUnionAdapter implements UnionAdapter {
     if (typeof orderSn !== 'string' || orderSn.trim() === '') {
       throw new UnionError('invalid_dto', 'pdd getPddOrderDetail: order_sn is blank', 'pdd');
     }
+    // 别家的订单只是不存原文，返回值不变：由入库判定按 PID_NOT_OURS 丢弃。
+    const slots = await this.#readOrderSlots(ctx);
     const serviceFeeBp = await this.#readServiceFeeBp(ctx);
     const { envelope, page } = await this.#requestOrders(
       PDD_ORDER_DETAIL,
       { order_sn: orderSn },
       ctx?.signal,
       archiveContext(PDD_ORDER_DETAIL, ctx),
+      'detail',
+      slots,
     );
-    const { items, rejected } = orderRows([envelope], 'detail', page, ctx, serviceFeeBp);
+    const { items, rejected } = orderRows([envelope], 'detail', page, ctx, serviceFeeBp, slots);
     const refused = rejected?.[0];
     if (refused !== undefined) {
-      const found = refused.sub_order_id !== null;
+      // B1-38c：别家的坏单不带坏行：原文没有归档，进了待处理也无从核对。
+      const foreign = slots !== null && isForeignPddRow(envelope, 'detail', slots);
+      const found = refused.sub_order_id !== null && !foreign;
       throw new UnionError(
         'invalid_dto',
         refused.detail,
