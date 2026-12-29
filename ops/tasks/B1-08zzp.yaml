@@ -39,6 +39,7 @@ paths:
   - 'db/schema.sql' # 生成物
   - 'packages/db/src/db.gen.ts' # 生成物
   - 'test/spec/orders/rights-port/kit.ts' # order() 字面量末尾补一行新列，与 db.gen.ts 同在实现之后（同 B1-08zzi 先例）
+  - 'test/spec/contracts/orders-quantity/baseline.ts' # 列表契约的结构基准补两个可选字段，与契约同在实现之后（同 CT-24zx 先例）
   - 'specs/union/{pdd,jd,taobao}.md'
 test_paths:
   - 'test/spec/orders/order-display/**' # 新建
@@ -46,6 +47,7 @@ test_paths:
   - 'test/spec/union/jd-orders/mapping.test.ts'
   - 'test/spec/orders/admin-orders-read/privacy.int.test.ts'
   - 'test/spec/orders/rights-port/kit.ts'
+  - 'test/spec/contracts/orders-quantity/baseline.ts'
 modify_existing:
   - file: 'test/spec/union/jd-orders/mapping.test.ts'
     test: '[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片，平台专属键不补'
@@ -62,6 +64,11 @@ modify_existing:
     reason: rule_change
     br: [BR-TEXT-02]
     note: 'orders 新增 shop_name 列，夹具按 AC-B1-08zzi#11 与表列一致，补一行 null（0161 加列时同样处理）'
+  - file: 'test/spec/contracts/orders-quantity/baseline.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-02]
+    note: '列表项契约新增可选的 actual_fen、clawback_fen（BR-TEXT-02 已结算行显示实返与扣回），结构基准末尾补同样两行，其余结构与断言不变（同 CT-24zx、CT-26p 先例）'
 impl: claude
 tester: codex
 accept:
