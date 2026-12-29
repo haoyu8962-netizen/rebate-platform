@@ -67,4 +67,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/orders/order-display/**'
   - 'test/spec/frontend/admin-order-display/**'
-status: todo
+status: done
+pr: 1427

@@ -1,0 +1,120 @@
+{
+  "task": "B1-40",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "5c9edc2405fa2b14e4b36907b1802e4bc6ffca23",
+  "red_tests": [
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#16] 详情展示商品图文、店铺、服务费和推广归属，中文说明与代码同时可见",
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#17] 店名缺失回退店铺编号，其余可选字段缺失不显示无效值",
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#18] 从列表打开抽屉可核对店铺与退款主次原因",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#1] 拼多多去空白和空字符、升级图片协议，千分比转万分比且不推算退款",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#2] 淘宝补全图片协议，按总佣金百分比取值，件数仅展示",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#3] 京东请求商品信息，件数与退件数保留在顶层",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#4] 京东缺失或畸形商品信息不丢单、不影响其余业务字段",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#5] 拼多多展示件数与费率含上下界，越界值不截断也不丢单",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#6] 淘宝拒绝非绝对网络图片，坏件数与空店名不影响标题及比例",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#7] 京东百分比越界只清空展示比例",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#8] 展示整体不进入旧订单哈希，顶层件数仍参与",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#14] 后台详情按平台只取对应标识，零服务费保留，缺值与列表均省略键",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#15] 仅用户查询权限可核对店铺与服务费，不能获取推广位或联盟标识",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#19] 仅暂停或改派权限的写入响应保留店铺，隐藏推广位与联盟标识",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#9] 首次入库写展示列，顶层件数优先，缺失信息保持空值",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#10] 内容相同时补空并跟随费率，不改版本、更新时间、历史或通知下游",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#11] 内容相同且无空列可补时，费率相同或缺失不更新订单",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#12] 默认旧报文也同步更新佣金和费率，开启时间排序才丢弃旧报文",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#13] 用户列表实返与详情一致，仅发生追回才带追回金额，未入账省略两键",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#20] 个人信息副本隐藏分享单标题并按列表规则掩码，自购及未标购买类型保留原值",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#21] 分享标题搜索的游标不泄露其他商品，翻页只返回尚未展示的匹配订单"
+  ],
+  "risk_note": "Attribution data shown, privacy, and columns next to money. Pinduoduo and Taobao orders now store the bought pieces and every platform the union commission rate; refund judgements need refunded_quantity, which these platforms still never write, and no amount, snapshot, payout or risk rule reads the stored rate. The fields stay out of the content hash, so existing orders are not re-processed; they are written on import, later only where the column is null, except the rate, which follows the union as the commission does. Titles were never stored before, so every outlet of share orders was checked: the personal-information copy and the cursor of a share title search are trimmed. Migration 0172 adds one nullable column without a default. The test author worked in a copy without the implementation; the red run is against main with contract, migration and type only. Not verified: real Taobao and JD order payloads, a real Pinduoduo order with these fields, production.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "5c9edc2405fa2b14e4b36907b1802e4bc6ffca23",
+      "tree": "d064f3bda14de7ad831c04c6b441d30b6937ef4e",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T10:24:40Z",
+      "finished_at": "2026-12-29T10:26:56Z",
+      "red_tests": [
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#16] 详情展示商品图文、店铺、服务费和推广归属，中文说明与代码同时可见",
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#17] 店名缺失回退店铺编号，其余可选字段缺失不显示无效值",
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-40#18] 从列表打开抽屉可核对店铺与退款主次原因",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#1] 拼多多去空白和空字符、升级图片协议，千分比转万分比且不推算退款",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#2] 淘宝补全图片协议，按总佣金百分比取值，件数仅展示",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#3] 京东请求商品信息，件数与退件数保留在顶层",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#4] 京东缺失或畸形商品信息不丢单、不影响其余业务字段",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#5] 拼多多展示件数与费率含上下界，越界值不截断也不丢单",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#6] 淘宝拒绝非绝对网络图片，坏件数与空店名不影响标题及比例",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#7] 京东百分比越界只清空展示比例",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-40#8] 展示整体不进入旧订单哈希，顶层件数仍参与",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#14] 后台详情按平台只取对应标识，零服务费保留，缺值与列表均省略键",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#15] 仅用户查询权限可核对店铺与服务费，不能获取推广位或联盟标识",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-40#19] 仅暂停或改派权限的写入响应保留店铺，隐藏推广位与联盟标识",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#9] 首次入库写展示列，顶层件数优先，缺失信息保持空值",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#10] 内容相同时补空并跟随费率，不改版本、更新时间、历史或通知下游",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#11] 内容相同且无空列可补时，费率相同或缺失不更新订单",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#12] 默认旧报文也同步更新佣金和费率，开启时间排序才丢弃旧报文",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#13] 用户列表实返与详情一致，仅发生追回才带追回金额，未入账省略两键",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#20] 个人信息副本隐藏分享单标题并按列表规则掩码，自购及未标购买类型保留原值",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-40#21] 分享标题搜索的游标不泄露其他商品，翻页只返回尚未展示的匹配订单"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-order-display/display.test.ts",
+        "test/spec/orders/order-display/adapters.test.ts",
+        "test/spec/orders/order-display/admin.int.test.ts",
+        "test/spec/orders/order-display/pipeline.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "a9d8302b98e9d858a749cfb957599be78060296cbe0dc6a039a85c0226c3d667"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "5c5316385a061ca7c9dd56917b4063290909c355793444309ae96e8aefd0e904"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 5,
+      "note": "Codex in five new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-29); implementation by a Claude session. Round 1: fail, four S1 (union identifier not chosen by platform, nullable amounts against the contract, unit fixture without the new columns, blank Pinduoduo identifier) and two S2 (a non-integer promotion_rate rejects the row; an address that does not parse occupied the fill-once picture column). All fixed except the promotion_rate one, an older rule of a top-level field with frozen tests, now written in specs/union/pdd.md; round 2 accepted it. Round 2: fail, one S1 (the cursor of a share-order title search showed that a hidden order of another product matched) and one S2 (taobao.md promised no alert); both fixed, #21 and #6 added. Round 3: pass, no open finding; it modelled the pagination in 1440 cases. After round 3 the owner asked that what the union changes be followed, so the commission rate stopped being write-once; rounds 4 and 5 read only that. Round 4: two S2 (an older report can bring an older rate back; the stale test turned ordering on) and one S3 comment. No separate guard was added: BR-ATTR-01 drops no report by its time by default, the older report also sets the amount, and the rate goes with it. Round 5 accepted this on e4a36c1e8 and passed; it named one display limit, two JD reports with one timestamp that differ only in the rate have no order. After it one comment sentence was reworded. Between rounds 1 and 2 four Claude reviewers read the diff by lens; the finding that mattered, stored titles reaching the personal-information copy of a sharer, is fixed with #20. Reviews read code only and ran no repository tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low) in a copy without the implementation. Reviewed by an independent Claude subagent that wrote neither side, by reading. Round 1: fail, one blocker (Chinese names of enum codes that are not in the BR-TEXT-25 table) and four should-fix (quantity on changed reports, share and clawed back orders, http pictures without a written rule, the other two Pinduoduo endpoints); all closed. Round 2: pass on 149230873. After it only #21 (share search cursor) was added and #6 made exact, both asked for by the implementation review; the round 3 implementation review read them. Round 3, by a new Claude subagent, read only the commission rate now following the union (#10, #11, #12) on 2c90862c5 with a table of 20 wrong implementations: pass; its one should-fix (by default an older report that changes the commission changes the rate too) was written into #12 by Codex on 5c9edc240, and the title of #12 now says when an older report is dropped. The optional case of a rejected report with another rate was not added. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "052d3effc3db7354deb1ead275d18492a761f1c3",
+    "specs": "f81d02f7a540fb56d701ec0475fc95feeac4bdf3"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
