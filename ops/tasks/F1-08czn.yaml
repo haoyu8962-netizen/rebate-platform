@@ -1,0 +1,91 @@
+id: F1-08czn
+repo: rebate-platform
+title: '后台「分佣规则」页改为保存即生效：直接改比例，点【保存】就生效，不再有草稿、试算、发布与生效时间'
+type: impl
+# 负责人 2026-12-29 定：「修改比例 保存就生效了 不需要什么时间生效」；同日批准一次替换 198 条旧流程用例（规划 docs/changes/20261229-分佣规则保存即生效.md，清单在那里）。
+# 只改后台页面。一次【保存】由页面连着做完起草、校验、试算、发布；没做成就删掉刚存的草稿，比例不变。接口、表、服务端、金额计算都不改。
+# 页面：平台预留与比例直接可改；修改记录在同页，点开只读；以前定了将来时间、还没到点的版本挡住保存，可在页面撤销；只读账号没有输入框。
+# 不在本单：比例上限 80% → 100%。
+# 旧用例：18 个用例文件整个删除；access、versions 两个文件只留仍成立的 8 条（菜单权限、整页拒绝、占位），断言不动。
+# 严格档：规则测试由看不到实现的 Codex 写，独立评审。
+refs: [BR-CALC-22, BR-CALC-11]
+refs_hash:
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
+deps: [B2-03zd, F1-08cj]
+paths:
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/App.tsx' # 分佣规则页的路由与面包屑
+test_paths:
+  - 'test/spec/frontend/admin-commission-rules-save/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules/**' # 删旧用例，留 8 条
+  - 'test/spec/frontend/admin-commission-rules-editor/**' # 整个删除
+  - 'test/spec/frontend/admin-commission-rules-publish/**' # 整个删除
+  - 'test/spec/frontend/admin-commission-rules-immediate/**' # 整个删除
+impl: claude
+tester: codex
+# 负责人 2026-12-29 批准。删除的文件逐个写全；最后四个是修改（夹具与公用函数只删没人用的部分）。
+protected_paths:
+  - 'test/spec/frontend/admin-commission-rules-editor/editor.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/navigation.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/ratios.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/rejections.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/save.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/server.ts'
+  - 'test/spec/frontend/admin-commission-rules-editor/validation.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-immediate/display.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-immediate/editor.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-immediate/mode.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/confirmation.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/conflicts.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/fixtures.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/flow.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/publish.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/report.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/trial.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-publish/unknown.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/actions.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/detail.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/dictionary.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/summary.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/unknown.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/access.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/versions.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/fixtures.ts'
+  - 'test/spec/frontend/admin-commission-rules/helpers.ts'
+red_exempt_outside:
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    reason: '块外只删掉旧流程用例用过的导入与常量；留下的用例标题、入参与断言一字不动（负责人 2026-12-29 批准替换）'
+  - file: 'test/spec/frontend/admin-commission-rules/versions.test.ts'
+    reason: '块外只删掉旧流程用例用过的导入与常量；留下的用例标题、入参与断言一字不动（负责人 2026-12-29 批准替换）'
+red_exempt:
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-002#1] [AC-F1-08cj-002#2] 无权限直接进入 commission-rules 时整页拒绝且不读取'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-002#1] [AC-F1-08cj-002#2] 无权限直接进入 commission-rules/new 时整页拒绝且不读取'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-002#1] [AC-F1-08cj-002#2] 无权限直接进入 commission-rules/0199a3b4-5c6d-7e8f-9a0b-000000000004 时整页拒绝且不读取'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-039#2] planned 详情接口在版本子页显示占位并且零请求'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/versions.test.ts'
+    test: '[AC-F1-08cj-009#3] 列表 operationId 在 planned 时 commission-rules 显示占位且零请求'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/versions.test.ts'
+    test: '[AC-F1-08cj-009#3] 列表 operationId 在 planned 时 commission-rules/new 显示占位且零请求'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+  - file: 'test/spec/frontend/admin-commission-rules/versions.test.ts'
+    test: '[AC-F1-08cj-009#3] 列表 operationId 在 planned 时 commission-rules/0199a3b4-5c6d-7e8f-9a0b-000000000003 显示占位且零请求'
+    reason: '保存即生效不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-29）'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-commission-rules/**'
+  - 'test/spec/frontend/admin-commission-rules-save/**'
+status: todo
