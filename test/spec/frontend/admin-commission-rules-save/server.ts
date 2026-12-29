@@ -107,8 +107,9 @@ export function rulesServer(options: Options = {}) {
   const details = new Map<string, Detail>();
   const submissions = new Map<string, Draft>();
   const trials = new Map<string, string>();
-  const started = Date.now();
-  const elapsed = () => Date.now() - started;
+  let awaitingList: Detail | undefined;
+  let started = Date.now();
+  const elapsed = () => (awaitingList ? 0 : Date.now() - started);
   let activation: { item: Detail; at: number } | undefined;
   let second = 0;
   let lostReply = options.lostReply;
@@ -156,7 +157,7 @@ export function rulesServer(options: Options = {}) {
       if (options.pending === 'soon') effective_from = '2026-03-24T00:00:02+08:00';
       const item = initial({ ...v3, base_version_id, effective_from }, 4111, 601);
       put(item);
-      if (options.pending === 'soon') activation = { item, at: started + 2000 };
+      if (options.pending === 'soon') awaitingList = item;
     }
     // 保留一份无关草稿，防止把最新草稿当作基准，或在失败时误删。
     if (!options.empty) {
@@ -231,10 +232,7 @@ export function rulesServer(options: Options = {}) {
       for (const field of ['r_own_bp', 'r_direct_bp', 'r_indirect_bp'] as const) {
         if (row[field] > 8000) {
           rejectedDraft = body;
-          return error(400, 20001, {
-            reason: 'commission_rule_invalid',
-            fields: [`rules.${index}.${field}`],
-          });
+          return error(400, 20001, { fields: [`rules.${index}.${field}`] });
         }
       }
     }
@@ -326,7 +324,16 @@ export function rulesServer(options: Options = {}) {
       failedRead = true;
       return error(500, 50001);
     }
-    if (!offline && method === 'GET' && path === LIST) return server.fetch(request);
+    if (!offline && method === 'GET' && path === LIST) {
+      const response = await server.fetch(request);
+      // 首次列表返回时才开始计时，后续读取不延后生效时间。
+      if (awaitingList) {
+        started = Date.now();
+        activation = { item: awaitingList, at: started + 2000 };
+        awaitingList = undefined;
+      }
+      return response;
+    }
     const body = request.body === null ? null : await request.text();
     const log = { method, path, query, headers, body };
     server.requests.push(log);

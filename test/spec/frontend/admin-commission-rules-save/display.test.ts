@@ -106,7 +106,7 @@ it.each([
   FLOW_TIMEOUT,
 );
 
-async function firstSave(server: RulesServer) {
+async function firstSave(server: RulesServer, indirectEnabled = true) {
   const values = new Map([
     ['淘宝 平台预留，百分比', '1.15'],
     [RESERVE, '6.07'],
@@ -115,7 +115,7 @@ async function firstSave(server: RulesServer) {
   for (const [label, own, direct, indirect] of ratios) {
     values.set(label + ' 本人 比例，百分比', own);
     values.set(label + ' 直推 比例，百分比', direct);
-    values.set(label + ' 间推 比例，百分比', indirect);
+    if (indirectEnabled) values.set(label + ' 间推 比例，百分比', indirect);
   }
   for (const label of values.keys()) expect(field(label).value, label).toBe('');
   await blocked(server);
@@ -124,7 +124,8 @@ async function firstSave(server: RulesServer) {
     control instanceof HTMLInputElement
       ? control.checked
       : control.getAttribute('aria-checked') === 'true';
-  if (!enabled) await click(control);
+  if (!indirectEnabled) expect(enabled).toBe(false);
+  else if (!enabled) await click(control);
   for (const [label, value] of values) {
     if (label !== OWN && label !== RESERVE) await fill(value, label);
   }
@@ -144,11 +145,15 @@ async function firstSave(server: RulesServer) {
   expect(body).toMatchObject({
     base_version_id: null,
     effective_from: null,
-    indirect_enabled: true,
+    indirect_enabled: indirectEnabled,
   });
+  expect(active.indirect_enabled).toBe(indirectEnabled);
+  const expectedRules = indirectEnabled
+    ? V4_RULES
+    : V4_RULES.map((row) => ({ ...row, r_indirect_bp: 0 }));
   for (const data of [body!, active]) {
     expect(data.rules).toHaveLength(18);
-    expect(data.rules).toEqual(expect.arrayContaining(V4_RULES));
+    expect(data.rules).toEqual(expect.arrayContaining(expectedRules));
     expect(data.reserves).toHaveLength(3);
     expect(data.reserves).toEqual(
       expect.arrayContaining([
@@ -161,12 +166,12 @@ async function firstSave(server: RulesServer) {
   for (const [label, value] of values) editable(label, value);
 }
 
-it(
+it.each([true, false])(
   '[AC-F1-08czn-002#4] 首次使用时三项预留和十八组比例为空，填全后以空基准保存并生效',
-  async () => {
+  async (indirectEnabled) => {
     const server = await open(rulesServer({ empty: true }));
     expect(server.published()).toHaveLength(0);
-    await firstSave(server);
+    await firstSave(server, indirectEnabled);
   },
   FLOW_TIMEOUT,
 );
