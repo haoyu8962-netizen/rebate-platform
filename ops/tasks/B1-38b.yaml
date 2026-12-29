@@ -1,0 +1,39 @@
+id: B1-38b
+repo: rebate-platform
+title: '拼多多长期会场，并按真实报文核对会场链接的归因参数名（BR-WATCH-22、BR-ATTR-29）'
+type: impl
+# 2026-12-29 入账（负责人当日「打开，按建议做」；规划 docs/changes/20261229-拼多多长期会场.md）。接 B1-38。
+# 起因：官方接口实测——神券活动已下线，采集没有来源；真实链接回显归因参数的名字是 customParameters，B1-38 核对的是 custom_parameters，会把真实链接全部拒绝。
+# 做：7 个登记过的频道作为长期会场（固定编号，不建表）；GET /v1/campaigns/venues；打开沿用 POST /v1/campaigns/{campaign_id}/open；归因参数两个名字都算、出现的每一个都核对；没有 mobile_url 时取 url；联盟报「活动已下线」（50001 / 子码 2）归「不能进入」，不当上游故障。
+# 不做：后台录入长期会场、封面、京东与淘宝的长期会场、客户端页面、生产环境。campaign.open.enabled.pdd 默认仍是关。
+# 规则测试由 Codex（gpt-6.3-astra，low）在没有实现的副本上独立写成。
+refs: [BR-ATTR-05, BR-ATTR-29, BR-WATCH-22]
+refs_hash:
+  BR-ATTR-05: a09a610dfef9
+  BR-ATTR-29: 4fe0f497c71a
+  BR-WATCH-22: ec2bcc469ec6
+deps: [B1-38]
+paths:
+  - 'SPEC_REF'
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/*.gen.ts' # 生成物
+  - 'apps/api/src/modules/catalog/campaigns/**'
+  - 'apps/api/src/modules/catalog/catalog.module.ts'
+  - 'apps/api/src/modules/catalog/http/public/campaigns.controller.ts'
+  - 'apps/api/src/modules/linking/application/activity-open.ts' # 没有起止时间的会场不判时间
+  - 'apps/api/src/modules/union/domain/standing-venues.ts'
+  - 'apps/api/src/modules/union/index.ts'
+  - 'apps/api/src/modules/union/infra/pdd/{activity,pdd-adapter,response}.ts' # 后两个只为「活动已下线」
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/h5/src/shared/api/anonymous.ts' # 登记一个免登录查询，与契约逐项相等
+  - 'specs/union/pdd.md'
+test_paths:
+  - 'test/spec/campaigns-venues/**' # 新建
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/campaigns-venues/**'
+status: todo
+pr: null
