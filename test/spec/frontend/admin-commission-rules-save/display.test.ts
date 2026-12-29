@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { waitFor, within } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { v3 } from '../admin-commission-rules/fixtures.ts';
+import {
+  B,
+  FLOW_TIMEOUT,
+  action,
+  actions,
+  click,
+  copy,
+  dialog,
+  disabled,
+  main,
+  mount,
+} from '../admin-commission-rules/helpers.ts';
+import { blocked, field, fill, open, records, saved, submit } from './page.ts';
+import { rulesServer } from './server.ts';
+
+// 对照夹具逐格列出百分数，顺序与详情响应相反。
+const ratios = [
+  ['淘宝 自购 L1', '21.17', '8.31', '2.05'],
+  ['淘宝 自购 L2', '21.40', '8.48', '2.18'],
+  ['淘宝 自购 L3', '21.63', '8.65', '2.31'],
+  ['淘宝 分享 L1', '21.86', '8.82', '2.44'],
+  ['淘宝 分享 L2', '22.09', '8.99', '2.57'],
+  ['淘宝 分享 L3', '22.32', '9.16', '2.70'],
+  ['京东 自购 L1', '22.55', '9.33', '2.83'],
+  ['京东 自购 L2', '22.78', '9.50', '2.96'],
+  ['京东 自购 L3', '23.01', '9.67', '3.09'],
+  ['京东 分享 L1', '23.24', '9.84', '3.22'],
+  ['京东 分享 L2', '23.47', '10.01', '3.35'],
+  ['京东 分享 L3', '23.70', '10.18', '3.48'],
+  ['拼多多 自购 L1', '23.93', '10.35', '3.61'],
+  ['拼多多 自购 L2', '24.16', '10.52', '3.74'],
+  ['拼多多 自购 L3', '24.39', '10.69', '3.87'],
+  ['拼多多 分享 L1', '24.62', '10.86', '4.00'],
+  ['拼多多 分享 L2', '24.85', '11.03', '4.13'],
+  ['拼多多 分享 L3', '25.08', '11.20', '4.26'],
+] as const;
+
+function editable(name: string, value: string) {
+  const input = field(name);
+  expect(input.value, name).toBe(value);
+  expect(disabled(input) || input.readOnly, name).toBe(false);
+}
+
+it(
+  '[AC-F1-08czn-001#1] 直接编辑现行的三项预留和十八组比例，不再手动发布或定时',
+  async () => {
+    await open();
+    for (const title of ['平台预留', '分佣比例', '修改记录']) expect(copy()).toContain(title);
+    editable('淘宝 平台预留，百分比', '12.34');
+    editable('京东 平台预留，百分比', '5.00');
+    editable('拼多多 平台预留，百分比', '0.05');
+    for (const [label, own, direct, indirect] of ratios) {
+      editable(label + ' 本人 比例，百分比', own);
+      editable(label + ' 直推 比例，百分比', direct);
+      editable(label + ' 间推 比例，百分比', indirect);
+    }
+    expect(actions(main(), /草稿|校验|试算|发布/)).toEqual([]);
+    expect(within(main()).queryAllByLabelText(/生效时间/)).toEqual([]);
+    const dates = 'input[type="datetime-local"], input[type="date"], input[type="time"]';
+    expect(main().querySelector(dates)).toBeNull();
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-013#1] 未来版本显示北京时间到秒，确认撤销后才能保存',
+  async () => {
+    const server = await open(rulesServer({ pending: true }));
+    expect(copy()).toMatch(/2026[-年/]0?4[-月/]0?1日?T?17:08:09/);
+    await fill('34.56');
+    await blocked(server);
+    expect(server.writes()).toEqual([]);
+    const revoke = actions(main(), '撤销');
+    expect(revoke.length).toBeGreaterThan(0);
+    await click(revoke[0]!);
+    const confirmation = await waitFor(() => dialog('撤销'));
+    expect(server.details.get(v3.rule_version_id)?.status).toBe('published');
+    await click(action(confirmation, '撤销'));
+    await waitFor(() => {
+      expect(server.details.get(v3.rule_version_id)?.status).toBe('revoked');
+      expect(actions(main(), '撤销')).toEqual([]);
+      expect(disabled(field())).toBe(false);
+    });
+    await fill('34.56');
+    await submit();
+    await saved(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+function readOnly(own: string, reserve: string) {
+  const editors = 'input, textarea, [contenteditable="true"], [role="switch"]';
+  expect(main().querySelector(editors)).toBeNull();
+  expect(actions(main(), /^(保存|撤回改动|撤销)$/)).toEqual([]);
+  const text = copy();
+  const axes = ['淘宝', '京东', '拼多多', '自购', '分享', 'L1', 'L2', 'L3'];
+  for (const name of [...axes, '本人', '直推', '间推']) {
+    expect(text).toContain(name);
+  }
+  const values = ['12.34', reserve, '0.05'];
+  for (const [label, original, direct, indirect] of ratios) {
+    values.push(label === '京东 自购 L2' ? own : original, direct, indirect);
+  }
+  // 按完整百分数匹配，避免 2.34% 误中 12.34%。
+  const percents = main().textContent?.match(/\d+\.\d{2}\s*%/g);
+  const shown = percents?.map((s) => s.replace(/\s/g, ''));
+  expect(shown).toEqual(expect.arrayContaining(values.map((value) => value + '%')));
+  if (own !== '22.78') expect(text).not.toContain('22.78%');
+}
+
+it(
+  '[AC-F1-08czn-014#1] 仅 fund.view 能读现行比例与历史，待生效版本也不能撤销',
+  async () => {
+    const server = rulesServer({ pending: true });
+    await mount(server, { account: B });
+    expect(copy()).toContain('修改记录');
+    readOnly('22.78', '5.00');
+    for (const state of ['正在用', '以前用的', '还没到时间'] as const) {
+      expect(records(state)).toHaveLength(1);
+    }
+    expect(server.writes()).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-015#1] 修改记录区分三个已发布版本，隐藏草稿，可只读查看旧比例并返回',
+  async () => {
+    const server = await open(rulesServer({ pending: true }));
+    expect(copy()).toContain('修改记录');
+    expect(copy()).not.toContain('草稿');
+    expect(actions(main(), '查看')).toHaveLength(3);
+    expect(records('正在用')).toHaveLength(1);
+    expect(records('还没到时间')).toHaveLength(1);
+    const old = records('以前用的');
+    expect(old).toHaveLength(1);
+    await click(old[0]!);
+    await waitFor(() => readOnly('32.10', '8.76'));
+    await click(action(main(), '返回'));
+    await waitFor(() => expect(field().value).toBe('22.78'));
+    expect(records('以前用的')).toHaveLength(1);
+    const pending = records('还没到时间');
+    expect(pending).toHaveLength(1);
+    await click(pending[0]!);
+    await waitFor(() => readOnly('41.11', '6.01'));
+    expect(server.writes()).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);

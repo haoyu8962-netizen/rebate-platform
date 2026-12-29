@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { waitFor, within } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { detailPath, v2, v4 } from '../admin-commission-rules/fixtures.ts';
+import {
+  FLOW_TIMEOUT,
+  action,
+  click,
+  copy,
+  disabled,
+  main,
+} from '../admin-commission-rules/helpers.ts';
+import {
+  OWN,
+  RESERVE,
+  blocked,
+  changeAndSave,
+  cleaned,
+  expectPlainWrites,
+  field,
+  fill,
+  notSaved,
+  saved,
+  submit,
+} from './page.ts';
+import { rulesServer, target, type RulesServer } from './server.ts';
+
+async function lockedUntilReload(server: RulesServer) {
+  await blocked(server);
+  const input = within(main()).queryByLabelText<HTMLInputElement>(OWN, { selector: 'input' });
+  if (input && !disabled(input) && !input.readOnly) {
+    await fill('31.23');
+    await blocked(server);
+  }
+  expect(disabled(action(main(), '重新加载'))).toBe(false);
+}
+
+function unchanged(server: RulesServer) {
+  expect(server.publishes()).toEqual([]);
+  expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+  expect(server.current().rules.find(target)?.r_own_bp).toBe(2278);
+  expectPlainWrites(server);
+}
+
+it(
+  '[AC-F1-08czn-007#1] 合计交给服务端判断，指出京东自购，保留输入，改低后可保存',
+  async () => {
+    const server = rulesServer();
+    await changeAndSave(server, '99.00');
+    await notSaved('99.00');
+    const sent = [...server.submissions.values()];
+    expect(sent.some((body) => body.rules.find(target)?.r_own_bp === 9900)).toBe(true);
+    expect(server.requests.some(({ path }) => path.endsWith('/validation'))).toBe(true);
+    // 限在出错提示附近，表格里原本就有各平台和类型。
+    const notices = [...document.body.querySelectorAll<HTMLElement>('*')].filter((node) => {
+      if (node.querySelector('input, table')) return false;
+      const text = copy(node);
+      return text.includes('没有保存') && text.includes('京东') && text.includes('自购');
+    });
+    expect(notices.length).toBeGreaterThan(0);
+    await cleaned(server);
+    unchanged(server);
+    await fill('85.00');
+    await submit();
+    await saved(server, 8500);
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each(['trials', 'publish'] as const)(
+  '[AC-F1-08czn-008#1] %s 发现别人已经保存，不覆盖，重新加载后基于对方的版本修改',
+  async (competingSave) => {
+    const server = rulesServer({ competingSave });
+    await changeAndSave(server);
+    await waitFor(() => {
+      const text = copy(document.body);
+      expect(text).toContain('没有保存');
+      expect(text).toMatch(/别人.*改|其他人.*改/);
+      expect(text).not.toContain('已保存，已经生效');
+    });
+    await cleaned(server);
+    await lockedUntilReload(server);
+    const other = server.current();
+    expect(other.rules.find(target)?.r_own_bp).toBe(4321);
+    expect(server.published()).toHaveLength(3);
+    await click(action(main(), '重新加载'));
+    await waitFor(() => expect(field().value).toBe('43.21'));
+    expect(field(RESERVE).value).toBe('7.57');
+    await fill('30.01');
+    await submit();
+    await saved(server, 3001);
+    expect(server.current().base_version_id).toBe(other.rule_version_id);
+    expect(server.current().reserves).toContainEqual({ platform: 'jd', reserve_bp: 757 });
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each(['trial_sample_changed', 'trial_expired'] as const)(
+  '[AC-F1-08czn-009#1] 发布返回 %s 后自动重新试算，使用新试算号完成保存',
+  async (staleTrial) => {
+    const server = rulesServer({ staleTrial });
+    await changeAndSave(server);
+    await saved(server);
+    const { rejectedTrial, acceptedTrial } = server.trialResult();
+    expect(rejectedTrial).toBeDefined();
+    expect(acceptedTrial).toBeDefined();
+    expect(acceptedTrial).not.toBe(rejectedTrial);
+    await cleaned(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each([
+  ['draft', '50001'],
+  ['draft', '断网'],
+  ['validation', '50001'],
+  ['validation', '断网'],
+  ['trials', '50001'],
+  ['trials', '断网'],
+] as const)(
+  '[AC-F1-08czn-010#1] [AC-F1-08czn-011#1] %s 遇到 %s 不发布，保留输入，清掉本次已建草稿',
+  async (stage, kind) => {
+    const server = rulesServer({ failure: { stage, kind } });
+    await changeAndSave(server);
+    await notSaved('34.56');
+    await cleaned(server);
+    if (stage !== 'draft') {
+      expect(server.requests.some(({ path }) => path.endsWith('/' + stage))).toBe(true);
+      expect(server.writes().some(({ method }) => method === 'DELETE')).toBe(true);
+    }
+    unchanged(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-011#2] 试算失败且删草稿失败，仍明确告知没有保存、比例没变',
+  async () => {
+    const server = rulesServer({ failure: { stage: 'trials', kind: '50001' }, deleteFails: true });
+    await changeAndSave(server);
+    await notSaved('34.56');
+    const leftover = server.drafts().find((row) => row.rule_version_id !== v4.rule_version_id);
+    expect(leftover?.rules.find(target)?.r_own_bp).toBe(3456);
+    await waitFor(() => {
+      expect(server.writes()).toContainEqual(
+        expect.objectContaining({ method: 'DELETE', path: detailPath(leftover!) }),
+      );
+    });
+    await notSaved('34.56');
+    unchanged(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-012#1] 发布成功但回应丢失，核实后显示保存成功和新比例，不重发',
+  async () => {
+    const server = rulesServer({ lostReply: '已发布' });
+    await changeAndSave(server);
+    await saved(server);
+    expect(field().value).toBe('34.56');
+    expect(copy(document.body)).not.toContain('没有保存');
+    expect(server.publishes()).toHaveLength(1);
+    expect(server.published()).toHaveLength(3);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-012#2] 回应丢失且实际未发布，告知没有保存，清理草稿，不重发',
+  async () => {
+    const server = rulesServer({ lostReply: '未发布' });
+    await changeAndSave(server);
+    await notSaved();
+    await cleaned(server);
+    expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+    expect(server.publishes()).toHaveLength(1);
+    expectPlainWrites(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-012#3] 回应丢失且无法核实，结果未知，重载前不能再保存',
+  async () => {
+    const server = rulesServer({ lostReply: '无法核实' });
+    await changeAndSave(server);
+    await waitFor(() => {
+      const text = copy(document.body);
+      const unknown = '不知道|无法确认|无法确定|不能确定|不确定|不能确认|结果未知';
+      expect(text).toMatch(new RegExp('(' + unknown + ').*保存|保存.*(' + unknown + ')'));
+      expect(text).not.toMatch(/已保存|已经生效|(?<!有)没有保存|比例没变/);
+    });
+    await lockedUntilReload(server);
+    expect(server.publishes()).toHaveLength(1);
+    expectPlainWrites(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-017#1] 保存全程无二次验证弹窗，写请求不带二次验证头',
+  async () => {
+    const server = rulesServer();
+    const prompts: string[] = [];
+    const observer = new MutationObserver(() => {
+      for (const modal of document.querySelectorAll<HTMLElement>('[role="dialog"]')) {
+        if (/二次验证|动态码/.test(copy(modal))) prompts.push(copy(modal));
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    try {
+      await changeAndSave(server);
+      await saved(server);
+      expect(prompts).toEqual([]);
+      expectPlainWrites(server);
+    } finally {
+      observer.disconnect();
+    }
+  },
+  FLOW_TIMEOUT,
+);
