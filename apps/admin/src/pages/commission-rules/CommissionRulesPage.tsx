@@ -9,7 +9,7 @@ import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { useHoldPage } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
-import { SYSTEM_CLOCK, type AuthClock } from '../../providers/auth/index.ts';
+import type { AuthClock } from '../../providers/auth/index.ts';
 import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import { useRulesApi } from './api.ts';
 import {
@@ -53,6 +53,7 @@ const FOOTER = {
   borderRadius: 0,
   borderBlockStart: '1px solid var(--color-border-subtle)',
 } as const;
+const SYSTEM_CLOCK: AuthClock = { now: () => Date.now() };
 const NOTHING_MARKED = { cells: new Set<string>(), reserves: new Set<string>() } as const;
 
 export interface CommissionRulesPageProps {

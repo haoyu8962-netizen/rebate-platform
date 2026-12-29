@@ -163,7 +163,8 @@ export function MatrixEditor({
               cell.level,
               t.roles[cell.role],
             )}
-            value={ratioText(form, at)}
+            // Never filled in (the first ratios of all): empty, not a 0 nobody typed.
+            value={form.ratios[key] === undefined ? '' : ratioText(form, at)}
             disabled={disabled || off}
             marked={marked.has(key)}
             note={change === undefined ? undefined : t.matrix.original(change.from)}
