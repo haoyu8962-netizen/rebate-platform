@@ -1285,6 +1285,7 @@ export interface Orders {
   settle_period: string | null;
   settled_at: Timestamp | null;
   shop_id: string | null;
+  shop_name: string | null;
   shop_type: string | null;
   source_match: string | null;
   source_scene: string | null;

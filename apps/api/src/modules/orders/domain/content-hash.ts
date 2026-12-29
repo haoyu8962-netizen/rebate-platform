@@ -33,9 +33,15 @@ function canonical(value: unknown): string | undefined {
 
 /** Canonical JSON text hashed by orderContentHash (exported for unit tests and diagnostics). */
 export function orderCanonicalJson(order: UnionOrder): string {
-  const { raw_payload_id: _rawPayloadId, receive_seq: _receiveSeq, ...rest } = order;
+  const {
+    raw_payload_id: _rawPayloadId,
+    receive_seq: _receiveSeq,
+    display: _display,
+    ...rest
+  } = order;
   void _rawPayloadId;
   void _receiveSeq;
+  void _display;
   return canonical(rest) ?? '{}';
 }
 

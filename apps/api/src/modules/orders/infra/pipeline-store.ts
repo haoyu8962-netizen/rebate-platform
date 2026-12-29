@@ -11,6 +11,7 @@ import {
   type SqlBool,
   type Transaction,
 } from 'kysely';
+import type { OrderDisplayPatch } from '../domain/order-display.ts';
 
 type Trx = Transaction<DB>;
 
@@ -68,6 +69,26 @@ export async function moveRawPayload(
     .where('app_id', '=', order.app_id)
     .where('platform_status', '=', 'RECEIVED')
     .where('raw_payload_id', 'is not distinct from', order.raw_payload_id)
+    .execute();
+}
+
+/**
+ * B1-08zzp：内容没变的报文补空着的展示列、改动过的佣金比例（orderDisplayPatch 的结果）；没有要写的不发 SQL。同 moveRawPayload，
+ * 不动 row_version、updated_at 与历史；在子订单 advisory 锁内。
+ */
+export async function writeOrderDisplay(
+  trx: Trx,
+  order: Pick<Selectable<DB['orders']>, 'order_id' | 'attr_at' | 'app_id'>,
+  patch: OrderDisplayPatch,
+): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  await trx
+    .withSchema('app')
+    .updateTable('orders')
+    .set(patch)
+    .where('order_id', '=', order.order_id)
+    .where('attr_at', '=', order.attr_at)
+    .where('app_id', '=', order.app_id)
     .execute();
 }
 

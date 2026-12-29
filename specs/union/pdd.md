@@ -73,10 +73,13 @@
 | `subsidy_list` | `subsidy_list` | 只留长度（成员一律占位 null，不读）；不是数组 `invalid_dto` |
 | `shop_id` | `mall_id` | 按原始 JSON 文本取十进制正整数、≤ 2^53 − 1；缺失或不合格为 null，不丢单 |
 | `raw_payload_id` | 无 | 不映射报文字段：取归档传输回传的该页归档行 id，没有为 null |
+| `display` | `goods_name`、`goods_thumbnail_url`、`mall_name`、`goods_quantity`、`promotion_rate` | 只供展示，取法见下文 |
 
 开放平台应用与别家共用，订单接口按应用返回、没有推广位筛选（B1-38c，规划/02 §6.1、BR-ATTR-02）：每次调用先读该 app 登记过的全部推广位（含停用），推广位读得出且不属于自家的行不归档原文，仍照常映射、由入库判定计入 `PID_NOT_OURS`；其中映射不了的去掉、不算坏行，每页一条只带数量的告警 `pdd_order_foreign_slot`。别家的单不打逐单告警。详情同样不归档别家订单原文，映射不了时不带坏行；请求摘要仍记我方请求的单号。列表里推广位读不出（缺失、不是字符串、空白）的行算坏行并归档。翻页按上游实际行数。没有登记过推广位时列表失败、不发请求。
 
-报文里的其他字段（含 `mall_name`）不读、不进 DTO。拼多多订单不给件数与已退件数（`quantity`、`refunded_quantity` 缺键）。
+`display`（B1-08zzp，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单）：标题 `goods_name`、图 `goods_thumbnail_url`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `mall_name`、件数 `goods_quantity`（≥ 1）、佣金比例 `promotion_rate` × 10（千分比转万分比，超过 100% 为 null）。例外：`promotion_rate` 本来就是顶层业务字段，不是非负整数时整单照旧拒收（见上文），与展示无关。
+
+报文里的其他字段不读、不进 DTO。拼多多订单没有已退件数字段，顶层 `quantity`、`refunded_quantity` 缺键，退款判断不读 `display.quantity`。
 
 金额、费率、时间都是 JSON 整数；非安全整数、非整数、负数一律 `invalid_dto`，不舍入。金额经 `@couli/money` 的 `parseFen`。
 
