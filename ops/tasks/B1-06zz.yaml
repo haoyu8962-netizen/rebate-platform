@@ -1,0 +1,105 @@
+id: B1-06zz
+repo: rebate-platform
+title: '淘宝、京东、拼多多转链开关没有配置时按默认开处理：登记默认值、转链各入口、/v1/config 与后台开关列表同一口径（BR-PROD-10）'
+type: impl
+# 2026-12-29 入账（规划 #221，docs/changes/20261229-转链开关默认开.md；冻结用例的预期改动见批准第 310 条）。
+# 现状：convert.enabled.<platform> 登记默认 false，各入口把「没有配置」当关。
+# 做：登记表给 taobao / jd / pdd 逐值默认 true，其余平台仍 false；open、convert、分享、进店、活动打开与 features.platform_status 在没有这一行时取登记默认值，不各写一份。
+# 不变：存了 false、null、数字、字符串 'true' 等都算关，不退回默认；读取失败照旧失败，不当作开；真值仍只认 true 与 'on'；off_reason 取值；生产已验证跳转路径的限制。
+# 不做：其他开关的默认值（分享淘宝、第三方解析、进店、会场、搜索）；任何环境的配置行；客户端；契约。
+# 严格档：规则测试由看不到实现的 Codex 写，独立过审，Codex 新会话做资金评审。
+refs: [BR-PROD-10]
+refs_hash:
+  BR-PROD-10: 6849c8633289
+deps: [B1-06zl]
+paths:
+  - 'apps/api/src/modules/content/domain/{switch-registry,switch-registry.test,kill-switch,client-config,client-config.test}.ts'
+  - 'apps/api/src/modules/content/index.ts'
+  - 'apps/api/src/modules/linking/domain/**'
+  - 'apps/api/src/modules/linking/application/**'
+  - 'infra/drills/switches/README.md'
+test_paths:
+  - 'test/spec/linking/convert-default-on/**' # 新目录
+  - 'test/spec/content/convert-default-on/**' # 新目录
+  - 'test/spec/linking/convert-off-reason/{open,shop-open}.int.test.ts' # 只改登记的几处
+  - 'test/spec/linking/shop-open/order.int.test.ts' # 只改登记的一条
+  - 'test/spec/content/config/delivery.int.test.ts' # 只改登记的两条
+  - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 只改登记默认值
+  - 'test/spec/content/switch-read/kit.ts' # 只改登记默认值
+impl: claude
+tester: codex
+modify_existing:
+  - file: 'test/spec/linking/convert-off-reason/open.int.test.ts'
+    test: '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '整块登记（.each 表展不开，按标题模板原文登）。没有配置由关改为开，改成断言照常转链；.each 不能改名，标题沿用原文，以块内断言为准。明确 false 时拦住的用例（#1、#3）不动'
+  - file: 'test/spec/linking/convert-off-reason/shop-open.int.test.ts'
+    test: '[AC-B1-06zl#7] 进店 taobao：convert.enabled %s、off_reason %s → 503 / 50301，data 恰好 {platform=taobao, reason=%s}，先于授权、不读店铺'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '整块登记（.each 表展不开，按标题模板原文登）。「false」各行断言不动；「未配置」各行由 50301 改为继续走到授权（30101 并签发 state），仍不读店铺、不转链。标题沿用原文，以块内断言为准'
+  - file: 'test/spec/linking/convert-off-reason/shop-open.int.test.ts'
+    test: '[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开头一步原来借「没有配置」得到关闭，改成明确存 false。其余断言一句不动'
+  - file: 'test/spec/linking/shop-open/order.int.test.ts'
+    test: '[AC-B1-06zg#14] convert.enabled.taobao 未配置 → 50301（同 open），先于授权：未绑定也不签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '没有配置由关改为开：本行改为断言继续走到授权（30101 并签发 state），仍不读店铺、不转链。标题沿用原文，以块内断言为准'
+  - file: 'test/spec/linking/shop-open/order.int.test.ts'
+    test: '[AC-B1-06zg#14] convert.enabled.taobao false → 50301（同 open），先于授权：未绑定也不签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '本行期望不变，断言一字不松，只因与「未配置」一行共用 .each 回调而一并登记'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '最小配置里没有转链开关：platform_status 的期望由九个平台全为 not_launched，改为淘宝、京东、拼多多 on、其余六个 not_launched。其余键与断言不动'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '没有配置时的期望改为按平台：淘宝、京东、拼多多为 on，其余六个平台仍为 not_launched。存了值的各种情形期望不动'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '期望表 convert.enabled 一行加三个平台的逐值默认 true，其余登记项与断言不动'
+  - file: 'test/spec/content/switch-read/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '期望登记表 convert.enabled 一行加三个平台的逐值默认 true，通用默认仍为 false，其余各行不动'
+red_exempt:
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#2] 已写的平台使用存储值和版本，其余平台仍各有未设置行'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记项和键名排序'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#4] 每页 7 条拼成完整列表，各页 total 与展开后的总数一致'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#5] 用列表版本首次设置关闭原因成功，旧版本改成另一取值返回 20902'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未设置'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开'
+    reason: '用例体未改；本文件只在用例外的期望表 convert.enabled 一行补三个平台的逐值默认，本条不比较这几个默认值，新旧实现下都成立'
+red_exempt_outside:
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    reason: '用例外只在期望表 convert.enabled 一行追加 overrides 属性（淘宝、京东、拼多多默认 true），原有内容一字未动'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+  - 'test/spec/content/**'
+  - 'test/spec/campaigns/**'
+  - 'test/spec/drills/switches/**'
+status: todo
