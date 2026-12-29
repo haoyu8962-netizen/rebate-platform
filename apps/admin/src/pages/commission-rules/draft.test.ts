@@ -4,24 +4,16 @@ import {
   buildRequest,
   cellKey,
   changedCount,
-  checkForm,
   editorPlatforms,
+  faultOf,
   formOf,
   percentInputOf,
   readPercent,
-  recentDrafts,
   saveRefusalOf,
-  savedFormOf,
   type DraftForm,
   type RatioCell,
 } from './draft.ts';
-import {
-  LEVELS,
-  ORDER_TYPES,
-  type Rule,
-  type VersionContents,
-  type VersionDetail,
-} from './model.ts';
+import { LEVELS, ORDER_TYPES, type Rule, type VersionContents } from './model.ts';
 
 function contents(platforms: readonly string[], indirectEnabled = true): VersionContents {
   return {
@@ -44,7 +36,6 @@ function contents(platforms: readonly string[], indirectEnabled = true): Version
     ),
   };
 }
-const START = { effectiveFrom: '2026-05-01 08:00:00', note: null };
 const PLATFORMS = ['taobao', 'jd'];
 const at = (cell: Partial<RatioCell>): string =>
   cellKey({ platform: 'jd', orderType: 'self', level: 'L2', role: 'own', ...cell });
@@ -87,107 +78,6 @@ it('[F1-08ck-UNIT#3] 0 到 10000 每个万分之一写成百分比再读回来�
     expect(readPercent(percentInputOf(bp))).toEqual({ kind: 'value', bp: BigInt(bp) });
 });
 
-it('[F1-08ck-UNIT#4] 请求体：平台 × 等级 × 类型的固定顺序，整数万分之一，北京时间逐字段拼出', () => {
-  const form = formOf(contents(PLATFORMS), undefined, { ...START, note: ' 京东上调 ' });
-  const changed: DraftForm = {
-    ...form,
-    ratios: { ...form.ratios, [at({})]: '55.55' },
-    reserves: { ...form.reserves, jd: '13.33' },
-  };
-  const built = buildRequest(changed, 'version-3', PLATFORMS);
-  expect(built?.body).toMatchObject({
-    effective_from: '2026-05-01T08:00:00+08:00',
-    base_version_id: 'version-3',
-    indirect_enabled: true,
-    note: '京东上调',
-    reserves: [
-      { platform: 'taobao', reserve_bp: 1000 },
-      { platform: 'jd', reserve_bp: 1333 },
-    ],
-  });
-  expect(built?.body.rules).toHaveLength(12);
-  expect(built?.body.rules.slice(6, 9)).toEqual([
-    {
-      platform: 'jd',
-      level: 'L1',
-      order_type: 'self',
-      r_own_bp: 5000,
-      r_direct_bp: 1000,
-      r_indirect_bp: 500,
-    },
-    {
-      platform: 'jd',
-      level: 'L1',
-      order_type: 'share',
-      r_own_bp: 5000,
-      r_direct_bp: 1000,
-      r_indirect_bp: 500,
-    },
-    {
-      platform: 'jd',
-      level: 'L2',
-      order_type: 'self',
-      r_own_bp: 5555,
-      r_direct_bp: 1000,
-      r_indirect_bp: 500,
-    },
-  ]);
-});
-
-it('[F1-08ck-UNIT#5] 间推关闭时一律发 0，原来填的留在表单里，再打开就回来', () => {
-  const form = formOf(contents(['jd']), undefined, START);
-  const off = { ...form, indirectEnabled: false };
-  expect(buildRequest(off, null, ['jd'])?.body.rules.map((rule) => rule.r_indirect_bp)).toEqual(
-    Array(6).fill(0),
-  );
-  const on = { ...off, indirectEnabled: true };
-  expect(buildRequest(on, null, ['jd'])?.body.rules[0]?.r_indirect_bp).toBe(500);
-});
-
-it('[F1-08ck-UNIT#6] 空的预留和没填全的组不发，也说明有几组没填全；填错或没有生效时间就不能保存', () => {
-  const form = formOf(contents(['jd']), undefined, START);
-  const holes: DraftForm = {
-    ...form,
-    reserves: { jd: '' },
-    ratios: { ...form.ratios, [at({ role: 'direct' })]: '' },
-  };
-  const built = buildRequest(holes, null, ['jd']);
-  expect(built?.body.reserves).toEqual([]);
-  expect(built?.body.rules).toHaveLength(5);
-  expect(checkForm(holes, ['jd'])).toEqual({
-    invalid: false,
-    partial: [{ platform: 'jd', level: 'L2', orderType: 'self' }],
-  });
-  const wrong = { ...form, ratios: { ...form.ratios, [at({})]: '101' } };
-  expect(buildRequest(wrong, null, ['jd'])).toBeUndefined();
-  expect(buildRequest({ ...form, effectiveFrom: '' }, null, ['jd'])).toBeUndefined();
-  expect(buildRequest({ ...form, note: '😀'.repeat(40) }, null, ['jd'])).toBeDefined();
-  expect(buildRequest({ ...form, note: '😀'.repeat(41) }, null, ['jd'])).toBeUndefined();
-});
-
-it('[F1-08ck-UNIT#7] 已修改几项：写法不同、数值相同不算；间推开关只算一项', () => {
-  const start = formOf(contents(['jd']), undefined, START);
-  const count = (change: Partial<DraftForm>): number =>
-    changedCount({ ...start, ...change }, start, ['jd']);
-  expect(count({})).toBe(0);
-  expect(count({ reserves: { jd: '10' } })).toBe(0);
-  expect(count({ reserves: { jd: '10.01' } })).toBe(1);
-  expect(count({ indirectEnabled: false })).toBe(1);
-  expect(count({ ratios: { ...start.ratios, [at({ role: 'indirect' })]: '6' } })).toBe(1);
-  expect(count({ note: 'a', effectiveFrom: '2026-05-01 08:00:01' })).toBe(2);
-});
-
-it('[F1-08ck-UNIT#8] 打开一份间推关闭的草稿再开启间推：填回基准版本的间推比例', () => {
-  const saved = {
-    ...contents(['jd'], false),
-    effective_from: '2026-05-01T00:00:00Z',
-    note: null,
-  } as unknown as VersionDetail;
-  const form = savedFormOf(saved, contents(['jd']));
-  expect(form).toMatchObject({ indirectEnabled: false, effectiveFrom: '2026-05-01 08:00:00' });
-  expect(form.ratios[at({ role: 'indirect' })]).toBe('5.00');
-});
-
 it('[F1-08ck-UNIT#9] 要填的平台：基准、草稿与校验点名的合在一起，按契约顺序，不重复', () => {
   expect(editorPlatforms([contents(['jd']), undefined], ['taobao', 'jd'])).toEqual([
     'taobao',
@@ -195,42 +85,74 @@ it('[F1-08ck-UNIT#9] 要填的平台：基准、草稿与校验点名的合在�
   ]);
 });
 
-it('[F1-08ck-UNIT#10] 保存被拒：rules.<i> / reserves.<i> 按发出去的顺序对回那一格', () => {
-  const form = formOf(contents(PLATFORMS), undefined, START);
-  // taobao's reserve and one of its groups are not sent, so every index moves.
-  const holes: DraftForm = {
+it('[F1-08czn-UNIT#1] 请求体：平台 × 等级 × 类型的固定顺序，整数万分之一，不带生效时间', () => {
+  const form = formOf(contents(PLATFORMS));
+  const changed: DraftForm = {
     ...form,
-    reserves: { ...form.reserves, taobao: '' },
-    ratios: { ...form.ratios, [at({ platform: 'taobao', level: 'L1' })]: '' },
+    ratios: { ...form.ratios, [at({})]: '55.55' },
+    reserves: { ...form.reserves, jd: '13.33' },
   };
-  const sent = buildRequest(holes, null, PLATFORMS)!;
+  const body = buildRequest(changed, 'version-3', PLATFORMS)?.body;
+  expect(body).toMatchObject({
+    effective_from: null,
+    base_version_id: 'version-3',
+    indirect_enabled: true,
+    note: null,
+    reserves: [
+      { platform: 'taobao', reserve_bp: 1000 },
+      { platform: 'jd', reserve_bp: 1333 },
+    ],
+  });
+  expect(body?.rules).toHaveLength(12);
+  expect(body?.rules[8]).toEqual({
+    platform: 'jd',
+    level: 'L2',
+    order_type: 'self',
+    r_own_bp: 5555,
+    r_direct_bp: 1000,
+    r_indirect_bp: 500,
+  });
+});
+
+it('[F1-08czn-UNIT#2] 间推关闭时一律发 0，原来填的留在表单里，再打开就回来', () => {
+  const off = { ...formOf(contents(['jd'])), indirectEnabled: false };
+  expect(buildRequest(off, 'v', ['jd'])?.body.rules.map((rule) => rule.r_indirect_bp)).toEqual(
+    Array(6).fill(0),
+  );
+  const on = { ...off, indirectEnabled: true };
+  expect(buildRequest(on, 'v', ['jd'])?.body.rules[0]?.r_indirect_bp).toBe(500);
+});
+
+it('[F1-08czn-UNIT#3] 填错或没填全都不能保存', () => {
+  const form = formOf(contents(['jd']));
+  expect(faultOf(form, ['jd'])).toBeUndefined();
+  const wrong = { ...form, ratios: { ...form.ratios, [at({})]: '101' } };
+  const empty = { ...form, reserves: { jd: '' } };
+  expect(faultOf(wrong, ['jd'])).toBe('invalid');
+  expect(faultOf(empty, ['jd'])).toBe('missing');
+  expect(buildRequest(wrong, 'v', ['jd'])).toBeUndefined();
+  expect(buildRequest(empty, 'v', ['jd'])).toBeUndefined();
+});
+
+it('[F1-08czn-UNIT#4] 改了几处：写法不同、数值相同不算；间推开关只算一处', () => {
+  const start = formOf(contents(['jd']));
+  const count = (change: Partial<DraftForm>): number =>
+    changedCount({ ...start, ...change }, start, ['jd']);
+  expect(count({})).toBe(0);
+  expect(count({ reserves: { jd: '10' } })).toBe(0);
+  expect(count({ reserves: { jd: '10.01' } })).toBe(1);
+  expect(count({ indirectEnabled: false })).toBe(1);
+  expect(count({ ratios: { ...start.ratios, [at({ role: 'indirect' })]: '6' } })).toBe(1);
+});
+
+it('[F1-08czn-UNIT#5] 服务端拒绝 rules.<i> / reserves.<i>：对回那一格；别的字段不算', () => {
+  const sent = buildRequest(formOf(contents(PLATFORMS)), 'v', PLATFORMS)!;
   const refusal = saveRefusalOf(
-    refused({ fields: ['rules.5.r_direct_bp', 'reserves.0.reserve_bp', 'note'] }),
+    refused({ fields: ['rules.6.r_direct_bp', 'reserves.1.reserve_bp'] }),
     sent,
   );
   expect([...(refusal?.cells ?? [])]).toEqual([at({ level: 'L1', role: 'direct' })]);
   expect([...(refusal?.reserves ?? [])]).toEqual(['jd']);
-  expect(refusal).toMatchObject({ note: true, effectiveFrom: false, base: false, parts: [] });
-  expect(
-    saveRefusalOf(refused({ fields: ['rules'], reason: 'commission_rule_invalid' }), sent)?.parts,
-  ).toEqual(['rules']);
-  expect(saveRefusalOf(refused({ fields: ['base_version_id'] }), sent)?.base).toBe(true);
-  // Nothing on the page has this place: the general sentence is shown instead.
   expect(saveRefusalOf(refused({ fields: ['rules.99.r_own_bp', 'other'] }), sent)).toBeUndefined();
   expect(saveRefusalOf(new Error('offline'), sent)).toBeUndefined();
-});
-
-it('[F1-08ck-UNIT#11] 保存结果未知后只列点击前 1 分钟以来的草稿', () => {
-  const clicked = Date.parse('2026-03-24T00:01:00+08:00');
-  const rows = [
-    '2026-03-24T00:01:02+08:00',
-    '2026-03-24T00:00:00+08:00',
-    '2026-03-23T23:59:59+08:00',
-  ];
-  expect(
-    recentDrafts(
-      rows.map((created_at) => ({ created_at })),
-      clicked,
-    ),
-  ).toEqual(rows.slice(0, 2).map((created_at) => ({ created_at })));
 });

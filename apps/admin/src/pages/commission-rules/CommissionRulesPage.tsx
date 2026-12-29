@@ -1,38 +1,35 @@
-// 分佣规则（菜单 规则与配置 / 分佣规则）：版本列表、当前生效版本、待生效版本，以及撤销待生效版本和删除
-// 草稿；新建、编辑、试算与发布在版本页里。持 config.business 或 fund.view 可看，写操作只给 config.business（没有权限的按钮
-// 不渲染）；两项都没有时整页说明、不发请求。不弹二次验证。
-// 一共读三样：列表当前页、全部已发布版本（翻页读完，派生状态按它求）、当前生效版本的详情。撤销、删除
-// 成功或被拒后三样一起作废重读，读回来之前不留旧内容。
-// 状态筛选、页码写进地址，从版本详情【返回】时原样还原（后台体验 X-1）。
-// 刚发布或删掉草稿回到这里时，把结果说一次。
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Flex, message } from 'antd';
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
+// 分佣规则（菜单 规则与配置 / 分佣规则）：上面是正在用的比例，直接改、点【保存】，保存成功就已经生效
+// （负责人 2026-12-29）；下面是修改记录。持 config.business 可以改，只持 fund.view 只能看；两项都没有时
+// 整页说明、不发请求。不弹二次验证。
+// 以前定了时间、还没到点的比例会挡住保存，所以单独提示，撤销后才能改。
+import { Alert, Button, Card, Empty, Flex, Popconfirm, Switch, Typography, message } from 'antd';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { HelpTip } from '../../components/help-tip/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { PlannedPage, plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
-import { ROW_ACTION } from '../../components/table-preset/index.ts';
-import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
-import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { useHoldPage } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
-import { commissionRulesTexts } from '../../texts/commission-rules.ts';
+import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import { useRulesApi } from './api.ts';
-import { InEffectCard } from './InEffectCard.tsx';
 import {
-  DEFAULT_QUERY,
-  addressOf,
+  buildRequest,
+  changedCount,
+  editorPlatforms,
+  faultOf,
+  formOf,
+  cellKey,
+  saveRefusalOf,
+  type DraftForm,
+} from './draft.ts';
+import { HistoryTable } from './HistoryTable.tsx';
+import {
   beijingSecond,
-  currentOf,
-  derivedStateOf,
+  errorText,
   isForbidden,
-  lastPageWhenPast,
-  listQueryOf,
-  onlySeeds,
+  latestOf,
   pendingOf,
-  versionLabel,
-  type ListQuery,
   type Version,
+  type VersionDetail,
 } from './model.ts';
 import {
   ReadFailure,
@@ -41,296 +38,331 @@ import {
   canReadRules,
   canWriteRules,
 } from './Parts.tsx';
-import { PendingStrips } from './PendingStrips.tsx';
-import { FROM_DRAFT_ROW, NEW_DRAFT_PATH, listNewsOf, trialPath, versionPath } from './route.ts';
-import { UnknownBanner } from './UnknownBanner.tsx';
-import { useHandover } from './useHandover.ts';
+import { askedPlatforms, markedBy, problemText } from './problems.ts';
+import { MatrixEditor, ReserveEditor } from './RatioEditors.tsx';
+import { saveRatios, type SaveResult } from './save.ts';
 import { shownOf, useRead } from './useRead.ts';
-import { useRereadOnce } from './useRereadOnce.ts';
-import { useVersionDialogs, type RevokePlace } from './useVersionDialogs.tsx';
-import { VersionTable, type StatusChoice } from './VersionTable.tsx';
+import { TableHeading, VersionRatios } from './VersionRatios.tsx';
 
-const t = commissionRulesTexts.list;
-const ADDRESS = { keys: ['status', 'page', 'page_size'] } as const;
+/** Stays at the bottom edge of the content area, over the page's own padding. */
+const FOOTER = {
+  position: 'sticky',
+  bottom: 'calc(-1 * var(--space-6))',
+  zIndex: 1,
+  borderRadius: 0,
+  borderBlockStart: '1px solid var(--color-border-subtle)',
+} as const;
+const NOTHING_MARKED = { cells: new Set<string>(), reserves: new Set<string>() } as const;
 
 export interface CommissionRulesPageProps {
   readonly access: AccessControl;
-  /** The console's injected clock: only the 「还有 N 天」 hints read it. */
-  readonly clock?: MarkerClock | undefined;
 }
 
-export function CommissionRulesPage({
-  access,
-  clock = CONSOLE_CLOCK,
-}: CommissionRulesPageProps): ReactElement {
-  const planned = usePlanned('adminListCommissionRuleVersions');
-  if (!canReadRules(access)) return <RulesForbidden />;
-  if (planned) return <PlannedPage title={commissionRulesTexts.title} />;
-  return <RulesContent writer={canWriteRules(access)} clock={clock} />;
-}
-
-function RulesContent({
-  writer,
-  clock,
-}: {
-  readonly writer: boolean;
-  readonly clock: MarkerClock;
-}): ReactElement {
-  const api = useRulesApi();
-  const navigate = useNavigate();
-  const detailPlanned = usePlanned('adminGetCommissionRuleVersion');
-  const revokePlanned = usePlanned('adminRevokeCommissionRuleVersion');
-  const deletePlanned = usePlanned('adminDeleteCommissionRuleDraft');
-  const news = useHandover(listNewsOf);
-  const [newsShown, setNewsShown] = useState(true);
-  const [notice, noticeHolder] = message.useMessage();
-  const deleted = news?.kind === 'deleted' ? news.versionNo : undefined;
-  useEffect(() => {
-    if (deleted === undefined) return;
-    // The key: an effect that runs twice (development) still says it once.
-    void notice.success({
-      key: 'deleted',
-      content: commissionRulesTexts.deleteDraft.done(versionLabel({ version_no: deleted })),
-    });
-  }, [notice, deleted]);
-
-  const address = useListAddress(ADDRESS);
-  const [start] = useState<ListQuery>(() => listQueryOf(address.initial));
-  const [query, setQuery] = useState<ListQuery>(start);
-  const [choice, setChoice] = useState<StatusChoice>(start.status ?? 'all');
-  // `round`: everything read before no longer counts (a write, 【重新加载】); nothing of it stays.
-  // `attempt`: 【查询】 / 【重置】 read everything again and what is shown stays until the answers.
-  const [round, setRound] = useState(0);
-  const [attempt, setAttempt] = useState(0);
-  const [cardAttempt, setCardAttempt] = useState(0);
-  const refresh = useCallback(() => setRound((value) => value + 1), []);
-
-  const rows = useRead({
-    key: JSON.stringify([round, attempt, query.status ?? '', query.page, query.pageSize]),
-    keep: String(round),
-    read: () => api.list(query),
-  });
-  const publishedRead = useRead({
-    key: JSON.stringify([round, attempt]),
-    keep: String(round),
-    read: () => api.published(),
-  });
-  const kept = shownOf(rows);
-  // An empty page is never kept: it would say 「没有」 about conditions still being read.
-  const list = rows.status === 'loading' && kept?.items.length === 0 ? undefined : kept;
-  const published = shownOf(publishedRead);
-  const current = published === undefined ? undefined : currentOf(published);
-  const currentId = current?.rule_version_id;
-  const detail = useRead({
-    key:
-      currentId === undefined || detailPlanned
-        ? undefined
-        : JSON.stringify([round, attempt, cardAttempt, currentId]),
-    keep: JSON.stringify([round, cardAttempt, currentId]),
-    read: () => api.detail(currentId ?? ''),
-  });
-
-  // Published 「发布后立即生效」 a moment ago, and the server read it before its second came.
-  const publishedNow = news?.kind === 'published' && news.onPublish ? news.versionNo : undefined;
-  useRereadOnce(
-    publishedRead.status === 'ready' &&
-      publishedRead.data.some(
-        (version) =>
-          version.version_no === publishedNow && derivedStateOf(version, current) === 'pending',
-      ),
-    useCallback(() => setAttempt((value) => value + 1), []),
+export function CommissionRulesPage({ access }: CommissionRulesPageProps): ReactElement {
+  const planned = usePlanned('adminListCommissionRuleVersions', 'adminGetCommissionRuleVersion');
+  const savePlanned = usePlanned(
+    'adminCreateCommissionRuleDraft',
+    'adminValidateCommissionRuleDraft',
+    'adminRunCommissionRuleTrial',
+    'adminPublishCommissionRuleVersion',
   );
+  if (!canReadRules(access)) return <RulesForbidden />;
+  if (planned) return <PlannedPage title={t.title} />;
+  return <RulesContent writer={canWriteRules(access) && !savePlanned} />;
+}
 
-  // The page asked for is past the end (its last row was just deleted): go to the last one.
-  const lastPage = rows.status === 'ready' ? lastPageWhenPast(rows.data, query) : undefined;
-  if (lastPage !== undefined) setQuery({ ...query, page: lastPage });
+interface Reading {
+  readonly round: number;
+  readonly published: readonly Version[];
+  /** The ratios saved last; undefined: there are none yet. */
+  readonly latest: VersionDetail | undefined;
+}
 
-  useEffect(() => {
-    if (query !== start) address.write(addressOf(query));
-  }, [address, start, query]);
+function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
+  const api = useRulesApi();
+  const [notice, noticeHolder] = message.useMessage();
+  const [round, setRound] = useState(0);
+  const refresh = (): void => setRound((value) => value + 1);
+  const reading = useRead({
+    key: String(round),
+    keep: 'page',
+    read: async (): Promise<Reading> => {
+      const published = await api.published();
+      const latest = latestOf(published);
+      return {
+        round,
+        published,
+        latest: latest === undefined ? undefined : await api.detail(latest.rule_version_id),
+      };
+    },
+  });
+  const shown = shownOf(reading);
 
-  const dialogs = useVersionDialogs({ clock, onRefresh: refresh });
-  const canWrite = writer && !dialogs.forbidden;
-
-  const cardSettled = currentId === undefined || detailPlanned || detail.status !== 'loading';
-  useRestoreScroll(list !== undefined && published !== undefined && cardSettled);
-
-  const apply = (next: ListQuery): void => {
-    setQuery(next);
-    setAttempt((value) => value + 1);
-  };
-  const reset = (): void => {
-    setChoice('all');
-    apply({ ...DEFAULT_QUERY, pageSize: query.pageSize });
-  };
-
-  const view = (version: Version): void =>
-    void navigate(versionPath(version.rule_version_id), { state: FROM_LIST });
-  const revokeButton = (version: Version, place: RevokePlace): ReactElement | null =>
-    canWrite ? (
-      <Button
-        key="revoke"
-        {...(place === 'row' ? ROW_ACTION : { size: 'small' })}
-        loading={dialogs.lookingUp(version, place)}
-        {...plannedButtonProps(revokePlanned)}
-        onClick={(event) => dialogs.askRevoke(version, place, event.currentTarget, published ?? [])}
-      >
-        {t.actions.revoke}
-      </Button>
-    ) : null;
-
-  const rowActions = (version: Version): ReactElement => {
-    if (version.status === 'draft' && canWrite)
-      return (
-        <>
-          <Button
-            {...ROW_ACTION}
-            onClick={() =>
-              void navigate(versionPath(version.rule_version_id), { state: FROM_DRAFT_ROW })
-            }
-          >
-            {t.actions.edit}
-          </Button>
-          <Button
-            {...ROW_ACTION}
-            onClick={() =>
-              void navigate(trialPath(version.rule_version_id), { state: FROM_DRAFT_ROW })
-            }
-          >
-            {t.actions.trial}
-          </Button>
-          <Button
-            {...ROW_ACTION}
-            danger
-            {...plannedButtonProps(deletePlanned)}
-            onClick={(event) => dialogs.askDelete(version, event.currentTarget)}
-          >
-            {t.actions.deleteDraft}
-          </Button>
-        </>
-      );
-    return (
+  if (reading.status === 'failed' && isForbidden(reading.cause)) return <RulesForbidden />;
+  let content: ReactElement;
+  if (reading.status === 'failed')
+    content = <ReadFailure cause={reading.cause} body={t.loadFailedBody} onReload={refresh} />;
+  else if (shown === undefined)
+    content = (
+      <Card>
+        <RulesLoading rows={8} />
+      </Card>
+    );
+  else if (shown.latest === undefined)
+    content = (
+      <Card>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.none} />
+      </Card>
+    );
+  else {
+    const pending = pendingOf(shown.published);
+    content = (
       <>
-        <Button {...ROW_ACTION} onClick={() => view(version)}>
-          {t.actions.view}
-        </Button>
-        {derivedStateOf(version, current) === 'pending' ? revokeButton(version, 'row') : null}
+        {pending.map((version) => (
+          <PendingNotice
+            key={version.rule_version_id}
+            version={version}
+            writer={writer}
+            onSettled={refresh}
+          />
+        ))}
+        {writer ? (
+          <RatiosForm
+            // What was read again replaces what is on the page, typed values included.
+            key={shown.round}
+            latest={shown.latest}
+            blocked={pending.length > 0}
+            onSaved={() => {
+              void notice.success(t.saved);
+              refresh();
+            }}
+            onReload={refresh}
+          />
+        ) : (
+          <Card>
+            <VersionRatios detail={shown.latest} />
+          </Card>
+        )}
+        <HistoryTable published={shown.published} />
       </>
     );
-  };
-
-  const failed = [publishedRead, rows].find((read) => read.status === 'failed');
-  const forbidden = [publishedRead, rows, detail].some(
-    (read) => read.status === 'failed' && isForbidden(read.cause),
-  );
-
-  const seedOnlyText =
-    current === undefined ? t.seedOnlyNotInEffect : t.seedOnly(versionLabel(current));
-  const content = forbidden ? (
-    <RulesForbidden />
-  ) : (
+  }
+  return (
     <Flex vertical gap={16}>
-      <PageHeader
-        title={commissionRulesTexts.title}
-        tags={<HelpTip label={commissionRulesTexts.title} text={commissionRulesTexts.about} />}
-        extra={
-          canWrite ? (
-            <Button
-              type="primary"
-              icon={<PlusOutlined aria-hidden />}
-              disabled={list === undefined || published === undefined}
-              onClick={() => void navigate(NEW_DRAFT_PATH, { state: FROM_LIST })}
-            >
-              {commissionRulesTexts.newDraft}
-            </Button>
-          ) : null
-        }
-      />
-      {writer ? <UnknownBanner clock={clock} /> : null}
-      {news?.kind === 'published' && newsShown ? (
-        <Alert
-          type="success"
-          showIcon
-          closable
-          role="status"
-          message={(news.onPublish ? t.publishedNow : t.published)(
-            versionLabel({ version_no: news.versionNo }),
-            beijingSecond(news.effectiveFrom),
-          )}
-          onClose={() => setNewsShown(false)}
-        />
-      ) : null}
-      {(news?.kind === 'revokedAfter' || news?.kind === 'gone') && newsShown ? (
-        <Alert
-          type="warning"
-          showIcon
-          closable
-          message={t[news.kind](versionLabel({ version_no: news.versionNo }))}
-          onClose={() => setNewsShown(false)}
-        />
-      ) : null}
-      {published === undefined ? (
-        publishedRead.status === 'loading' ? (
-          <Card>
-            <RulesLoading rows={6} />
-          </Card>
-        ) : null
-      ) : (
-        <>
-          {onlySeeds(published) ? (
-            <Alert
-              type="warning"
-              showIcon
-              role="note"
-              message={t.seedOnlyTitle}
-              description={canWrite ? `${seedOnlyText}${t.seedOnlyAction}` : seedOnlyText}
-            />
-          ) : null}
-          <InEffectCard
-            current={current}
-            anyPublished={published.length > 0}
-            detail={detail}
-            detailPlanned={detailPlanned}
-            canWrite={canWrite}
-            onReload={() => setCardAttempt((value) => value + 1)}
-          />
-          <PendingStrips
-            versions={pendingOf(published)}
-            now={clock.now()}
-            onView={view}
-            revokeButton={(version) => revokeButton(version, 'strip')}
-          />
-        </>
-      )}
-      <VersionTable
-        choice={choice}
-        onChoose={setChoice}
-        onQuery={() => apply({ ...query, status: choice === 'all' ? undefined : choice, page: 1 })}
-        onReset={reset}
-        onPage={(page, pageSize) =>
-          setQuery({ ...query, page: pageSize === query.pageSize ? page : 1, pageSize })
-        }
-        query={query}
-        list={published === undefined ? undefined : list}
-        reading={rows.status === 'loading'}
-        failure={
-          failed?.status === 'failed' ? (
-            <ReadFailure cause={failed.cause} body={t.loadFailedBody} onReload={refresh} />
-          ) : null
-        }
-        published={published ?? []}
-        current={current}
-        rowActions={rowActions}
-      />
+      <PageHeader title={t.title} tags={<HelpTip label={t.title} text={t.about} />} />
+      {noticeHolder}
+      {content}
     </Flex>
   );
+}
 
-  // The dialog stays whatever the reads behind it come to: its result may still be unknown.
+/** Ratios published earlier for a later time: saving is refused until they are revoked. */
+function PendingNotice({
+  version,
+  writer,
+  onSettled,
+}: {
+  readonly version: Version;
+  readonly writer: boolean;
+  readonly onSettled: () => void;
+}): ReactElement {
+  const api = useRulesApi();
+  const [notice, noticeHolder] = message.useMessage();
+  const revoke = async (): Promise<void> => {
+    try {
+      await api.revoke(version.rule_version_id);
+    } catch (cause) {
+      void notice.error(errorText(cause));
+    }
+    // Also after a failure: what is read then is how it stands.
+    onSettled();
+  };
   return (
     <>
-      {content}
       {noticeHolder}
-      {dialogs.element}
+      <Alert
+        type="warning"
+        showIcon
+        message={t.pending.text(beijingSecond(version.effective_from ?? ''))}
+        action={
+          writer ? (
+            <Popconfirm
+              title={t.pending.confirm}
+              okText={t.pending.revoke}
+              onConfirm={() => void revoke()}
+            >
+              <Button size="small">{t.pending.revoke}</Button>
+            </Popconfirm>
+          ) : null
+        }
+      />
     </>
+  );
+}
+
+type Failure = Exclude<SaveResult, { readonly kind: 'saved' }>;
+
+function RatiosForm({
+  latest,
+  blocked,
+  onSaved,
+  onReload,
+}: {
+  readonly latest: VersionDetail;
+  /** Ratios for a later time are waiting: nothing can be saved. */
+  readonly blocked: boolean;
+  readonly onSaved: () => void;
+  readonly onReload: () => void;
+}): ReactElement {
+  const api = useRulesApi();
+  const prefix = useId();
+  const [start] = useState<DraftForm>(() => formOf(latest));
+  const [form, setForm] = useState(start);
+  const [saving, setSaving] = useState(false);
+  // Read at once by a second click, before the page renders the first one's state.
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState<Failure>();
+  const [lines, setLines] = useState<readonly string[]>([]);
+  const [marks, setMarks] = useState<ReturnType<typeof markedBy>>(NOTHING_MARKED);
+  const [asked, setAsked] = useState<readonly string[]>([]);
+
+  const platforms = editorPlatforms([latest], asked);
+  const changed = changedCount(form, start, platforms);
+  const fault = faultOf(form, platforms);
+  // After these the page has to be read again before anything can be saved.
+  const stale = failure?.kind === 'outdated' || failure?.kind === 'unknown';
+  const locked = saving || stale || failure?.kind === 'forbidden';
+  useHoldPage(changed > 0 && !stale, t.leaveQuestion);
+
+  const change = (next: (shown: DraftForm) => DraftForm): void => {
+    setForm(next);
+    setMarks(NOTHING_MARKED);
+  };
+  const showFailure = (result: Failure | undefined): void => {
+    setFailure(result);
+    setLines([]);
+    setMarks(NOTHING_MARKED);
+  };
+
+  const save = async (): Promise<void> => {
+    const request = buildRequest(form, latest.rule_version_id, platforms);
+    if (request === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    showFailure(undefined);
+    const result = await saveRatios(api, request.body);
+    if (result.kind === 'saved') {
+      // Stays locked: the ratios read again take this form's place.
+      onSaved();
+      return;
+    }
+    showFailure(result);
+    if (result.kind === 'problems') {
+      setLines(result.problems.map((problem) => problemText(problem, request.body)));
+      setMarks(markedBy(result.problems));
+      setAsked((shown) => [...shown, ...askedPlatforms(result.problems)]);
+    } else if (result.kind === 'failed') {
+      const refusal = saveRefusalOf(result.cause, request);
+      setLines([refusal === undefined ? errorText(result.cause) : t.outOfRange]);
+      if (refusal !== undefined) setMarks(refusal);
+    }
+    inFlight.current = false;
+    setSaving(false);
+  };
+
+  const tables = { form, platforms, base: latest, disabled: locked };
+  const idOf = (key: string): string => `${prefix}${key}`;
+  let status: ReactElement | null = null;
+  if (fault !== undefined)
+    status = <Typography.Text type="danger">{t.faults[fault]}</Typography.Text>;
+  else if (changed > 0)
+    status = <Typography.Text type="secondary">{t.changed(changed)}</Typography.Text>;
+
+  return (
+    <Flex vertical gap={16}>
+      <Card title={<TableHeading title={t.ratios.reserveTitle} help={t.ratios.reserveHelp} />}>
+        <ReserveEditor
+          {...tables}
+          idOf={idOf}
+          marked={marks.reserves}
+          onChange={(platform, value) =>
+            change((shown) => ({ ...shown, reserves: { ...shown.reserves, [platform]: value } }))
+          }
+        />
+      </Card>
+      <Card
+        title={<TableHeading title={t.ratios.matrixTitle} help={t.ratios.matrixHelp} />}
+        extra={
+          <Flex align="center" gap={8}>
+            <label htmlFor={idOf('indirect')}>{t.indirect}</label>
+            <Switch
+              id={idOf('indirect')}
+              checked={form.indirectEnabled}
+              disabled={locked}
+              checkedChildren={t.on}
+              unCheckedChildren={t.off}
+              onChange={(indirectEnabled) => change((shown) => ({ ...shown, indirectEnabled }))}
+            />
+          </Flex>
+        }
+      >
+        <MatrixEditor
+          {...tables}
+          idOf={idOf}
+          marked={marks.cells}
+          onChange={(cell, value) =>
+            change((shown) => ({
+              ...shown,
+              ratios: { ...shown.ratios, [cellKey(cell)]: value },
+            }))
+          }
+        />
+      </Card>
+      <Card style={FOOTER} size="small">
+        <Flex vertical gap={12}>
+          {failure === undefined ? null : (
+            <Alert
+              type={failure.kind === 'unknown' ? 'warning' : 'error'}
+              showIcon
+              message={t.failures[failure.kind]}
+              description={
+                lines.length === 0 ? undefined : lines.map((line) => <div key={line}>{line}</div>)
+              }
+              action={
+                stale ? (
+                  <Button size="small" onClick={onReload}>
+                    {t.reload}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+          <Flex wrap align="center" gap={8}>
+            <div role="status">{status}</div>
+            <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
+              <Button
+                autoInsertSpace={false}
+                disabled={locked || changed === 0}
+                onClick={() => {
+                  setForm(start);
+                  showFailure(undefined);
+                }}
+              >
+                {t.undo}
+              </Button>
+              <Button
+                type="primary"
+                autoInsertSpace={false}
+                loading={saving}
+                disabled={locked || blocked || changed === 0 || fault !== undefined}
+                onClick={() => void save()}
+              >
+                {saving ? t.saving : t.save}
+              </Button>
+            </Flex>
+          </Flex>
+        </Flex>
+      </Card>
+    </Flex>
   );
 }

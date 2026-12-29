@@ -71,7 +71,7 @@ import {
   COMMISSION_RULES_MENU_ID,
   CommissionRuleVersionPage,
   CommissionRulesPage,
-  commissionRuleRouteOf,
+  commissionRuleVersionOf,
 } from './pages/commission-rules/index.ts';
 import { ConfigCenterPage } from './pages/config-center/index.ts';
 import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
@@ -259,7 +259,7 @@ function menuIdOfPath(path: string): string {
   if (editTargetOf(path) !== undefined) return APP_VERSIONS_MENU_ID;
   if (settleBillIdOf(path) !== undefined) return SETTLE_BILLS_MENU_ID;
   if (payOrderIdOf(path) !== undefined) return PAY_ORDERS_MENU_ID;
-  if (commissionRuleRouteOf(path) !== undefined) return COMMISSION_RULES_MENU_ID;
+  if (commissionRuleVersionOf(path) !== undefined) return COMMISSION_RULES_MENU_ID;
   return path;
 }
 
@@ -861,8 +861,8 @@ function ShellFrame({
   const settleBillId = settleBillIdOf(menuId);
   // A pay order's detail page (/pay-orders/<pay_order_id>) belongs to 支付单 (sidebar, crumbs).
   const payOrderId = payOrderIdOf(menuId);
-  // 新建草稿 and a version (/commission-rules/new, /commission-rules/<id>) belong to 分佣规则.
-  const commissionRoute = commissionRuleRouteOf(menuId);
+  // One earlier change of the ratios (/commission-rules/<id>) belongs to 分佣规则.
+  const commissionVersionId = commissionRuleVersionOf(menuId);
   const match = findMenuItem(groups, menuIdOfPath(path));
   let subpage = match === undefined ? undefined : (auditSubpage ?? subpageOf(location.state));
   if (match !== undefined && claimId !== undefined) subpage = claimsTexts.review.crumb;
@@ -881,15 +881,11 @@ function ShellFrame({
     (searchUser !== undefined || detailUserIdOf(location.search) !== undefined)
   )
     subpage ??= usersTexts.detail.title;
-  if (match !== undefined && commissionRoute !== undefined) {
-    const { crumbs: ruleCrumbs } = commissionRulesTexts;
-    if (commissionRoute.kind === 'new') subpage = ruleCrumbs.newDraft;
-    else
-      subpage =
-        versionCrumb?.versionId === commissionRoute.versionId
-          ? versionCrumb.text
-          : ruleCrumbs.version;
-  }
+  if (match !== undefined && commissionVersionId !== undefined)
+    subpage =
+      versionCrumb?.versionId === commissionVersionId
+        ? versionCrumb.text
+        : commissionRulesTexts.crumbs.version;
   // A workbench card opened a route whose page is not in the catalogue yet (e.g. /risk/appeals):
   // the placeholder shows under the card's page name instead of falling back home.
   const cardTarget =
@@ -971,15 +967,14 @@ function ShellFrame({
     } else if (match !== undefined && payOrderId !== undefined) {
       // Direct address or 【详情】 of a row: only this pay order is read, never the list.
       content = <PayOrderDetailPage key={payOrderId} access={access} payOrderId={payOrderId} />;
-    } else if (commissionRoute !== undefined) {
-      // 【新建草稿】, a row's entry or a direct address. Also without the menu (neither config.business
-      // nor fund.view): the page itself says so and sends nothing.
+    } else if (commissionVersionId !== undefined) {
+      // 【查看】 of a row or a direct address. Also without the menu (neither config.business nor
+      // fund.view): the page itself says so and sends nothing.
       content = (
         <CommissionRuleVersionPage
-          key={commissionRoute.kind === 'new' ? commissionRoute.kind : commissionRoute.versionId}
+          key={commissionVersionId}
           access={access}
-          route={commissionRoute}
-          clock={options.clock}
+          versionId={commissionVersionId}
           onCrumb={nameVersion}
         />
       );
@@ -1042,7 +1037,7 @@ function ShellFrame({
       content = <PayOrdersPage access={access} />;
     } else if (match !== undefined && match.item.id === COMMISSION_RULES_MENU_ID) {
       // 分佣规则: config.business or fund.view reads; only config.business writes.
-      content = <CommissionRulesPage access={access} clock={options.clock} />;
+      content = <CommissionRulesPage access={access} />;
     } else if (match !== undefined && match.item.id === UNIONS_MENU_ID) {
       content = <UnionsPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === APP_VERSIONS_MENU_ID) {
@@ -1131,7 +1126,7 @@ function ShellFrame({
     } else if (menuId === COMMISSION_RULES_MENU_ID) {
       // A direct address to /commission-rules without the menu (neither config.business nor
       // fund.view): the page itself says so and sends nothing.
-      content = <CommissionRulesPage access={access} clock={options.clock} />;
+      content = <CommissionRulesPage access={access} />;
     } else if (inviteRewardsRoute && (snapshot.isSuper || snapshot.permissions.length > 0)) {
       // A direct address without the 配置中心 menu (fund.view alone reads; without it the page
       // itself says so and sends nothing).

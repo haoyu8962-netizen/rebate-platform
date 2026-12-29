@@ -1,0 +1,314 @@
+// 从后台外壳里走一遍分佣规则页：改比例、保存、没保存成、只读和修改记录；只有网络是假的。
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createAdminShell } from '../../App.tsx';
+import { createDataProvider } from '../../providers/data/index.ts';
+import { LEVELS, ORDER_TYPES, type Rule, type VersionDetail } from './model.ts';
+
+vi.setConfig({ testTimeout: 60_000 });
+// The first mount loads antd and the shell; a cold start takes longer than the 1 s default.
+configure({ asyncUtilTimeout: 10_000 });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const LIST = '/admin/v1/commission-rules';
+const ok = (data: unknown): Response => Response.json({ code: 0, msg: '', data, trace_id: 't' });
+const failed = (code: number, data: unknown = null): Response =>
+  Response.json({ code, msg: '', data, trace_id: 't' }, { status: 400 });
+
+const rulesOf = (own: number): Rule[] =>
+  (['taobao', 'jd'] as const).flatMap((platform) =>
+    LEVELS.flatMap((level) =>
+      ORDER_TYPES.map((order_type) => ({
+        platform,
+        level,
+        order_type,
+        r_own_bp: own,
+        r_direct_bp: 1000,
+        r_indirect_bp: 0,
+      })),
+    ),
+  );
+function detail(number: number, overrides: Partial<VersionDetail> = {}): VersionDetail {
+  return {
+    rule_version_id: `version-${number}`,
+    version_no: number,
+    note: null,
+    status: 'published',
+    effective_from: `2026-03-0${number}T00:00:00+08:00`,
+    base_version_id: null,
+    indirect_enabled: false,
+    drafter_id: 'drafter',
+    publisher_id: 'publisher',
+    created_at: '2026-02-01T00:00:00+08:00',
+    published_at: `2026-03-0${number}T00:00:00+08:00`,
+    revoked_at: null,
+    in_effect: false,
+    rules: rulesOf(5000),
+    reserves: [
+      { platform: 'taobao', reserve_bp: 1000 },
+      { platform: 'jd', reserve_bp: 1000 },
+    ],
+    ...overrides,
+  };
+}
+const TOTALS = {
+  reserve_bp: 1000,
+  reserve_fen: 0,
+  own_fen: 0,
+  direct_fen: 0,
+  indirect_fen: 0,
+  platform_retain_fen: 0,
+};
+const TRIAL = {
+  trial_id: 'trial-1',
+  sample_from: '2026-03-17T00:00:00+08:00',
+  sample_to: '2026-03-24T00:00:00+08:00',
+  sample_count: 0,
+  expires_at: '2026-03-24T00:10:00+08:00',
+  report: { platforms: [{ platform: 'taobao', current: TOTALS, draft: TOTALS }] },
+};
+
+/** Keeps the versions as the real one does; `problems` and `base` say how the next save goes. */
+function createServer(start: readonly VersionDetail[]) {
+  const state = { versions: [...start], problems: [] as object[], outdated: false };
+  const writes: { readonly step: string; readonly body: unknown }[] = [];
+  const replace = (id: string, next: Partial<VersionDetail>): VersionDetail => {
+    state.versions = state.versions.map((row) =>
+      row.rule_version_id === id ? { ...row, ...next } : row,
+    );
+    return state.versions.find((row) => row.rule_version_id === id)!;
+  };
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const [id = '', step = ''] = url.pathname.slice(LIST.length + 1).split('/');
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (method !== 'GET')
+      writes.push({ step: step || (method === 'DELETE' ? 'delete' : 'save'), body });
+    if (id === '' && method === 'POST') {
+      const number = Math.max(...state.versions.map((row) => row.version_no)) + 1;
+      const draft = detail(number, {
+        ...(body as Partial<VersionDetail>),
+        status: 'draft',
+        publisher_id: null,
+        published_at: null,
+      });
+      state.versions.push(draft);
+      return ok(draft);
+    }
+    if (id === '') {
+      const status = url.searchParams.get('status');
+      const items = state.versions.filter((row) => row.status === status);
+      return ok({ items, page: 1, page_size: 200, total: items.length });
+    }
+    const found = state.versions.find((row) => row.rule_version_id === id);
+    if (found === undefined) return failed(20001, { fields: ['rule_version_id'] });
+    if (step === 'validation')
+      return ok({ valid: state.problems.length === 0, problems: state.problems });
+    if (step === 'trials')
+      return state.outdated ? failed(20902, { reason: 'base_version_changed' }) : ok(TRIAL);
+    if (step === 'revoke')
+      return ok(replace(id, { status: 'revoked', revoked_at: '2026-03-24T00:00:00+08:00' }));
+    if (step === 'publish') {
+      state.versions = state.versions.map((row) => ({ ...row, in_effect: false }));
+      const at = '2026-03-24T00:00:01+08:00';
+      return ok(
+        replace(id, {
+          status: 'published',
+          effective_from: at,
+          published_at: at,
+          publisher_id: 'publisher',
+          in_effect: true,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      state.versions = state.versions.filter((row) => row !== found);
+      return ok({ rule_version_id: id, deleted_at: '2026-03-24T00:00:00+08:00' });
+    }
+    return ok(found);
+  };
+  return { state, writes, fetch, steps: () => writes.map((write) => write.step) };
+}
+type Server = ReturnType<typeof createServer>;
+
+async function mount(server: Server, route = 'commission-rules', permissions?: readonly string[]) {
+  // antd reads breakpoints through matchMedia, which jsdom does not provide.
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  }));
+  await act(async () => {
+    render(
+      <StrictMode>
+        {createAdminShell({
+          router: 'memory',
+          permissionsProvider: async () => ({
+            isSuper: permissions === undefined,
+            permissions: permissions ?? [],
+          }),
+          account: { username: 'ops-yi', displayName: 'ops-yi' },
+          environment: 'test',
+          onLogout: () => {},
+          initialRoute: { menuId: route },
+          dataProvider: createDataProvider({
+            baseUrl: 'https://admin.example.test',
+            fetch: server.fetch,
+            getToken: () => 'admin-token',
+            onError: () => {},
+          }),
+        })}
+      </StrictMode>,
+    );
+  });
+}
+
+const textOf = (node: Element): string => node.textContent ?? '';
+const main = (): Element => document.querySelector('main')!;
+/** By its text: jsdom runs no animation, so the loading icon would stay in the accessible name. */
+const button = (name: string): HTMLButtonElement =>
+  screen.getByText(name, { selector: 'main button, main button *' }).closest('button')!;
+const press = (name: string): Promise<void> =>
+  act(async () => {
+    fireEvent.click(button(name));
+  });
+const field = (name: string): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(name);
+const type = (name: string, value: string): Promise<void> =>
+  act(async () => {
+    fireEvent.change(field(name), { target: { value } });
+  });
+const OWN = '京东 自购 L2 本人 比例，百分比';
+const inUse = detail(2, { in_effect: true });
+
+it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表单换成新比例，记录多一条', async () => {
+  const server = createServer([detail(1), inUse]);
+  await mount(server);
+  await waitFor(() => field(OWN));
+  expect(button('保存').disabled).toBe(true);
+  expect(textOf(main())).not.toMatch(/草稿|试算|发布|生效时间/);
+  await type(OWN, '60.5');
+  expect(textOf(main())).toContain('改了 1 处，还没保存');
+  await press('保存');
+  await waitFor(() => expect(document.body.textContent).toContain('已保存，已经生效'));
+  await waitFor(() => expect(textOf(main())).toContain('v3'));
+  expect(server.steps()).toEqual(['save', 'trials', 'publish']);
+  expect(server.writes[0]?.body).toMatchObject({
+    effective_from: null,
+    base_version_id: 'version-2',
+  });
+  expect(field(OWN).value).toBe('60.50');
+  expect(button('保存').disabled).toBe(true);
+  expect(textOf(main())).not.toContain('还没保存');
+  // And again at once, on the ratios just saved.
+  await type(OWN, '61');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('v4'));
+  expect(server.writes[3]?.body).toMatchObject({ base_version_id: 'version-3' });
+});
+
+it('[F1-08czn-UNIT#22] 合计超上限：没有保存、写明是哪里和合计，填的都在，改好能再存', async () => {
+  const server = createServer([inUse]);
+  server.state.problems = [{ code: 'total_ratio_exceeded', platform: 'jd', order_type: 'self' }];
+  await mount(server);
+  await waitFor(() => field(OWN));
+  await type(OWN, '95');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('没有保存，比例没变'));
+  expect(textOf(main())).toContain('本人最高 95.00% + 直推最高 10.00% + 间推最高 0.00% = 105.00%');
+  expect(server.steps()).toEqual(['save', 'delete']);
+  expect(field(OWN).value).toBe('95');
+  expect(field(OWN).getAttribute('aria-invalid')).toBe('true');
+  server.state.problems = [];
+  await type(OWN, '60');
+  expect(button('保存').disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#23] 别人刚改过：不覆盖，要重新加载才能再改', async () => {
+  const server = createServer([inUse]);
+  server.state.outdated = true;
+  await mount(server);
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('刚才有别人改过比例'));
+  expect(field(OWN).disabled).toBe(true);
+  server.state.versions = [detail(5, { in_effect: true, rules: rulesOf(4000) })];
+  await press('重新加载');
+  await waitFor(() => expect(field(OWN).value).toBe('40.00'));
+  expect(field(OWN).disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#24] 填错、没填全都不能保存；撤回改动就回到原来的', async () => {
+  await mount(createServer([inUse]));
+  await waitFor(() => field(OWN));
+  await type(OWN, '101');
+  expect(textOf(main())).toContain('有填错的地方');
+  expect(button('保存').disabled).toBe(true);
+  await type(OWN, '');
+  expect(textOf(main())).toContain('还有没填的比例');
+  expect(button('保存').disabled).toBe(true);
+  await press('撤回改动');
+  expect(field(OWN).value).toBe('50.00');
+});
+
+it('[F1-08czn-UNIT#25] 以前定了时间的比例挡住保存；撤销后就能改', async () => {
+  const waiting = detail(3, { effective_from: '2026-05-01T00:00:00+08:00', rules: rulesOf(7000) });
+  const server = createServer([inUse, waiting]);
+  await mount(server);
+  await waitFor(() => expect(textOf(main())).toContain('2026-05-01 00:00:00 才开始用'));
+  await type(OWN, '60');
+  expect(button('保存').disabled).toBe(true);
+  await press('撤销');
+  const confirm = await waitFor(() => {
+    const found = screen.getAllByRole('button', { name: '撤销' });
+    expect(found).toHaveLength(2);
+    return found.find((node) => !main().contains(node))!;
+  });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
+  await waitFor(() => expect(textOf(main())).not.toContain('才开始用'));
+  expect(server.steps()).toEqual(['revoke']);
+  expect(field(OWN).value).toBe('50.00');
+  await type(OWN, '60');
+  expect(button('保存').disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#26] 只能查看的账号：看得到比例和记录，没有输入框和保存', async () => {
+  await mount(createServer([inUse]), 'commission-rules', ['fund.view']);
+  await waitFor(() => expect(textOf(main())).toContain('本人 50.00%'));
+  expect(main().querySelector('input')).toBeNull();
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  expect(textOf(main())).toContain('修改记录');
+});
+
+it('[F1-08czn-UNIT#27] 修改记录点查看：那一次的全部比例，只读', async () => {
+  await mount(createServer([detail(1, { rules: rulesOf(4500) }), inUse]));
+  await waitFor(() => field(OWN));
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(textOf(main())).toContain('本人 45.00%'));
+  expect(textOf(main())).toContain('分佣规则 v1');
+  expect(textOf(main())).toContain('以前用的');
+  expect(main().querySelector('input')).toBeNull();
+});
