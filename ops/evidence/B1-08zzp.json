@@ -1,0 +1,162 @@
+{
+  "task": "B1-08zzp",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "780ee465959040826223b2a7e0a4178e30bd09d0",
+  "red_tests": [
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#16] 详情展示商品图文、店铺、服务费和推广归属，中文说明与代码同时可见",
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#17] 店名缺失回退店铺编号，其余可选字段缺失不显示无效值",
+    "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#18] 从列表打开抽屉可核对店铺与退款主次原因",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#1] 拼多多去空白和空字符、升级图片协议，千分比转万分比且不推算退款",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#2] 淘宝补全图片协议，按总佣金百分比取值，件数仅展示",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#3] 京东请求商品信息，件数与退件数保留在顶层",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#4] 京东缺失或畸形商品信息不丢单、不影响其余业务字段",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#5] 拼多多展示件数与费率含上下界，越界值不截断也不丢单",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#6] 淘宝拒绝非绝对网络图片，坏件数与空店名不影响标题及比例",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#7] 京东百分比越界只清空展示比例",
+    "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#8] 展示整体不进入旧订单哈希，顶层件数仍参与",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#14] 后台详情按平台只取对应标识，零服务费保留，缺值与列表均省略键",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#15] 仅用户查询权限可核对店铺与服务费，不能获取推广位或联盟标识",
+    "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#19] 仅暂停或改派权限的写入响应保留店铺，隐藏推广位与联盟标识",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#9] 首次入库写展示列，顶层件数优先，缺失信息保持空值",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#10] 内容相同时补空并跟随费率，不改版本、更新时间、历史或通知下游",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#11] 内容相同且无空列可补时，费率相同或缺失不更新订单",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#12] 默认旧报文也同步更新佣金和费率，开启时间排序才丢弃旧报文",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#13] 用户列表实返与详情一致，仅发生追回才带追回金额，未入账省略两键",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#20] 个人信息副本隐藏分享单标题并按列表规则掩码，自购及未标购买类型保留原值",
+    "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#21] 分享标题搜索的游标不泄露其他商品，翻页只返回尚未展示的匹配订单"
+  ],
+  "risk_note": "Attribution data shown, privacy, and columns next to money. Pinduoduo and Taobao orders now store the bought pieces and every platform the union commission rate; refund judgements need refunded_quantity, which these platforms still never write, and no amount, snapshot, payout or risk rule reads the stored rate. The fields stay out of the content hash, so existing orders are not re-processed; they are written on import, later only where the column is null, except the rate, which follows the union as the commission does. Titles were never stored before, so every outlet of share orders was checked: the personal-information copy and the cursor of a share title search are trimmed. Migration 0172 adds one nullable column without a default. The test author worked in a copy without the implementation; the red run is against main with the types only. Not verified: real Taobao and JD order payloads, a real Pinduoduo order with these fields, production.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "780ee465959040826223b2a7e0a4178e30bd09d0",
+      "tree": "e99a88ee5d8cb3c71822155536173398bb7b2a75",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T10:36:45Z",
+      "finished_at": "2026-12-29T10:38:43Z",
+      "red_tests": [
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#16] 详情展示商品图文、店铺、服务费和推广归属，中文说明与代码同时可见",
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#17] 店名缺失回退店铺编号，其余可选字段缺失不显示无效值",
+        "test/spec/frontend/admin-order-display/display.test.ts > [AC-B1-08zzp#18] 从列表打开抽屉可核对店铺与退款主次原因",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#1] 拼多多去空白和空字符、升级图片协议，千分比转万分比且不推算退款",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#2] 淘宝补全图片协议，按总佣金百分比取值，件数仅展示",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#3] 京东请求商品信息，件数与退件数保留在顶层",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#4] 京东缺失或畸形商品信息不丢单、不影响其余业务字段",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#5] 拼多多展示件数与费率含上下界，越界值不截断也不丢单",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#6] 淘宝拒绝非绝对网络图片，坏件数与空店名不影响标题及比例",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#7] 京东百分比越界只清空展示比例",
+        "test/spec/orders/order-display/adapters.test.ts > [AC-B1-08zzp#8] 展示整体不进入旧订单哈希，顶层件数仍参与",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#14] 后台详情按平台只取对应标识，零服务费保留，缺值与列表均省略键",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#15] 仅用户查询权限可核对店铺与服务费，不能获取推广位或联盟标识",
+        "test/spec/orders/order-display/admin.int.test.ts > [AC-B1-08zzp#19] 仅暂停或改派权限的写入响应保留店铺，隐藏推广位与联盟标识",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#9] 首次入库写展示列，顶层件数优先，缺失信息保持空值",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#10] 内容相同时补空并跟随费率，不改版本、更新时间、历史或通知下游",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#11] 内容相同且无空列可补时，费率相同或缺失不更新订单",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#12] 默认旧报文也同步更新佣金和费率，开启时间排序才丢弃旧报文",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#13] 用户列表实返与详情一致，仅发生追回才带追回金额，未入账省略两键",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#20] 个人信息副本隐藏分享单标题并按列表规则掩码，自购及未标购买类型保留原值",
+        "test/spec/orders/order-display/pipeline.int.test.ts > [AC-B1-08zzp#21] 分享标题搜索的游标不泄露其他商品，翻页只返回尚未展示的匹配订单"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-order-display/display.test.ts",
+        "test/spec/orders/order-display/adapters.test.ts",
+        "test/spec/orders/order-display/admin.int.test.ts",
+        "test/spec/orders/order-display/pipeline.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "666634489a9352835df163b645af112ba825ed9688bb1f83ccb88107f116661b"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "455d9094a1806ba6df9d70de550a8df252b463b847115614fb3f40d319df39d2"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 5,
+      "note": "Codex in five new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-29); implementation by a Claude session. Round 1: fail, four S1 (union identifier not chosen by platform, nullable amounts against the contract, unit fixture without the new columns, blank Pinduoduo identifier) and two S2 (a non-integer promotion_rate rejects the row; an address that does not parse occupied the fill-once picture column). All fixed except the promotion_rate one, an older rule of a top-level field with frozen tests, now written in specs/union/pdd.md; round 2 accepted it. Round 2: fail, one S1 (the cursor of a share-order title search showed that a hidden order of another product matched) and one S2 (taobao.md promised no alert); both fixed, #21 and #6 added. Round 3: pass, no open finding; it modelled the pagination in 1440 cases. After round 3 the owner asked that what the union changes be followed, so the commission rate stopped being write-once; rounds 4 and 5 read only that. Round 4: two S2 (an older report can bring an older rate back; the stale test turned ordering on) and one S3 comment. No separate guard was added: BR-ATTR-01 drops no report by its time by default, the older report also sets the amount, and the rate goes with it. Round 5 accepted this on e4a36c1e8 and passed; it named one display limit, two JD reports with one timestamp that differ only in the rate have no order. After it one comment sentence was reworded. Between rounds 1 and 2 four Claude reviewers read the diff by lens; the finding that mattered, stored titles reaching the personal-information copy of a sharer, is fixed with #20. Reviews read code only and ran no repository tests. The hashes are of the closed pull request #1427, the same change under the number B1-40; since then only the commit order, the number, the ledger paths and one leading assertion in three tests changed."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low) in a copy without the implementation. Reviewed by an independent Claude subagent that wrote neither side, by reading. Round 1: fail, one blocker (Chinese names of enum codes that are not in the BR-TEXT-25 table) and four should-fix (quantity on changed reports, share and clawed back orders, http pictures without a written rule, the other two Pinduoduo endpoints); all closed. Round 2: pass on 149230873. After it only #21 (share search cursor) was added and #6 made exact, both asked for by the implementation review; the round 3 implementation review read them. Round 3, by a new Claude subagent, read only the commission rate now following the union (#10, #11, #12) on 2c90862c5 with a table of 20 wrong implementations: pass; its one should-fix (by default an older report that changes the commission changes the rate too) was written into #12 by Codex on 5c9edc240, and the title of #12 now says when an older report is dropped. The optional case of a rejected report with another rate was not added. After it the commits were reordered (contract, migration and union documents moved from before the rule tests into the implementation), #14, #15, #19 got one leading assertion that the column exists, so that they turn red by an assertion without the migration, and the task was renumbered from B1-40 to B1-08zzp, which has a row in the plan; no other assertion changed. The hashes named here are of the closed pull request #1427. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "95b1f572a5bed5dd5b8334e6617e200d8fbe1f98",
+    "specs": "d2816ef2009c992fb299c6b590cca2f2509d1fb2"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/union/jd-orders/mapping.test.ts",
+      "test": "[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片，平台专属键不补",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-02"],
+      "before": "it('[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片，平台专属键不补', async () => {\n  const marker = 'synthetic-extra-marker';\n  const dto = await one(\n    row({\n      skuName: marker,\n      goodsInfo: { imageUrl: `https://img.invalid/${marker}.jpg` },\n      categoryInfo: { name: marker },\n    }),\n  );\n  expect(inspect(dto, { depth: null })).not.toContain(marker);\n  for (const field of [\n    'skuName',\n    'goodsInfo',\n    'estimateFee',\n    'actualFee',\n    'estimateCosPrice',\n    'actualCosPrice',\n    'payMonth',\n    'validCode',\n  ]) {\n    expect(dto).not.toHaveProperty(field);\n  }\n  expect(dto.pid).toBeUndefined();\n  expect(dto.shop_id).toBeUndefined();\n});",
+      "after": "it('[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片，平台专属键不补', async () => {\n  const marker = 'synthetic-extra-marker';\n  const dto = await one(\n    row({\n      skuName: marker,\n      goodsInfo: { imageUrl: `https://img.example.test/${marker}.jpg` },\n      categoryInfo: { name: marker },\n    }),\n  );\n  const { display, ...rest } = dto;\n  expect(display).toEqual({\n    title: marker,\n    image_url: `https://img.example.test/${marker}.jpg`,\n    shop_name: null,\n    quantity: null,\n    commission_rate_bp: null,\n  });\n  expect(inspect(rest, { depth: null })).not.toContain(marker);\n  for (const field of [\n    'skuName',\n    'goodsInfo',\n    'estimateFee',\n    'actualFee',\n    'estimateCosPrice',\n    'actualCosPrice',\n    'payMonth',\n    'validCode',\n  ]) {\n    expect(dto).not.toHaveProperty(field);\n  }\n  expect(dto.pid).toBeUndefined();\n  expect(dto.shop_id).toBeUndefined();\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: the JD adapter put back to the old rule (no display on the order); test machine, verify-container --tests, run tests/2 of the reverse tree d5237b900923b1534e47abc6555b77eca69b8d41, 2 of 57 tests fail, exactly the two declared ones",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/orders/admin-orders-read/privacy.int.test.ts",
+      "test": "[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_id、custom_params、商品与店铺明细）",
+      "reason": "rule_change",
+      "br": ["BR-ID-46"],
+      "before": "it('[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_id、custom_params、商品与店铺明细）', async () => {\n  const s = await setup(h);\n  const linkId = await link(s);\n  const secrets = {\n    pid: `pid-secret-${randomUUID()}`,\n    relation_id: `relation-secret-${randomUUID()}`,\n    sub_union_id: `union-secret-${randomUUID()}`,\n    custom_params: `params-secret-${randomUUID()}`,\n    shop_id: `shop-secret-${randomUUID()}`,\n  };\n  const o = await order(s, { ...secrets, link_id: linkId, raw_payload_id: 987654321n });\n  const linked = {\n    pid: `link-pid-secret-${randomUUID()}`,\n    product_key: `jd:link-product-secret-${randomUUID()}`,\n    shop_id: `link-shop-secret-${randomUUID()}`,\n    spm: `spm-secret-${randomUUID()}`,\n  };\n  await linkLogs(s, linkId, [linked]);\n  const p = await page(await s.get());\n  const d = await detail(await s.get({}, o.order_id));\n  expect(d.link_logs).toEqual([{ at: '2026-10-05T01:00:00.000Z', event: 'open', scene: 'detail' }]);\n  const exposed = JSON.stringify([p, d, s.f.lines]);\n  for (const value of [...Object.values(secrets), ...Object.values(linked)]) {\n    expect(exposed.includes(value), value).toBe(false);\n  }\n  expect(JSON.stringify([p, d])).not.toMatch(\n    /\"(?:raw_payload|raw_payload_id|union_raw_payloads|pid|relation_id|custom_params|shop_id)\"\\s*:/,\n  );\n});",
+      "after": "it('[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_id、custom_params、商品与店铺明细）', async () => {\n  const s = await setup(h);\n  const linkId = await link(s);\n  const secrets = {\n    pid: `pid-secret-${randomUUID()}`,\n    relation_id: `relation-secret-${randomUUID()}`,\n    sub_union_id: `union-secret-${randomUUID()}`,\n    custom_params: `params-secret-${randomUUID()}`,\n    shop_name: `name-secret-${randomUUID()}`,\n    shop_id: `shop-secret-${randomUUID()}`,\n  };\n  const o = await order(s, { ...secrets, link_id: linkId, raw_payload_id: 987654321n });\n  const linked = {\n    pid: `link-pid-secret-${randomUUID()}`,\n    product_key: `jd:link-product-secret-${randomUUID()}`,\n    shop_id: `link-shop-secret-${randomUUID()}`,\n    spm: `spm-secret-${randomUUID()}`,\n  };\n  await linkLogs(s, linkId, [linked]);\n  const p = await page(await s.get());\n  const d = await detail(await s.get({}, o.order_id));\n  expect(d.link_logs).toEqual([{ at: '2026-10-05T01:00:00.000Z', event: 'open', scene: 'detail' }]);\n  const { pid, shop_id, shop_name, union_user_param, ...rest } = d;\n  expect({ pid, shop_id, shop_name, union_user_param }).toEqual({\n    pid: secrets.pid,\n    shop_id: secrets.shop_id,\n    shop_name: secrets.shop_name,\n    union_user_param: secrets.sub_union_id,\n  });\n  const exposed = JSON.stringify([p, rest, s.f.lines]);\n  for (const value of [...Object.values(secrets), ...Object.values(linked)]) {\n    expect(exposed.includes(value), value).toBe(false);\n  }\n  expect(JSON.stringify([p, rest])).not.toMatch(\n    /\"(?:raw_payload|raw_payload_id|union_raw_payloads|pid|relation_id|custom_params|shop_id|shop_name|sub_union_id|union_user_param)\"\\s*:/,\n  );\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: the order detail put back to the old rule (no shop_id, shop_name, pid, union_user_param); test machine, verify-container --tests, run tests/2 of the reverse tree d5237b900923b1534e47abc6555b77eca69b8d41, 2 of 57 tests fail, exactly the two declared ones",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/orders/rights-port/kit.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-02"],
+      "before_sha256": "90771823074305705f3c3fec8272f9b633a2d5ffd8e3d52d5717a6090defd133",
+      "after_sha256": "61f39cf37afd09708564d2afcf424bba5a64cb4fa85619c7d8e8aef433b1bb2d",
+      "reverse_red": [
+        "test/spec/orders/snapshot-scene-persist/sync.int.test.ts > [AC-B1-08zzi#11] 权利流水测试的 order() 夹具键与实际订单表列一致"
+      ],
+      "note": "Reverse check on the test machine (verify-container --tests, run tests/8, tree 355d73327799d924a01f2803de849ddb8c739cf8): the implementation with only this file put back to the merge base; 1 of 163 tests fails, no load error."
+    }
+  ],
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
