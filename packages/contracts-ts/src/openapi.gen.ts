@@ -3474,6 +3474,9 @@ export interface paths {
          *     二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
+         *     `totp_unbound` is present, and then true, only while the account has no authenticator
+         *     bound: the authenticator method is not offered (BR-ID-34: only the methods the account has
+         *     enabled).
          *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
          *     verification is off for the account and the environment allows it: local and test
          *     environments only, not production and not where the environment cannot be determined
@@ -17132,6 +17135,11 @@ export interface components {
             verify_phone_masked: string | null;
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
+            /**
+             * @description Sent only as true, while the account has no authenticator bound; the totp method of POST /admin/v1/auth/step-up is then unavailable (BR-ID-34). Absent = bound.
+             * @enum {boolean}
+             */
+            totp_unbound?: true;
             /**
              * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
              * @enum {boolean}

@@ -15,6 +15,8 @@ export interface AdminProfile {
   readonly status: string;
   /** Field cipher text of the registered verify phone; null when none is registered. */
   readonly verifyPhoneCipher: Buffer | null;
+  /** Only while no authenticator is bound: its secret or its binding time is missing (as step-up asks). */
+  readonly totpUnbound?: true;
 }
 
 export interface AdminProfiles {
@@ -29,7 +31,17 @@ export function createAdminProfiles(deps: { readonly db: Kysely<DB> }): AdminPro
     async byId(appId, id) {
       const row = await db
         .selectFrom('admin_users')
-        .select(['id', 'app_id', 'login_name', 'is_super', 'status', 'verify_phone_cipher'])
+        .select([
+          'id',
+          'app_id',
+          'login_name',
+          'is_super',
+          'status',
+          'verify_phone_cipher',
+          'totp_bound_at',
+        ])
+        // The cipher itself never leaves the database for this read.
+        .select((eb) => eb('totp_secret_cipher', 'is not', null).as('has_totp_secret'))
         .where('app_id', '=', appId)
         .where('id', '=', id)
         .executeTakeFirst();
@@ -41,6 +53,9 @@ export function createAdminProfiles(deps: { readonly db: Kysely<DB> }): AdminPro
         isSuper: row.is_super,
         status: row.status,
         verifyPhoneCipher: row.verify_phone_cipher,
+        ...(row.has_totp_secret === true && row.totp_bound_at !== null
+          ? {}
+          : { totpUnbound: true as const }),
       };
     },
 
