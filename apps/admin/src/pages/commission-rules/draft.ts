@@ -93,8 +93,12 @@ export const ruleOf = (contents: VersionContents, group: RuleGroup): Rule | unde
 export const reserveOf = (contents: VersionContents, platform: string): number | undefined =>
   contents.reserves.find((row) => row.platform === platform)?.reserve_bp;
 
-/** The ratios in use as a form. */
-export function formOf(contents: VersionContents): DraftForm {
+/** The platforms of the very first ratios (BR-CALC-06); later ones come from the ratios in use. */
+const FIRST_PLATFORMS: readonly Rule['platform'][] = ['taobao', 'jd', 'pdd'];
+
+/** The ratios in use as a form; nothing is filled in while there are none yet. */
+export function formOf(contents: VersionContents | undefined): DraftForm {
+  if (contents === undefined) return { indirectEnabled: false, reserves: {}, ratios: {} };
   const reserves: Record<string, string> = {};
   const ratios: Record<string, string> = {};
   for (const row of contents.reserves) reserves[row.platform] = percentInputOf(row.reserve_bp);
@@ -107,13 +111,13 @@ export function formOf(contents: VersionContents): DraftForm {
   return { indirectEnabled: contents.indirect_enabled, reserves, ratios };
 }
 
-/** The platforms to fill in: of the base, of the draft, and those the validation asks for. */
+/** The platforms to fill in: those of the ratios in use, and those the validation asks for. */
 export function editorPlatforms(
-  versions: readonly (VersionContents | undefined)[],
+  inUse: VersionContents | undefined,
   asked: readonly string[],
 ): readonly string[] {
   return orderedPlatforms([
-    ...versions.flatMap((version) => (version === undefined ? [] : platformsOf(version))),
+    ...(inUse === undefined ? FIRST_PLATFORMS : platformsOf(inUse)),
     ...asked,
   ]);
 }
@@ -176,12 +180,12 @@ export interface BuiltRequest {
 }
 
 /**
- * The request that saves `form` on the version `baseId`; undefined while it cannot be sent. It names
- * no time: it takes effect as soon as it is published (BR-CALC-22).
+ * The request that saves `form` on the version `baseId` (null: the first ratios of all); undefined
+ * while it cannot be sent. It names no time: it takes effect as soon as it is published (BR-CALC-22).
  */
 export function buildRequest(
   form: DraftForm,
-  baseId: string,
+  baseId: string | null,
   platforms: readonly string[],
 ): BuiltRequest | undefined {
   if (platforms.length === 0 || faultOf(form, platforms) !== undefined) return undefined;

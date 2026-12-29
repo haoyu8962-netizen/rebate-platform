@@ -2,6 +2,7 @@
 import { Button, Card, Table, type TableColumnsType } from 'antd';
 import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { useLeaveGuard } from '../../components/unsaved/index.ts';
 import { ROW_ACTION, TABLE_CARD_STYLES, edgePadded } from '../../components/table-preset/index.ts';
 import { commissionRulesTexts } from '../../texts/commission-rules.ts';
 import { currentOf, derivedStateOf, beijingMinute, versionLabel, type Version } from './model.ts';
@@ -17,6 +18,7 @@ export function HistoryTable({
   readonly published: readonly Version[];
 }): ReactElement {
   const navigate = useNavigate();
+  const guardLeave = useLeaveGuard();
   const current = currentOf(published);
   const columns: TableColumnsType<Version> = [
     { key: 'version', title: t.version, width: 88, render: (_, row) => versionLabel(row) },
@@ -32,7 +34,10 @@ export function HistoryTable({
       title: t.actions,
       width: 96,
       render: (_, row) => (
-        <Button {...ROW_ACTION} onClick={() => void navigate(versionPath(row.rule_version_id))}>
+        <Button
+          {...ROW_ACTION}
+          onClick={() => guardLeave(() => void navigate(versionPath(row.rule_version_id)))}
+        >
           {t.view}
         </Button>
       ),

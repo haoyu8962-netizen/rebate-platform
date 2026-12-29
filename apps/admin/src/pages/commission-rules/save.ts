@@ -13,6 +13,8 @@ export type SaveResult =
   | { readonly kind: 'problems'; readonly problems: readonly Problem[] }
   /** Nothing changed: somebody else saved since the page was read. */
   | { readonly kind: 'outdated' }
+  /** Published, and revoked by somebody else before it took effect: the ratios are as before. */
+  | { readonly kind: 'withdrawn' }
   /** Nothing changed: the account may not save. */
   | { readonly kind: 'forbidden' }
   /** Nothing changed. */
@@ -99,7 +101,15 @@ export async function saveRatios(
   } catch (cause) {
     result = refusalOf(cause);
   }
-  if (result.kind === 'saved') await wait(IN_EFFECT_AFTER_MS);
+  if (result.kind === 'saved') {
+    await wait(IN_EFFECT_AFTER_MS);
+    // Until it took effect somebody else could still revoke it.
+    try {
+      if ((await api.detail(versionId)).status !== 'published') result = { kind: 'withdrawn' };
+    } catch {
+      result = { kind: 'unknown' };
+    }
+  }
   // Not needed for the result: what stays behind changes no ratio and is shown nowhere.
   else if (result.kind !== 'unknown') await api.deleteDraft(versionId).catch(() => undefined);
   return result;

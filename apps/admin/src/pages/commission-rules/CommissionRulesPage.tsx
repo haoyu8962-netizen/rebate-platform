@@ -3,7 +3,7 @@
 // 整页说明、不发请求。不弹二次验证。
 // 以前定了时间、还没到点的比例会挡住保存，所以单独提示，撤销后才能改。
 import { Alert, Button, Card, Empty, Flex, Modal, Switch, Typography, message } from 'antd';
-import { useId, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { HelpTip } from '../../components/help-tip/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
@@ -97,6 +97,8 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
     },
   });
   const shown = shownOf(reading);
+  const pending = pendingOf(shown?.published ?? []);
+  useReadAgainAt(pending[0]?.effective_from, round, refresh);
 
   if (reading.status === 'failed' && isForbidden(reading.cause)) return <RulesForbidden />;
   let content: ReactElement;
@@ -108,14 +110,7 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
         <RulesLoading rows={8} />
       </Card>
     );
-  else if (shown.inUse === undefined)
-    content = (
-      <Card>
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.none} />
-      </Card>
-    );
   else {
-    const pending = pendingOf(shown.published);
     content = (
       <>
         {pending.map((version) => (
@@ -126,6 +121,9 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
             onSettled={refresh}
           />
         ))}
+        {writer && shown.inUse === undefined && pending.length === 0 ? (
+          <Alert type="info" showIcon message={t.first} />
+        ) : null}
         {writer ? (
           <RatiosForm
             // What was read again replaces what is on the page, typed values included.
@@ -140,7 +138,11 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
           />
         ) : (
           <Card>
-            <VersionRatios detail={shown.inUse} />
+            {shown.inUse === undefined ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.none} />
+            ) : (
+              <VersionRatios detail={shown.inUse} />
+            )}
           </Card>
         )}
         <HistoryTable published={shown.published} />
@@ -154,6 +156,28 @@ function RulesContent({ writer }: { readonly writer: boolean }): ReactElement {
       {content}
     </Flex>
   );
+}
+
+const MINUTE_MS = 60_000;
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+/** Ratios that wait for `at` are in use from then on: reads again, also with an unattended page. */
+function useReadAgainAt(at: string | null | undefined, round: number, refresh: () => void): void {
+  const latest = useRef(refresh);
+  useEffect(() => {
+    latest.current = refresh;
+  });
+  useEffect(() => {
+    if (at === undefined || at === null) return undefined;
+    const left = Date.parse(at) - Date.now();
+    // Still waiting although its time has come: the clocks differ, so a few more times.
+    if (!(left > -MINUTE_MS)) return undefined;
+    const timer = setTimeout(
+      () => latest.current(),
+      Math.min(left > 0 ? left + 1000 : 5000, LONGEST_TIMER_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [at, round]);
 }
 
 /** Ratios published earlier for a later time: saving is refused until they are revoked. */
@@ -218,7 +242,8 @@ function RatiosForm({
   onSaved,
   onReload,
 }: {
-  readonly inUse: VersionDetail;
+  /** Undefined: there are none yet, the first ones are filled in. */
+  readonly inUse: VersionDetail | undefined;
   /** Ratios for a later time are waiting: nothing can be saved. */
   readonly blocked: boolean;
   readonly onSaved: () => void;
@@ -236,13 +261,13 @@ function RatiosForm({
   const [marks, setMarks] = useState<ReturnType<typeof markedBy>>(NOTHING_MARKED);
   const [asked, setAsked] = useState<readonly string[]>([]);
 
-  const platforms = editorPlatforms([inUse], asked);
+  const platforms = editorPlatforms(inUse, asked);
   const changed = changedCount(form, start, platforms);
   const fault = faultOf(form, platforms);
   // After these the page has to be read again before anything can be saved.
-  const stale = failure?.kind === 'outdated' || failure?.kind === 'unknown';
+  const stale = ['outdated', 'withdrawn', 'unknown'].includes(failure?.kind ?? '');
   const locked = saving || stale || failure?.kind === 'forbidden';
-  useHoldPage(changed > 0 && !stale, t.leaveQuestion);
+  useHoldPage(changed > 0 && !stale, saving ? t.leaveSaving : t.leaveQuestion);
 
   const change = (next: (shown: DraftForm) => DraftForm): void => {
     setForm(next);
@@ -255,7 +280,7 @@ function RatiosForm({
   };
 
   const save = async (): Promise<void> => {
-    const request = buildRequest(form, inUse.rule_version_id, platforms);
+    const request = buildRequest(form, inUse?.rule_version_id ?? null, platforms);
     if (request === undefined || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);

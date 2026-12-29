@@ -99,7 +99,7 @@ function createServer(start: readonly VersionDetail[]) {
     if (method !== 'GET')
       writes.push({ step: step || (method === 'DELETE' ? 'delete' : 'save'), body });
     if (id === '' && method === 'POST') {
-      const number = Math.max(...state.versions.map((row) => row.version_no)) + 1;
+      const number = Math.max(0, ...state.versions.map((row) => row.version_no)) + 1;
       const draft = detail(number, {
         ...(body as Partial<VersionDetail>),
         status: 'draft',
@@ -313,4 +313,84 @@ it('[F1-08czn-UNIT#27] 修改记录点查看：那一次的全部比例，只读
   expect(textOf(main())).toContain('分佣规则 v1');
   expect(textOf(main())).toContain('以前用的');
   expect(main().querySelector('input')).toBeNull();
+});
+
+it('[F1-08czn-UNIT#28] 一版都没有：填全就能保存第一组比例，不带基准', async () => {
+  const server = createServer([]);
+  await mount(server);
+  await waitFor(() => field(OWN));
+  expect(textOf(main())).toContain('还没有任何分佣比例');
+  await type(OWN, '50');
+  expect(button('保存').disabled).toBe(true);
+  for (const input of main().querySelectorAll<HTMLInputElement>('input:not(:disabled)'))
+    await act(async () => {
+      fireEvent.change(input, { target: { value: '10' } });
+    });
+  expect(textOf(main())).not.toContain('原 ');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('v1'));
+  expect(server.writes[0]?.body).toMatchObject({ base_version_id: null, indirect_enabled: false });
+  expect(field(OWN).value).toBe('10.00');
+});
+
+it('[F1-08czn-UNIT#29] 只有还没到时间的一版：照样提示，能撤销', async () => {
+  await mount(createServer([detail(3, { effective_from: '2026-05-01T00:00:00+08:00' })]));
+  await waitFor(() => expect(textOf(main())).toContain('2026-05-01 00:00:00 才开始用'));
+  expect(button('撤销').disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#30] 开着页面等到了时间：自己重新读，换成新生效的比例', async () => {
+  const waiting = detail(3, {
+    effective_from: new Date(Date.now() + 1500).toISOString(),
+    rules: rulesOf(7000),
+  });
+  const server = createServer([inUse, waiting]);
+  await mount(server);
+  await waitFor(() => expect(textOf(main())).toContain('才开始用'));
+  server.state.versions = [
+    { ...inUse, in_effect: false },
+    { ...waiting, in_effect: true },
+  ];
+  await waitFor(() => expect(field(OWN).value).toBe('70.00'));
+  expect(textOf(main())).not.toContain('才开始用');
+});
+
+it('[F1-08czn-UNIT#31] 有没保存的改动时点查看：先问，留下则填的还在', async () => {
+  await mount(createServer([detail(1), inUse]));
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(document.body.textContent).toContain('有改动还没保存'));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '留下' }));
+  });
+  expect(field(OWN).value).toBe('60');
+});
+
+it('[F1-08czn-UNIT#32] 保存中要离开：说明离开不会取消保存', async () => {
+  const server = createServer([detail(1), inUse]);
+  const gate = Promise.withResolvers<void>();
+  const answer = server.fetch;
+  await mount({
+    ...server,
+    fetch: async (input, init) => {
+      if (String(input).endsWith('/trials')) await gate.promise;
+      return answer(input, init);
+    },
+  });
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(document.body.textContent).toContain('现在离开不会取消保存'));
+  expect(document.body.textContent).not.toContain('离开后这些改动会丢失');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '留下' }));
+    gate.resolve();
+  });
+  await waitFor(() => expect(textOf(main())).toContain('v3'));
 });

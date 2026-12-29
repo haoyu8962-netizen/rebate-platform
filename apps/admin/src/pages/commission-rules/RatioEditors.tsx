@@ -42,8 +42,8 @@ export function changeOf(
 export interface EditorTableProps {
   readonly form: DraftForm;
   readonly platforms: readonly string[];
-  /** The ratios in use. */
-  readonly base: VersionContents;
+  /** The ratios in use, to show what was changed; undefined: there are none yet. */
+  readonly base: VersionContents | undefined;
   readonly disabled: boolean;
   /** `id` of the input of a platform's reserve or of a cell. */
   readonly idOf: (key: string) => string;
@@ -68,7 +68,7 @@ export function ReserveEditor({
 }: ReserveEditorProps): ReactElement {
   const { token } = theme.useToken();
   const changeAt = (platform: string) =>
-    changeOf(reserveText(form, platform), reserveOf(base, platform));
+    base && changeOf(reserveText(form, platform), reserveOf(base, platform));
   const columns: TableColumnsType<{ readonly platform: string }> = [
     {
       key: 'platform',
@@ -138,7 +138,7 @@ export function MatrixEditor({
   const column = (cell: Pick<RatioCell, 'level' | 'role'>): TableColumnType<EditRow> => {
     const off = cell.role === 'indirect' && !form.indirectEnabled;
     const changeAt = (row: EditRow) =>
-      changeOf(ratioText(form, { ...row, ...cell }), paidRatio(base, { ...row, ...cell }));
+      base && changeOf(ratioText(form, { ...row, ...cell }), paidRatio(base, { ...row, ...cell }));
     return {
       key: `${cell.level}:${cell.role}`,
       title: t.matrix.column(t.roles[cell.role]),

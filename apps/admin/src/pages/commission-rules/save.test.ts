@@ -46,7 +46,7 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
 it('[F1-08czn-UNIT#11] 保存成功：四步各一次，等到生效后才算完', async () => {
   const { calls, wait, run } = setup();
   expect(await run()).toEqual({ kind: 'saved' });
-  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1']);
+  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'detail']);
   expect(wait).toHaveBeenCalledExactlyOnceWith(1100);
 });
 
@@ -66,7 +66,7 @@ it.each(['trial_sample_changed', 'trial_expired'])(
       publish: [conflict(reason), {}],
     });
     expect(await once.run()).toEqual({ kind: 'saved' });
-    expect(once.calls.slice(2)).toEqual(['trial', 'publish t-1', 'trial', 'publish t-2']);
+    expect(once.calls.slice(2, 6)).toEqual(['trial', 'publish t-1', 'trial', 'publish t-2']);
 
     const always = setup({ publish: [conflict(reason)] });
     expect((await always.run()).kind).toBe('failed');
@@ -119,4 +119,12 @@ it('[F1-08czn-UNIT#19] 没保存成、清理也失败：结论不变', async () 
   const cause = refused(50001, null);
   const { run } = setup({ trial: [cause], deleteDraft: [NO_ANSWER] });
   expect(await run()).toEqual({ kind: 'failed', cause });
+});
+
+it('[F1-08czn-UNIT#20] 发布了但生效前被别人撤销：不说已保存；核实不了就说结果未知', async () => {
+  const revoked = setup({ detail: [{ status: 'revoked' }] });
+  expect(await revoked.run()).toEqual({ kind: 'withdrawn' });
+  expect(revoked.calls).not.toContain('deleteDraft');
+  const silent = setup({ detail: [NO_ANSWER] });
+  expect(await silent.run()).toEqual({ kind: 'unknown' });
 });

@@ -78,11 +78,9 @@ it('[F1-08ck-UNIT#3] 0 到 10000 每个万分之一写成百分比再读回来�
     expect(readPercent(percentInputOf(bp))).toEqual({ kind: 'value', bp: BigInt(bp) });
 });
 
-it('[F1-08ck-UNIT#9] 要填的平台：基准、草稿与校验点名的合在一起，按契约顺序，不重复', () => {
-  expect(editorPlatforms([contents(['jd']), undefined], ['taobao', 'jd'])).toEqual([
-    'taobao',
-    'jd',
-  ]);
+it('[F1-08ck-UNIT#9] 要填的平台：正在用的与校验点名的合在一起，按契约顺序，不重复；一版都没有时先列三家', () => {
+  expect(editorPlatforms(contents(['jd']), ['taobao', 'jd'])).toEqual(['taobao', 'jd']);
+  expect(editorPlatforms(undefined, [])).toEqual(['taobao', 'jd', 'pdd']);
 });
 
 it('[F1-08czn-UNIT#1] 请求体：平台 × 等级 × 类型的固定顺序，整数万分之一，不带生效时间', () => {
