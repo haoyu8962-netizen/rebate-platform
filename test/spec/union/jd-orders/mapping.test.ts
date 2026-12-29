@@ -178,11 +178,19 @@ it('[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片�
   const dto = await one(
     row({
       skuName: marker,
-      goodsInfo: { imageUrl: `https://img.invalid/${marker}.jpg` },
+      goodsInfo: { imageUrl: `https://img.example.test/${marker}.jpg` },
       categoryInfo: { name: marker },
     }),
   );
-  expect(inspect(dto, { depth: null })).not.toContain(marker);
+  const { display, ...rest } = dto;
+  expect(display).toEqual({
+    title: marker,
+    image_url: `https://img.example.test/${marker}.jpg`,
+    shop_name: null,
+    quantity: null,
+    commission_rate_bp: null,
+  });
+  expect(inspect(rest, { depth: null })).not.toContain(marker);
   for (const field of [
     'skuName',
     'goodsInfo',
