@@ -102,7 +102,9 @@ function entry(
 
 /** Every row of 规划/04 §10.2, in table order. */
 export const EXPECTED: readonly ExpectedSwitch[] = [
-  entry('convert.enabled.<platform>', 'convert.enabled.taobao', BOOL, false, ALL),
+  entry('convert.enabled.<platform>', 'convert.enabled.taobao', BOOL, false, ALL, {
+    defaultOverrides: { taobao: true, jd: true, pdd: true },
+  }),
   entry(
     'convert.off_reason.<platform>',
     'convert.off_reason.pdd',
