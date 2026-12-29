@@ -110,6 +110,9 @@ export interface PddCredentials {
 
 export type { PddQueryIdentity } from './goods.ts';
 
+/** 该次调用的 app 登记过的全部拼多多推广位。 */
+export type PddOrderSlotReader = (ctx: CallCtx) => Promise<readonly string[]>;
+
 export interface PddAdapterOptions {
   readonly credentials: () => Promise<PddCredentials>;
   readonly transport: UnionTransport;
@@ -126,6 +129,11 @@ export interface PddAdapterOptions {
    * 没有它即没有配置：缺服务费的行 est 仍为 null，绝不按 0 扣。
    */
   readonly serviceFeeBp?: ServiceFeeBpReader;
+  /**
+   * B1-38c（BR-ATTR-02、规划/02 §6.1）：该 app 登记过的全部拼多多推广位（含停用），每次订单调用读一次。
+   * 应用与别家共用，订单接口按应用返回：别家推广位的行原文不归档。没有它即不过滤。
+   */
+  readonly orderSlots?: PddOrderSlotReader;
 }
 
 /** 公共参数名；业务参数不得占用（4_PDD_附 §3.2）。 */
