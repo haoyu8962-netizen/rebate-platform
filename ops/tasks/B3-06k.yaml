@@ -3,8 +3,8 @@ repo: rebate-platform
 title: 'AI 找货的内容审核改用阿里云 AI 安全护栏的两个审核项（query_security_check / response_security_check），旧的两项新账号用不了'
 type: impl
 # 2026-12-28 负责人在主会话直接指派：开通 AI 安全护栏（按量付费），把审核项换成新的，开 PR。
-# 旧的 llm_query_moderation / llm_response_moderation 2026-11-12 在当时的 staging 账号上实测可用（09 U-79）；2026-12-28 换了阿里云账号，开通内容审核增强版后仍回 408。
-# 新的两项同日用新账号的子账号密钥实测可用，这把密钥就是准备接到 staging 的那把。
+# 旧的 llm_query_moderation / llm_response_moderation 2026-11-12 在 staging 实测可用（09 U-79）；2026-12-28 用现在的账号开通内容审核增强版后仍回 408，原因没有查清。
+# 新的两项同日用现在账号的子账号密钥实测可用，这把密钥就是准备接到 staging 的那把。
 # 接口、签名、返回字段（Code、Data.RiskLevel）都不变，只换 Service 名；判定规则 BR-AI-18 不变。
 # 按严格档（动了冻结用例）：Codex 独立写测并先红，再改实现，Codex 新会话评审。
 refs: [BR-AI-18]
@@ -28,77 +28,77 @@ modify_existing:
     test: '[AC-B3-06b#1][BR-AI-18] 默认差异表只声明文档字段、值与两种审核场景'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/guard-review/transport.test.ts'
     test: '[AC-B3-06b#13][BR-AI-18] ${side} 发往配置地址、禁止跳转、签名对象与实际请求相同'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/ports.test.ts'
     test: '[AC-B3-03m#8] staging 输入和输出使用不同审核 Service 且真实签名'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/ports.test.ts'
     test: '[AC-B3-03m#8] prod 输入和输出使用不同审核 Service 且真实签名'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/ports.test.ts'
     test: '[AC-B3-03m#12] 输出按句审核，通过前不下发，命中后结束'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/ports.test.ts'
     test: '[AC-B3-03m#14] 输出 high 保留已发卡片，拦截后不再执行后续工具'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/ports.test.ts'
     test: '[AC-B3-03m#14] 输出 http 保留已发卡片，拦截后不再执行后续工具'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/wired-signature.test.ts'
     test: '[AC-B3-03m#20] staging 装配发出的输入/输出请求逐一通过独立 ACS3 签名核对'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/wired-signature.test.ts'
     test: '[AC-B3-03m#20] prod 装配发出的输入/输出请求逐一通过独立 ACS3 签名核对'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-review/composition-root.int.test.ts'
     test: '[AC-B3-03m#21][BR-AI-18] 真实 stream 入口读取配置并审核 HTTP 消息：%j'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-model-prereq-2/output-review.test.ts'
     test: '[AC-B3-03p#8][BR-AI-18] 输出按句审核时限按本 run 的 app 读 agent.safety.timeout_ms：两个 app 配不同值各自生效，交替请求互不串用，请求走输出侧审核服务'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-model-prereq-2/output-review.test.ts'
     test: '[AC-B3-03p#14][BR-AI-18] 输出审核在本 app 时限内返回时照常映射（RiskLevel none → pass），请求走输出侧审核服务'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-model-prereq-2/output-review.test.ts'
     test: '[AC-B3-03p#14][BR-AI-18] 输出审核在本 app 时限内返回时照常映射（RiskLevel high → block），请求走输出侧审核服务'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-model-prereq-2/output-review.test.ts'
     test: '[AC-B3-03p#14][BR-AI-18] 输出审核在本 app 时限内返回时照常映射（RiskLevel medium → block），请求走输出侧审核服务'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
   - file: 'test/spec/agent/stream-model-prereq-2/output-review-concurrent.test.ts'
     test: '[AC-B3-03p#22][BR-AI-18] 输出审核两个 app 交错进行（forRun 顺序 %s，先审 %s，配置读取 %i ms）：一个 app 的一句挂起时另一个 app 的审核开始并通过；两句都挂起时各按本 app 的时限（300 / 2000ms）从各自开始计时超时，互不串用'
     reason: rule_change
     br: [BR-AI-18]
-    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名在 2026-11-12 的账号上可用（09 U-79），现在换用的账号调用回 408。只换名字，其余断言不动'
+    note: '新 Service 名：默认差异表换成 AI 安全护栏的 query_security_check / response_security_check；BR-AI-18 本身没变，旧名 2026-11-12 实测可用（09 U-79），2026-12-28 用现在的账号调用回 408。只换名字，其余断言不动'
 impl: claude
 tester: codex
 accept:

@@ -272,7 +272,7 @@
       "checklist_complete": true,
       "review_type": "general",
       "round": 1,
-      "note": "Codex 新只读会话，推理档位 low（负责人 2026-12-25 定轻度），评审提交 32adbfecb，第 1 轮 pass，没有发现；只读代码，没有运行测试。"
+      "note": "Codex 新只读会话，推理档位 low（负责人 2026-12-25 定轻度），评审提交 32adbfecb，第 1 轮 pass，没有发现；只读代码，没有运行测试。评审后只改了一处注释和台账的措辞，没有改代码。"
     }
   ],
   "spec_test_review": {
