@@ -975,6 +975,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "listCampaignVenues",
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "openCampaign",
     "method": "POST",
     "path": "/v1/campaigns/:campaign_id/open",

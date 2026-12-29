@@ -477,6 +477,11 @@ export const CONTRACT_AUTH_ROUTES = [
     "auth": "none"
   },
   {
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "auth": "none"
+  },
+  {
     "method": "POST",
     "path": "/v1/campaigns/:campaign_id/open",
     "auth": "login"
