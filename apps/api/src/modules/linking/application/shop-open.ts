@@ -5,8 +5,10 @@
 // not logged in (10001) → idempotency (replay / 20901 / 40901, platform idempotency) →
 // shop.entry.enabled.<platform> strictly true and shop.entry.source.<platform> one of the
 // adapter's shopConvertSources (else 30146 shop_entry_disabled) → convert.enabled.<platform>
-// (50301, as the open) → the account in use (none → 50301) → authorization as the Taobao open
-// (blocked → 30153; unbound / pending_auth / released → 30101, invalid → 30102, with a one-time
+// (50301 with { platform, reason }, as the open) → the jump-path admission of the open
+// (link-open-wiring.ts; BR-ATTR-27 ③, BR-PROD-10: prod without a verified Taobao path for this
+// client → 50301 without data) → the account in use (none → 50301) → authorization as the Taobao
+// open (blocked → 30153; unbound / pending_auth / released → 30101, invalid → 30102, with a one-time
 // state bound to uid + device and no link, or reason=auth_unavailable while the site
 // authorization is expired; there is no no_rebate shop entry) → the caller's active relation_id
 // and the self_buy slot of that binding's account (link-open-taobao.ts shared functions; none →
@@ -38,11 +40,11 @@ import type {
   UnionPidService,
   UnionRegistry,
 } from '../../union/index.ts';
-import { isSwitchOn } from '../domain/rules.ts';
 import type { CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertOffReasonKey, convertPausedData } from './convert-paused.ts';
+import { convertEnabled, convertOffReasonKey, convertPausedData } from './convert-paused.ts';
 import type { LinkOpenInput } from './link-open.ts';
 import { openScopedConfig, openScopedPids, withOpenReads } from './link-open-reads.ts';
+import { createJumpAdmission, type LinkOpenEnvironment } from './link-open-wiring.ts';
 import {
   AUTH_CLIENTS,
   TaobaoUnionIdentity,
@@ -115,6 +117,11 @@ export interface ShopOpenOptions {
     warn(fields: Readonly<Record<string, unknown>>, message: string): void;
   } & Partial<AuthAlertLogger>;
   readonly appEnv: AppEnv;
+  /**
+   * B1-06zz: the open's jump environment. Absent, no path is verified: prod is closed. Either this
+   * appEnv or the one above being prod makes the entry prod.
+   */
+  readonly environment?: LinkOpenEnvironment;
   readonly authApps: UnionAuthAppsPort;
 }
 
@@ -346,6 +353,14 @@ class ComposedShopOpen extends ShopOpenService {
     return { status: response.status, envelope };
   }
 
+  /** Whether any jump path of this client may be handed out: the Taobao open's own admission. */
+  #pathPossible(client: ShopOpenInput['client']): boolean {
+    const { appEnv, environment } = this.#options;
+    if (environment === undefined) return appEnv !== 'prod';
+    const effective = appEnv === 'prod' ? appEnv : environment.appEnv;
+    return createJumpAdmission({ ...environment, appEnv: effective }).possible(PLATFORM, client);
+  }
+
   /** The adapter of the platform when its shop entry is switched on with a declared source. */
   async #admit(appId: string, platform: string): Promise<UnionAdapter> {
     const { config, registry } = this.#options;
@@ -381,9 +396,12 @@ class ComposedShopOpen extends ShopOpenService {
     const adapter = await this.#admit(appId, platform);
     // convert.enabled.<platform> as the open (50301).
     // B1-06zl: data exactly { platform, reason }, reason from convert.off_reason.<platform>.
-    if (!isSwitchOn((await config.configValue(appId, `convert.enabled.${PLATFORM}`))?.value)) {
+    if (!(await convertEnabled(config, appId, PLATFORM))) {
       refuse(50301, { ...(await convertPausedData(config, appId, PLATFORM)) });
     }
+    // TODO(规划/11 §4.5): 淘宝打开路径的生产放行 — blocked on CAP-TB-11 实测；放行时计划里的每一步
+    // （含复用的计划）也要像打开链接那样按已验证路径过滤。
+    if (!this.#pathPossible(input.client)) refuse(50301);
 
     // Authorization as the Taobao open (link-open-taobao.ts authorize), the caller as subject;
     // the shop entry has no no_rebate branch (BR-ID-18 进店例外) and no sharer.

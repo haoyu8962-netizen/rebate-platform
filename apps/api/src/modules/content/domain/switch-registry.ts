@@ -2,7 +2,9 @@
 // 10 seconds; changing one needs step-up and raises an alert), as pure data plus lookups. The
 // registry only describes the switches (value type, default for the admin list, permission points
 // of 04 §11.2, whether the admin console may change it); reading a switch's value still goes
-// through ContentReader.configValue, and no reader's handling of a missing value changes here.
+// through ContentReader.configValue, and each reader decides what a missing value means to it.
+// B1-06zz (BR-PROD-10): the readers of convert.enabled.<platform> (linking, GET /v1/config) take
+// the default registered here when the app has no row.
 //
 // Key patterns: a placeholder `<platform>`, `<channel>`, `<pay_channel>` or `<name>` stands for
 // exactly one segment of lowercase letters, digits and underscores; every other segment matches
@@ -87,7 +89,10 @@ function spec(
 
 // 规划/04 §10.2 defaults and §11.2 permissions are recorded per key, never inferred by prefix.
 const REGISTRY: readonly SwitchSpec[] = Object.freeze([
-  spec('convert.enabled.<platform>', false, ALL),
+  // B1-06zz (BR-PROD-10 细则「转链开关的默认值」): on for the connected platforms, off elsewhere.
+  spec('convert.enabled.<platform>', false, ALL, {
+    defaultOverrides: { taobao: true, jd: true, pdd: true },
+  }),
   spec('convert.off_reason.<platform>', 'not_launched', ALL, {
     valueType: { kind: 'enum', values: ['not_launched', 'maintenance'] },
   }),

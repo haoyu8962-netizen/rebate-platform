@@ -847,6 +847,11 @@ export class LinkingModule {
               idempotency: parts.idempotency,
               logger,
               appEnv: appConfig.appEnv,
+              environment: {
+                appEnv: appConfig.appEnv,
+                apps: ports.apps,
+                verifiedPaths: ports.verifiedPaths,
+              },
               authApps: authAppsFor(parts.authApps, appConfig, ports),
             });
           },

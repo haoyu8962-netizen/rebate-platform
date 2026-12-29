@@ -121,7 +121,9 @@ it('[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完�
         product_feedback: true,
         jd_plus_note: true,
       },
-      platform_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'not_launched'])),
+      platform_status: Object.fromEntries(
+        PLATFORMS.map((p) => [p, ['taobao', 'jd', 'pdd'].includes(p) ? 'on' : 'not_launched']),
+      ),
       search_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'off'])),
     },
     texts: {},
@@ -290,7 +292,10 @@ it('[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance �
       const sample = cases[(i + rotation) % cases.length]!;
       if (sample.enabled !== undefined) values[`convert.enabled.${platform}`] = sample.enabled;
       if (sample.reason !== undefined) values[`convert.off_reason.${platform}`] = sample.reason;
-      expected[platform] = sample.expected;
+      expected[platform] =
+        sample.enabled === undefined && ['taobao', 'jd', 'pdd'].includes(platform)
+          ? 'on'
+          : sample.expected;
     });
     const id = await configured(h, values);
     expect((await success(h.app, id)).features.platform_status).toEqual(expected);
