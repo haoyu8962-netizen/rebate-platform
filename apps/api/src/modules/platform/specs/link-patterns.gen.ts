@@ -1,7 +1,7 @@
 // Generated from specs/link-patterns.yaml by platform/specs/scripts/generate-link-patterns.ts.
 // Do not edit by hand. Regenerate after changing the specification.
 export const LINK_PATTERNS = {
-  "version": "1",
+  "version": "2",
   "rules": [
     {
       "platform": "taobao",
@@ -31,6 +31,37 @@ export const LINK_PATTERNS = {
       ],
       "path_patterns": [
         "/item.htm"
+      ]
+    },
+    {
+      "platform": "taobao",
+      "category": "product",
+      "hosts": [
+        "detail.m.tmall.com"
+      ],
+      "path_patterns": [
+        "/item.htm"
+      ]
+    },
+    {
+      "platform": "taobao",
+      "category": "product",
+      "hosts": [
+        "h5.m.taobao.com"
+      ],
+      "path_patterns": [
+        "/awp/core/detail.htm"
+      ]
+    },
+    {
+      "platform": "taobao",
+      "category": "promo",
+      "hosts": [
+        "m.tb.cn",
+        "e.tb.cn"
+      ],
+      "path_patterns": [
+        "/h.*"
       ]
     },
     {
@@ -75,6 +106,37 @@ export const LINK_PATTERNS = {
     },
     {
       "platform": "jd",
+      "category": "product",
+      "hosts": [
+        "item.m.jd.com"
+      ],
+      "path_patterns": [
+        "/product/*.html"
+      ]
+    },
+    {
+      "platform": "jd",
+      "category": "product",
+      "hosts": [
+        "jingfen.jd.com"
+      ],
+      "path_patterns": [
+        "/detail/*.html"
+      ]
+    },
+    {
+      "platform": "jd",
+      "category": "promo",
+      "hosts": [
+        "u.jd.com",
+        "3.cn"
+      ],
+      "path_patterns": [
+        "/*"
+      ]
+    },
+    {
+      "platform": "jd",
       "category": "promo",
       "hosts": [
         "union-click.jd.com"
@@ -91,6 +153,26 @@ export const LINK_PATTERNS = {
         "yangkeduo.com"
       ],
       "path_patterns": []
+    },
+    {
+      "platform": "pdd",
+      "category": "product",
+      "hosts": [
+        "mobile.yangkeduo.com"
+      ],
+      "path_patterns": [
+        "/goods.html"
+      ]
+    },
+    {
+      "platform": "pdd",
+      "category": "promo",
+      "hosts": [
+        "p.pinduoduo.com"
+      ],
+      "path_patterns": [
+        "/*"
+      ]
     }
   ]
 } as const;
