@@ -27,13 +27,6 @@ const exceptions: Exception[] = [
     labels: { manual: '手动批次', auto: '自动批次' },
     group: 'withdrawals.review_mode',
   },
-  {
-    // 契约有枚举 buy_type，后台字典还没收录，收录后删除本例外。
-    file: 'commission-rules.ts',
-    path: ['orderTypes'],
-    labels: { self: '自购', share: '分享' },
-    group: 'beneficiary_role',
-  },
 ];
 
 function groupsOf(keys: string[]) {
