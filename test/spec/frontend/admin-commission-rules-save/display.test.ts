@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { LIST, detailPath, error, v2, v3 } from '../admin-commission-rules/fixtures.ts';
+import { LIST, V4_RULES, detailPath, error, v2, v3 } from '../admin-commission-rules/fixtures.ts';
 import {
+  A,
   B,
   FLOW_TIMEOUT,
   action,
@@ -14,7 +15,19 @@ import {
   main,
   mount,
 } from '../admin-commission-rules/helpers.ts';
-import { RESERVE, blocked, editable, field, fill, open, records, saved, submit } from './page.ts';
+import {
+  OWN,
+  RESERVE,
+  blocked,
+  editable,
+  field,
+  fill,
+  open,
+  records,
+  saved,
+  submit,
+  toggle,
+} from './page.ts';
 import { rulesServer, type RulesServer } from './server.ts';
 
 // 对照夹具逐格列出百分数，顺序与详情响应相反。
@@ -93,6 +106,71 @@ it.each([
   FLOW_TIMEOUT,
 );
 
+async function firstSave(server: RulesServer) {
+  const values = new Map([
+    ['淘宝 平台预留，百分比', '1.15'],
+    [RESERVE, '6.07'],
+    ['拼多多 平台预留，百分比', '0.05'],
+  ]);
+  for (const [label, own, direct, indirect] of ratios) {
+    values.set(label + ' 本人 比例，百分比', own);
+    values.set(label + ' 直推 比例，百分比', direct);
+    values.set(label + ' 间推 比例，百分比', indirect);
+  }
+  for (const label of values.keys()) expect(field(label).value, label).toBe('');
+  await blocked(server);
+  const control = toggle();
+  const enabled =
+    control instanceof HTMLInputElement
+      ? control.checked
+      : control.getAttribute('aria-checked') === 'true';
+  if (!enabled) await click(control);
+  for (const [label, value] of values) {
+    if (label !== OWN && label !== RESERVE) await fill(value, label);
+  }
+  // 最后两格分别留空，不能把没填的预留或比例当成零。
+  await fill('22.78');
+  await blocked(server);
+  await fill('');
+  await fill('6.07', RESERVE);
+  await blocked(server);
+  expect(server.submissions.size).toBe(0);
+  await fill('22.78');
+  await submit();
+  await saved(server, 2278);
+  expect(server.published()).toHaveLength(1);
+  const active = server.current();
+  const body = server.submissions.get(active.rule_version_id);
+  expect(body).toMatchObject({
+    base_version_id: null,
+    effective_from: null,
+    indirect_enabled: true,
+  });
+  for (const data of [body!, active]) {
+    expect(data.rules).toHaveLength(18);
+    expect(data.rules).toEqual(expect.arrayContaining(V4_RULES));
+    expect(data.reserves).toHaveLength(3);
+    expect(data.reserves).toEqual(
+      expect.arrayContaining([
+        { platform: 'taobao', reserve_bp: 115 },
+        { platform: 'jd', reserve_bp: 607 },
+        { platform: 'pdd', reserve_bp: 5 },
+      ]),
+    );
+  }
+  for (const [label, value] of values) editable(label, value);
+}
+
+it(
+  '[AC-F1-08czn-002#4] 首次使用时三项预留和十八组比例为空，填全后以空基准保存并生效',
+  async () => {
+    const server = await open(rulesServer({ empty: true }));
+    expect(server.published()).toHaveLength(0);
+    await firstSave(server);
+  },
+  FLOW_TIMEOUT,
+);
+
 async function confirmRevoke(server: RulesServer) {
   const revoke = actions(main(), '撤销');
   expect(revoke.length).toBeGreaterThan(0);
@@ -152,6 +230,28 @@ it.each(['already_effective', '断网时已生效', '断网时仍未生效'] as 
   FLOW_TIMEOUT,
 );
 
+it(
+  '[AC-F1-08czn-013#3] 只有待生效版本时仍显示时间并阻止保存，撤销后能首次填写并保存',
+  async () => {
+    const server = rulesServer({ empty: true, pending: true });
+    await mount(server);
+    expect(copy()).toContain('修改记录');
+    expect(records('还没到时间')).toHaveLength(1);
+    expect(records('正在用')).toHaveLength(0);
+    expect(copy()).toMatch(/2026[-年/]0?4[-月/]0?1日?T?17:08:09/);
+    await blocked(server);
+    expect(server.writes()).toEqual([]);
+    await confirmRevoke(server);
+    await waitFor(() => {
+      expect(server.details.get(v3.rule_version_id)?.status).toBe('revoked');
+      expect(actions(main(), '撤销')).toEqual([]);
+      editable(OWN, '');
+    });
+    await firstSave(server);
+  },
+  FLOW_TIMEOUT,
+);
+
 function readOnly(own: string, reserve: string) {
   const editors = 'input, textarea, [contenteditable="true"], [role="switch"]';
   expect(main().querySelector(editors)).toBeNull();
@@ -171,6 +271,56 @@ function readOnly(own: string, reserve: string) {
   expect(shown).toEqual(expect.arrayContaining(values.map((value) => value + '%')));
   if (own !== '22.78') expect(text).not.toContain('22.78%');
 }
+
+it.each([
+  ['可编辑', A],
+  ['只读', B],
+] as const)(
+  '[AC-F1-08czn-013#4] %s账号停留在页面，待生效版本到点自动换成新比例并移除撤销',
+  async (mode, account) => {
+    const server = rulesServer({ pending: 'soon' });
+    // 和服务端共用从 NOW 起走的真实时钟，等待期间不点按钮、不刷新。
+    await mount(server, {
+      account,
+      get now() {
+        return server.now();
+      },
+    });
+    expect(copy()).toContain('修改记录');
+    expect(records('还没到时间')).toHaveLength(1);
+    if (mode === '可编辑') {
+      expect(field().value).toBe('22.78');
+      expect(field(RESERVE).value).toBe('5.00');
+      expect(actions(main(), '撤销').length).toBeGreaterThan(0);
+      expect(disabled(action(main(), '保存'))).toBe(true);
+    } else {
+      readOnly('22.78', '5.00');
+      expect(copy()).not.toMatch(/41\.11%|6\.01%/);
+    }
+    await waitFor(() => {
+      expect(copy()).not.toContain('还没到时间');
+      expect(actions(main(), '撤销')).toEqual([]);
+      expect(records('正在用')).toHaveLength(1);
+      if (mode === '可编辑') {
+        editable(OWN, '41.11');
+        editable(RESERVE, '6.01');
+      } else {
+        readOnly('41.11', '6.01');
+        expect(copy()).not.toContain('5.00%');
+      }
+    });
+    expect(server.current().rule_version_id).toBe(v3.rule_version_id);
+    expect(server.writes()).toEqual([]);
+    if (mode === '可编辑') {
+      await fill('34.56');
+      await submit();
+      await saved(server);
+      expect(server.current().base_version_id).toBe(v3.rule_version_id);
+      editable(RESERVE, '6.01');
+    }
+  },
+  FLOW_TIMEOUT,
+);
 
 it(
   '[AC-F1-08czn-014#1] 仅 fund.view 能读现行比例与历史，待生效版本也不能撤销',
@@ -208,6 +358,34 @@ it(
     expect(pending).toHaveLength(1);
     await click(pending[0]!);
     await waitFor(() => readOnly('41.11', '6.01'));
+    expect(server.writes()).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-016#3] 有改动时查看旧记录先确认，留下保留输入，离开才查看，无改动直接查看',
+  async () => {
+    const server = await open(rulesServer(), true);
+    const viewOld = async () => {
+      const old = records('以前用的');
+      expect(old).toHaveLength(1);
+      await click(old[0]!);
+    };
+    await fill('34.56');
+    await viewOld();
+    const prompt = await waitFor(() => dialog('留下'));
+    expect(field().value).toBe('34.56');
+    await click(action(prompt, '留下'));
+    editable(OWN, '34.56');
+    await viewOld();
+    await click(action(await waitFor(() => dialog('离开')), '离开'));
+    await waitFor(() => readOnly('32.10', '8.76'));
+    await click(action(main(), '返回'));
+    await waitFor(() => editable(OWN, '22.78'));
+    await viewOld();
+    await waitFor(() => readOnly('32.10', '8.76'));
+    expect(actions(document.body, '留下')).toEqual([]);
     expect(server.writes()).toEqual([]);
   },
   FLOW_TIMEOUT,

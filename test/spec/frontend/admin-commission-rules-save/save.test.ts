@@ -7,6 +7,7 @@ import {
   action,
   actions,
   click,
+  copy,
   dialog,
   disabled,
   main,
@@ -26,6 +27,7 @@ import {
   saveButton,
   saved,
   submit,
+  toggle,
 } from './page.ts';
 import { reserves, rulesServer, target, type RulesServer } from './server.ts';
 
@@ -196,14 +198,6 @@ it.each([
   FLOW_TIMEOUT,
 );
 
-function toggle() {
-  const name = '间推（直推上级的上级）';
-  const page = within(main());
-  const control = page.queryByRole('switch', { name }) ?? page.queryByRole('checkbox', { name });
-  expect(control).not.toBeNull();
-  return control!;
-}
-
 it(
   '[AC-F1-08czn-005#1] 重新开启间推保留输入，关闭后保存的十八项间推全是零',
   async () => {
@@ -317,6 +311,32 @@ it(
     await click(action(await waitFor(() => dialog('离开')), '离开'));
     await waitFor(() => expect(location.pathname).toBe('/reports'));
     expect(server.writes()).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-016#4] 保存中换菜单说明离开不会取消保存，留下后保存继续完成',
+  async () => {
+    const gate = Promise.withResolvers<void>();
+    const server = await open(rulesServer({ holdPublish: gate.promise }), true);
+    await fill('34.56');
+    try {
+      await submit();
+      await waitFor(() => expect(server.publishes().length).toBeGreaterThan(0));
+      await click(reports());
+      const prompt = await waitFor(() => dialog('留下'));
+      expect(copy(prompt)).toMatch(/不会取消/);
+      expect(copy(prompt)).not.toContain('会丢失');
+      expect(disabled(action(prompt, '离开'))).toBe(false);
+      await click(action(prompt, '留下'));
+      expect(location.pathname).toBe('/' + MENU);
+      expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+    } finally {
+      await act(async () => gate.resolve());
+    }
+    await saved(server);
+    editable(OWN, '34.56');
   },
   FLOW_TIMEOUT,
 );

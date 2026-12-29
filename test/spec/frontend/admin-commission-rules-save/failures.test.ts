@@ -5,6 +5,7 @@ import { detailPath, v2, v4 } from '../admin-commission-rules/fixtures.ts';
 import {
   FLOW_TIMEOUT,
   action,
+  actions,
   click,
   copy,
   disabled,
@@ -48,11 +49,18 @@ function unchanged(server: RulesServer) {
 it(
   '[AC-F1-08czn-007#1] 合计交给服务端判断，指出京东自购，保留输入，改低后可保存',
   async () => {
-    const server = rulesServer();
-    await changeAndSave(server, '99.00');
-    await notSaved('99.00');
+    const server = await open();
+    const direct = '京东 自购 L2 直推 比例，百分比';
+    // 单项都合法，但仅本人和直推就已合计 101.00%。
+    await fill('80.00');
+    await fill('21.00', direct);
+    await submit();
+    await notSaved('80.00');
+    expect(field(direct).value).toBe('21.00');
     const sent = [...server.submissions.values()];
-    expect(sent.some((body) => body.rules.find(target)?.r_own_bp === 9900)).toBe(true);
+    expect(sent.map((body) => body.rules.find(target))).toContainEqual(
+      expect.objectContaining({ r_own_bp: 8000, r_direct_bp: 2100 }),
+    );
     expect(server.requests.some(({ path }) => path.endsWith('/validation'))).toBe(true);
     // 限在出错提示附近，表格里原本就有各平台和类型。
     const notices = [...document.body.querySelectorAll<HTMLElement>('*')].filter((node) => {
@@ -63,9 +71,27 @@ it(
     expect(notices.length).toBeGreaterThan(0);
     await cleaned(server);
     unchanged(server);
-    await fill('85.00');
+    await fill('50.00');
     await submit();
-    await saved(server, 8500);
+    await saved(server, 5000);
+    expect(server.current().rules.find(target)?.r_direct_bp).toBe(2100);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-007#2] 单项超限由起草接口拒绝，保留输入，改为 60.00 可保存',
+  async () => {
+    const server = rulesServer();
+    await changeAndSave(server, '85.00');
+    await notSaved('85.00');
+    expect(server.rejectedDraft()?.rules.find(target)?.r_own_bp).toBe(8500);
+    expect(server.submissions.size).toBe(0);
+    unchanged(server);
+    await fill('60.00');
+    await submit();
+    await saved(server, 6000);
+    editable(OWN, '60.00');
   },
   FLOW_TIMEOUT,
 );
@@ -217,6 +243,82 @@ it(
     await lockedUntilReload(server);
     expect(server.publishes()).toHaveLength(1);
     expectPlainWrites(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+// 观察到重新加载完成，防止短暂报错或报成功后又被下一次渲染覆盖。
+async function withoutNotice(forbidden: RegExp, run: () => Promise<void>) {
+  const seen: string[] = [];
+  const inspect = () => {
+    const match = copy(document.body).match(forbidden);
+    if (match) seen.push(match[0]);
+  };
+  const observer = new MutationObserver(inspect);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  try {
+    await run();
+    inspect();
+    expect(seen).toEqual([]);
+  } finally {
+    observer.disconnect();
+  }
+}
+
+it(
+  '[AC-F1-08czn-012#4] 发布成功但生效前被别人撤销，不报成功，重载仍用旧比例',
+  async () => {
+    const server = await open(rulesServer({ afterPublish: 'revoked' }));
+    await fill('34.56');
+    await withoutNotice(/已保存|已经生效/, async () => {
+      await submit();
+      const reload = await waitFor(() => {
+        const button = action(main(), '重新加载');
+        expect(disabled(button)).toBe(false);
+        return button;
+      });
+      const revoked = [...server.details.values()].find((row) => row.status === 'revoked');
+      expect(revoked?.rules.find(target)?.r_own_bp).toBe(3456);
+      expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+      await click(reload);
+      await waitFor(() => {
+        editable(OWN, '22.78');
+        expect(records('正在用')).toHaveLength(1);
+        expect(records('还没到时间')).toHaveLength(0);
+      });
+    });
+    expect(server.publishes()).toHaveLength(1);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czn-012#5] 发布成功后重读失败一次，不误报未保存，重新加载显示新比例',
+  async () => {
+    const server = await open(rulesServer({ afterPublish: 'readFailure' }));
+    await fill('34.56');
+    await withoutNotice(/没有保存|比例没变/, async () => {
+      await submit();
+      await waitFor(() => {
+        expect(server.failedRead()).toBe(true);
+        expect(server.current().rules.find(target)?.r_own_bp).toBe(3456);
+      });
+      // 允许页面自动恢复，或由操作者点重新加载。
+      const reload = await waitFor(() => {
+        const button = actions(main(), '重新加载').find((node) => !disabled(node));
+        if (!button) expect(records('以前用的')).toHaveLength(2);
+        return button;
+      });
+      if (reload) await click(reload);
+      await waitFor(() => {
+        editable(OWN, '34.56');
+        expect(records('正在用')).toHaveLength(1);
+        expect(records('以前用的')).toHaveLength(2);
+        expect(records('还没到时间')).toHaveLength(0);
+        expect(disabled(action(main(), '保存'))).toBe(true);
+      });
+    });
+    expect(server.publishes()).toHaveLength(1);
   },
   FLOW_TIMEOUT,
 );

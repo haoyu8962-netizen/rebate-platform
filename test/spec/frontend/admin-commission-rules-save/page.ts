@@ -34,6 +34,14 @@ export function saveButton() {
   return action(main(), '保存');
 }
 
+export function toggle() {
+  const name = '间推（直推上级的上级）';
+  const page = within(main());
+  const control = page.queryByRole('switch', { name }) ?? page.queryByRole('checkbox', { name });
+  expect(control).not.toBeNull();
+  return control!;
+}
+
 export async function open(server = rulesServer(), browser = false) {
   await mount(server, { browser });
   // 主干列表没有这个输入框。先在查询结果上断言，避免对空节点操作或等到超时。
@@ -74,6 +82,7 @@ export async function saved(server: RulesServer, own = 3456) {
     expect(text).toContain('已保存');
     expect(text).toContain('已经生效');
     const current = server.current();
+    expect(current).toBeDefined();
     expect(server.submissions.has(current.rule_version_id)).toBe(true);
     expect(current.rules.find(target)?.r_own_bp).toBe(own);
     expect(records('正在用')).toHaveLength(1);

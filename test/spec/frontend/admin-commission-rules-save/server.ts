@@ -22,7 +22,8 @@ type Detail = Schema<'AdminCommissionRuleVersionDetail'>;
 type Draft = Schema<'AdminCommissionRuleDraftRequest'>;
 type Stage = 'draft' | 'validation' | 'trials';
 interface Options {
-  pending?: boolean;
+  pending?: boolean | 'soon';
+  empty?: boolean;
   seedOnly?: boolean;
   revokeFailure?: 'already_effective' | '断网时已生效' | '断网时仍未生效';
   failure?: { stage: Stage; kind: '50001' | '断网' };
@@ -32,6 +33,7 @@ interface Options {
   lostReply?: '已发布' | '未发布' | '无法核实';
   replyKind?: '断网' | '502' | '50001' | '200 正文损坏';
   holdPublish?: Promise<void>;
+  afterPublish?: 'revoked' | 'readFailure';
 }
 
 export const reserves: Detail['reserves'] = [
@@ -68,7 +70,7 @@ function totals(reserve_bp: number) {
   };
 }
 
-function trial(trial_id: string, current: Detail, draft: Detail) {
+function trial(trial_id: string, current: Detail | undefined, draft: Detail) {
   const data: Schema<'AdminCommissionRuleTrial'> = {
     trial_id,
     sample_count: 0,
@@ -78,7 +80,9 @@ function trial(trial_id: string, current: Detail, draft: Detail) {
     report: {
       platforms: draft.reserves.map(({ platform, reserve_bp }) => ({
         platform,
-        current: totals(current.reserves.find((r) => r.platform === platform)!.reserve_bp),
+        current: current
+          ? totals(current.reserves.find((r) => r.platform === platform)!.reserve_bp)
+          : null,
         draft: totals(reserve_bp),
       })),
     },
@@ -103,6 +107,8 @@ export function rulesServer(options: Options = {}) {
   const details = new Map<string, Detail>();
   const submissions = new Map<string, Draft>();
   const trials = new Map<string, string>();
+  const started = Date.now();
+  const elapsed = () => Date.now() - started;
   let activation: { item: Detail; at: number } | undefined;
   let second = 0;
   let lostReply = options.lostReply;
@@ -110,14 +116,17 @@ export function rulesServer(options: Options = {}) {
     updateEffect();
     return [...details.values()].filter((item) => item.status === 'published');
   }
-  const current = () => published().find((item) => item.in_effect)!;
+  const inEffect = () => published().find((item) => item.in_effect);
+  const current = () => inEffect()!;
   const drafts = () => [...details.values()].filter((item) => item.status === 'draft');
   let next = 5;
   let trialNo = 100;
   let offline = false;
   let competed = false;
+  let rejectedDraft: Draft | undefined;
   let rejectedTrial: string | undefined;
   let acceptedTrial: string | undefined;
+  let failedRead = false;
 
   function put(detail: Detail) {
     const { rules, reserves, ...header } = detail;
@@ -134,23 +143,31 @@ export function rulesServer(options: Options = {}) {
       reserves: reserves.map(({ platform }) => ({ platform, reserve_bp: 0 })),
     });
   } else {
-    put(initial(v1, 3210, 876));
-    put(initial(v2, 2278, 500));
+    if (!options.empty) {
+      put(initial(v1, 3210, 876));
+      put(initial(v2, 2278, 500));
+    }
     if (options.pending) {
-      const effective_from =
-        options.revokeFailure && options.revokeFailure !== '断网时仍未生效'
-          ? '2026-03-24T00:00:01+08:00'
-          : '2026-04-01T17:08:09+08:00';
-      put(initial({ ...v3, effective_from }, 4111, 601));
+      const base_version_id = options.empty ? null : v2.rule_version_id;
+      let effective_from = '2026-04-01T17:08:09+08:00';
+      if (options.revokeFailure && options.revokeFailure !== '断网时仍未生效') {
+        effective_from = '2026-03-24T00:00:01+08:00';
+      }
+      if (options.pending === 'soon') effective_from = '2026-03-24T00:00:02+08:00';
+      const item = initial({ ...v3, base_version_id, effective_from }, 4111, 601);
+      put(item);
+      if (options.pending === 'soon') activation = { item, at: started + 2000 };
     }
     // 保留一份无关草稿，防止把最新草稿当作基准，或在失败时误删。
-    const base = options.pending ? v3 : v2;
-    put(initial({ ...v4, base_version_id: base.rule_version_id }, 6100, 999));
+    if (!options.empty) {
+      const base = options.pending ? v3 : v2;
+      put(initial({ ...v4, base_version_id: base.rule_version_id }, 6100, 999));
+    }
   }
 
   function activate(item: Detail) {
-    const previous = [...details.values()].find((row) => row.in_effect)!;
-    put({ ...previous, in_effect: false });
+    const previous = [...details.values()].find((row) => row.in_effect);
+    if (previous) put({ ...previous, in_effect: false });
     put({ ...item, in_effect: true });
   }
 
@@ -167,6 +184,7 @@ export function rulesServer(options: Options = {}) {
   }
 
   function publish(item: Detail) {
+    if (options.pending === 'soon') second = Math.floor(elapsed() / 1000);
     const published_at = timestamp('.100');
     second++;
     const pending: Detail = {
@@ -177,8 +195,15 @@ export function rulesServer(options: Options = {}) {
       publisher_id: item.drafter_id,
       in_effect: false,
     };
-    activation = { item: pending, at: Date.now() + 900 };
-    return put(pending);
+    const header = put(pending);
+    if (options.afterPublish === 'revoked') {
+      // 回应仍是发布成功的版本头，随后读取时这版已被另一人撤销。
+      put({ ...pending, ...revoked(pending), revoked_at: '2026-03-24T00:00:00.500+08:00' });
+    } else {
+      const at = options.pending === 'soon' ? started + second * 1000 : Date.now() + 900;
+      activation = { item: pending, at };
+    }
+    return header;
   }
 
   function saveByOther() {
@@ -202,6 +227,17 @@ export function rulesServer(options: Options = {}) {
   function save(body: Draft) {
     const failed = failure('draft');
     if (failed) return failed;
+    for (const [index, row] of body.rules.entries()) {
+      for (const field of ['r_own_bp', 'r_direct_bp', 'r_indirect_bp'] as const) {
+        if (row[field] > 8000) {
+          rejectedDraft = body;
+          return error(400, 20001, {
+            reason: 'commission_rule_invalid',
+            fields: [`rules.${index}.${field}`],
+          });
+        }
+      }
+    }
     const draft: Detail = {
       ...version(next++),
       ...body,
@@ -220,7 +256,9 @@ export function rulesServer(options: Options = {}) {
     const id = item.rule_version_id;
     if (item.status !== 'draft') return conflict();
     // 只模拟指定格触发的服务端上限错误，不在测试里重算业务上限。
-    const exceeded = item.rules.some((r) => target(r) && r.r_own_bp === 9900);
+    const exceeded = item.rules.some(
+      (r) => target(r) && r.r_own_bp === 8000 && r.r_direct_bp === 2100,
+    );
     if (step === 'validation') {
       const failed = failure(step);
       if (failed) return failed;
@@ -234,7 +272,7 @@ export function rulesServer(options: Options = {}) {
       return error(400, 20001, { reason: 'commission_rule_invalid', fields: ['rules'] });
     }
     if (step === options.competingSave && !competed) saveByOther();
-    if (item.base_version_id !== current().rule_version_id) {
+    if (item.base_version_id !== (inEffect()?.rule_version_id ?? null)) {
       return error(409, 20902, {
         resource: 'commission_rule_version',
         reason: 'base_version_changed',
@@ -245,7 +283,7 @@ export function rulesServer(options: Options = {}) {
       if (failed) return failed;
       const trialId = version(trialNo++).rule_version_id;
       trials.set(id, trialId);
-      return trial(trialId, current(), item);
+      return trial(trialId, inEffect(), item);
     }
 
     await options.holdPublish;
@@ -279,6 +317,15 @@ export function rulesServer(options: Options = {}) {
     const { pathname: path, searchParams: query } = new URL(request.url);
     if (!path.startsWith(LIST)) return server.fetch(request);
     updateEffect();
+    if (
+      acceptedTrial &&
+      !failedRead &&
+      options.afterPublish === 'readFailure' &&
+      method === 'GET'
+    ) {
+      failedRead = true;
+      return error(500, 50001);
+    }
     if (!offline && method === 'GET' && path === LIST) return server.fetch(request);
     const body = request.body === null ? null : await request.text();
     const log = { method, path, query, headers, body };
@@ -312,6 +359,7 @@ export function rulesServer(options: Options = {}) {
           ? conflict('already_effective')
           : disconnected();
       }
+      if (activation?.item.rule_version_id === id) activation = undefined;
       return ok(put({ ...item, ...revoked(item) }));
     }
     if (
@@ -333,6 +381,9 @@ export function rulesServer(options: Options = {}) {
     current,
     drafts,
     details,
+    rejectedDraft: () => rejectedDraft,
+    now: () => new Date(Date.parse(NOW) + elapsed()).toISOString(),
+    failedRead: () => failedRead,
     trialResult: () => ({ rejectedTrial, acceptedTrial }),
     publishes: () => server.writes().filter(({ path }) => path.endsWith('/publish')),
   };
