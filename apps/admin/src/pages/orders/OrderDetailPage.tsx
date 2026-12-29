@@ -46,6 +46,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { IdText } from '../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
+import { ProductCell } from '../../components/product-cell/index.ts';
 import {
   TABLE_CARD_STYLES,
   edgePadded,
@@ -492,9 +493,22 @@ function DetailBody({
   const basicItems: Items = [
     { key: 'sub', label: b.subOrderId, children: mono(order.sub_order_id) },
     { key: 'parent', label: b.parentOrderId, children: mono(order.parent_order_id) },
-    { key: 'title', label: b.productTitle, children: order.title ?? dash },
+    {
+      key: 'title',
+      label: b.productTitle,
+      span: tier === 'narrow' ? 1 : 2,
+      children:
+        order.title === null && order.image_url === null ? (
+          dash
+        ) : (
+          <ProductCell title={order.title ?? dash} wrapTitle imageUrl={order.image_url} />
+        ),
+    },
     { key: 'item', label: b.itemId, children: mono(order.raw_item_id) },
-    { key: 'productKey', label: b.productKey, children: mono(order.product_key) },
+    { key: 'shop', label: b.shop, children: order.shop_name ?? mono(order.shop_id ?? null) },
+    ...(order.product_key === null
+      ? []
+      : [{ key: 'productKey', label: b.productKey, children: mono(order.product_key) }]),
     {
       key: 'quantity',
       label: b.quantity,
@@ -509,6 +523,7 @@ function DetailBody({
     { key: 'est', label: b.estCommission, children: money(order.est_commission_fen) },
     { key: 'settle', label: b.settleCommission, children: money(order.settle_commission_fen) },
     { key: 'rate', label: b.commissionRate, children: percent(order.commission_rate_bp) },
+    { key: 'serviceFee', label: b.serviceFee, children: money(order.service_fee_fen ?? null) },
     { key: 'presale', label: b.presale, children: order.is_presale ? b.presaleYes : b.presaleNo },
     { key: 'deposit', label: b.depositPaidAt, children: beijingTime(order.deposit_paid_at) },
     {
@@ -552,6 +567,13 @@ function DetailBody({
     { key: 'buyType', label: a.buyType, children: mono(order.buy_type) },
     { key: 'sceneBasis', label: a.sceneBasis, children: mono(order.scene_basis) },
     { key: 'userBasis', label: a.userBasis, children: mono(order.user_basis) },
+    { key: 'pid', label: a.pid, children: mono(order.pid ?? null) },
+    {
+      key: 'unionUserParam',
+      label: a.unionUserParam,
+      span: tier === 'narrow' ? 1 : 2,
+      children: mono(order.union_user_param ?? null),
+    },
   ];
 
   const split = order.commission_split;

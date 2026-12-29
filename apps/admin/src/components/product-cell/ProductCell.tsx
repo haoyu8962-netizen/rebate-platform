@@ -12,6 +12,8 @@ import { MoneyText } from '../money-text/index.ts';
 
 export interface ProductCellProps {
   readonly title?: string | null | undefined;
+  /** Show the whole title on as many lines as it needs (detail pages); default one line. */
+  readonly wrapTitle?: boolean;
   readonly imageUrl?: string | null | undefined;
   readonly platformIconUrl?: string | null | undefined;
   readonly tags?: readonly string[] | null | undefined;
@@ -122,13 +124,16 @@ export function ProductCell(props: ProductCellProps): ReactElement | null {
   if (!hasTitle && !hasImage && !hasIcon && tags.length === 0 && lines.length === 0) return null;
 
   const icon: CSSProperties = { width: token.fontSize, height: token.fontSize, flex: 'none' };
-  const singleLine: CSSProperties = {
-    display: 'block',
-    minWidth: 0,
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-    textOverflow: 'ellipsis',
-  };
+  const titleStyle: CSSProperties =
+    props.wrapTitle === true
+      ? { minWidth: 0, overflowWrap: 'anywhere' }
+      : {
+          display: 'block',
+          minWidth: 0,
+          overflow: 'hidden',
+          whiteSpace: 'nowrap',
+          textOverflow: 'ellipsis',
+        };
 
   return (
     <Flex
@@ -142,7 +147,7 @@ export function ProductCell(props: ProductCellProps): ReactElement | null {
           <Flex gap="small" align="center" style={{ minWidth: 0 }}>
             {hasIcon ? <img src={platformIconUrl} alt="" style={icon} /> : null}
             {hasTitle ? (
-              <span title={title} style={singleLine}>
+              <span title={title} style={titleStyle}>
                 {title}
               </span>
             ) : null}

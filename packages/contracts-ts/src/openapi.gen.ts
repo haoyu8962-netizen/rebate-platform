@@ -5582,8 +5582,9 @@ export interface paths {
          *     account without `order.view`, which came in through `user.lookup` with `user_id` (a super
          *     admin holds every point and is not such an account), `last_hold_note`,
          *     `commission_rate_bp` and `commission_split.reserve_bp` are null. The amounts, the statuses,
-         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, and
-         *     the shape of the response does not change. An account holding `order.view` is not affected.
+         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, except
+         *     that the optional `pid` and `union_user_param` are left out (B1-08zzp). An account holding
+         *     `order.view` is not affected.
          */
         get: operations["adminGetOrder"];
         put?: never;
@@ -5630,7 +5631,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminHoldOrder"];
         delete?: never;
@@ -5672,7 +5673,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminUnholdOrder"];
         delete?: never;
@@ -5720,7 +5721,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminSetOrderReasonSub"];
         delete?: never;
@@ -5768,7 +5769,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminReassignOrder"];
         delete?: never;
@@ -8525,9 +8526,10 @@ export interface paths {
          *     saves a new draft, so a retry after a timeout may leave one more draft and move
          *     `version_no` on; the extra draft can be removed with DELETE
          *     /admin/v1/commission-rules/{rule_version_id} (adminDeleteCommissionRuleDraft). No money
-         *     moves on saving a draft. Saves a new draft (BR-CALC-22): `effective_from` (+08:00,
-         *     required, BR-CALC-11), `base_version_id` (the published version the draft is drafted on,
-         *     normally the latest; null while the app has no published version), `indirect_enabled`,
+         *     moves on saving a draft. Saves a new draft (BR-CALC-22): `effective_from` (+08:00, or null
+         *     for “takes effect on publishing”; the key is required, BR-CALC-11), `base_version_id`
+         *     (the published version the draft is drafted on, normally the latest; null while the app
+         *     has no published version), `indirect_enabled`,
          *     the rule rows `rules`,
          *     the reserve rows `reserves` and an optional `note` (at most 40 characters; longer → 20001
          *     with `data.fields=[note]`). The server assigns `version_no` (increasing within the app,
@@ -8624,7 +8626,8 @@ export interface paths {
          *     ratio 0–8000; per platform and order type the highest own + direct + indirect ratio plus
          *     the activity bonus at most 8000, indirect ratios counted 0 when `indirect_enabled` is
          *     false) and BR-CALC-11 (effective_from at or after now and later than every published,
-         *     unrevoked version's). Answers 200 with `valid` and every problem found; a problem is not
+         *     unrevoked version's; a draft whose effective_from is null is judged with the first whole
+         *     second not before now). Answers 200 with `valid` and every problem found; a problem is not
          *     an error. Each problem has its `code` (one of the fifteen service checks) and, where it
          *     applies, `platform`, `level` and `order_type`; no free-text detail. Validating does not
          *     change the draft's status and does not store any draft content; it writes one audit
@@ -8738,12 +8741,18 @@ export interface paths {
          *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` (draft again
          *     on the new version and run a new trial, BR-CALC-22); every check of GET …/validation, with `effective_from` at or after the
          *     publishing moment and later than every published, unrevoked version's (BR-CALC-11),
-         *     otherwise 20001 with `data.reason=commission_rule_invalid`; a version that is no longer a
-         *     draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
+         *     otherwise 20001 with `data.reason=commission_rule_invalid` — also for a draft whose
+         *     `effective_from` is null when the second it would get is not later than such a version's
+         *     (one published but not yet in effect, or one published within the same second): it is
+         *     refused, never moved on; a version that is no longer a draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
          *     cannot be computed → 50001.
          *
          *     Publishing sets `status` to published, records the account as `publisher_id` (it may be
          *     the drafter; recorded only, not checked) and `published_at`, and writes an audit record.
+         *     A draft whose `effective_from` is null takes effect on publishing: in the same transaction
+         *     the server sets `effective_from` to the first whole second not before the publishing
+         *     moment (never rounded down), and it is not changed afterwards; a draft that names a time
+         *     keeps it (BR-CALC-11, BR-CALC-22).
          *     The version takes effect at `effective_from` (which may equal the publishing moment) for
          *     orders paid from then on; snapshots already written are not changed (BR-CALC-11). A
          *     published version is never edited; a rollback is a new version. The response is the
@@ -13573,6 +13582,18 @@ export interface components {
             reason_sub?: components["schemas"]["OrderReasonSub"] | null;
             est_rebate_fen: components["schemas"]["NullableFen"];
             /**
+             * Format: int64
+             * @description 实返 / 推广收益 (BR-TEXT-02), the same figure as OrderDetail.actual_fen; absent while the
+             *     order is not credited. Optional: added to an existing /v1 shape (contracts/README rule 8).
+             */
+            actual_fen?: number;
+            /**
+             * Format: int64
+             * @description Clawed back so far (BR-TEXT-02), the same figure as OrderDetail.clawback_fen; absent
+             *     when nothing was clawed back. Optional, as actual_fen.
+             */
+            clawback_fen?: number;
+            /**
              * Format: date-time
              * @description Payment time (the final payment of a pre-sale order); null for a pre-sale order still in
              *     DEPOSIT_PAID (BR-ATTR-25 keeps paid_at for the final payment).
@@ -18205,8 +18226,10 @@ export interface components {
              * Format: date-time
              * @description When the version takes effect (+08:00, BR-CALC-11): orders paid at or after it (to the
              *     second) are split with it, until a later published, unrevoked version takes effect.
+             *     Null only for a draft that takes effect on publishing (BR-CALC-22); a published or
+             *     revoked version always has a value.
              */
-            effective_from: string;
+            effective_from: string | null;
             /**
              * @description The published version the draft was drafted on (BR-CALC-22); null when the app had no
              *     published version then (and for the system seed version). Saving checks only that it
@@ -18295,8 +18318,10 @@ export interface components {
              * Format: date-time
              * @description When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at
              *     or after the publishing moment and later than every published, unrevoked version's.
+             *     Null: it takes effect on publishing — the server sets the first whole second not
+             *     before the publishing moment when the draft is published (BR-CALC-22).
              */
-            effective_from: string;
+            effective_from: string | null;
             /**
              * @description The latest published version the draft is drafted on (BR-CALC-22); null while the app
              *     has no published version. Saving checks only that it is a valid published version
@@ -20787,6 +20812,27 @@ export interface components {
              * @description Union commission rate in basis points; null when the union gave none, and on GET /admin/v1/orders/{order_id} for an account without order.view (D10-1048).
              */
             commission_rate_bp: number | null;
+            /** @description The union's shop id (orders.shop_id); absent when the union gave none (B1-08zzp). */
+            shop_id?: string;
+            /** @description The shop's name as the union reported it (orders.shop_name); absent when it gave none (B1-08zzp). */
+            shop_name?: string;
+            /**
+             * @description The promotion slot the order came through (orders.pid). Absent when unknown, and in
+             *     every response with this detail for an account without order.view (B1-08zzp).
+             */
+            pid?: string;
+            /**
+             * @description The user identifier the union reported with the order, as stored: Pinduoduo
+             *     orders.custom_params, JD orders.sub_union_id, Taobao orders.relation_id. What the
+             *     attribution read, for checking an order without a user. Absent when none was reported,
+             *     and in every response with this detail for an account without order.view (B1-08zzp).
+             */
+            union_user_param?: string;
+            /**
+             * Format: int64
+             * @description The union's service fee of this order (orders.service_fee_fen), already deducted from est_commission_fen; absent when the union gave none (B1-08zzp).
+             */
+            service_fee_fen?: number;
             /**
              * Format: int32
              * @description CAS value of the order row (orders.row_version); the expected_row_version of hold and unhold.

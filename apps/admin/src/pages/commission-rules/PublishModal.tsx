@@ -1,7 +1,7 @@
-// 发布确认：从何时起付款的订单按这一版算、10 元例子、与基准版本的差异、样本影响，再确认。例子和差异都按已保存
-// 的草稿算。提交中与结果未知时不能关闭；没有发布成功的，写明原因和下一步。
+// 发布确认：从何时起付款的订单按这一版算、样本影响，再是 10 元例子、与基准版本的差异；前两样在矮屏上不用滚动
+// 就能看到。例子和差异都按已保存的草稿算。提交中与结果未知时不能关闭；没有发布成功的，写明原因和下一步。
 import { formatYuanAdmin } from '@couli/money';
-import { Alert, Button, Flex, Modal, Table, Typography, type TableColumnsType } from 'antd';
+import { Alert, Button, Flex, Modal, Table, Typography, theme, type TableColumnsType } from 'antd';
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
@@ -10,11 +10,13 @@ import { examplesOf, type ExampleRow, type ExampleShares } from './compare.ts';
 import { DiffSummary } from './DiffSummary.tsx';
 import {
   beijingSecond,
+  effectiveOnPublish,
+  effectiveSecond,
   errorText,
   platformLabel,
   trace6Of,
   versionLabel,
-  type Version,
+  type PublishedVersion,
   type VersionDetail,
 } from './model.ts';
 import { timeLeft, type PublishFailure } from './outcome.ts';
@@ -38,7 +40,7 @@ export interface PublishModalProps {
   readonly base: VersionDetail | undefined;
   readonly record: TrialRecord;
   readonly clock: MarkerClock;
-  readonly onPublished: (version: Version) => void;
+  readonly onPublished: (version: PublishedVersion) => void;
   /** Told at once, so the page behind the dialog is right too. */
   readonly onFailed: (failure: PublishFailure) => void;
   /** Closed; `failure`: why it was not published, when the dialog ended with one. */
@@ -145,23 +147,16 @@ function Confirmation({
       value: <TimeLeft expiresAt={expires_at} clock={clock} />,
     },
   ];
+  const onPublish = effectiveOnPublish(draft);
   return (
     <>
       <Alert
         type="info"
         showIcon
-        message={t.when(beijingSecond(draft.effective_from))}
-        description={t.whenRevoke}
+        message={onPublish ? t.whenOnPublish : t.when(effectiveSecond(draft))}
+        description={onPublish ? t.whenOnPublishRevoke : t.whenRevoke}
       />
       <Facts items={facts} />
-      <Block title={t.exampleTitle}>
-        <Typography.Text>{t.exampleLead}</Typography.Text>
-        <ExampleTable draft={draft} />
-        <Typography.Text type="secondary">{t.exampleFoot}</Typography.Text>
-      </Block>
-      <Block title={base === undefined ? t.diffTitleNone : t.diffTitle(versionLabel(base))}>
-        {differences}
-      </Block>
       <Block title={t.impactTitle(sample_count)}>
         {sample_count === 0 ? (
           <Typography.Text>{t.impactZero}</Typography.Text>
@@ -171,21 +166,30 @@ function Confirmation({
       </Block>
       {draft.indirect_enabled ? <Alert type="warning" showIcon message={t.indirect} /> : null}
       <Typography.Text strong>{t.consequence}</Typography.Text>
+      <Block title={t.exampleTitle}>
+        <Typography.Text>{t.exampleLead}</Typography.Text>
+        <ExampleTable draft={draft} />
+        <Typography.Text type="secondary">{t.exampleFoot}</Typography.Text>
+      </Block>
+      <Block title={base === undefined ? t.diffTitleNone : t.diffTitle(versionLabel(base))}>
+        {differences}
+      </Block>
     </>
   );
 }
 
 function failureText(
   failure: Exclude<PublishFailure, { readonly kind: 'unknown' | 'refused' }>,
-  v: string,
+  draft: VersionDetail,
 ): string {
+  const v = versionLabel(draft);
   switch (failure.kind) {
     case 'baseChanged':
       return t.baseChanged;
     case 'trial':
       return t.lapses[failure.lapse];
     case 'invalid':
-      return t.invalid;
+      return effectiveOnPublish(draft) ? t.invalidOnPublish : t.invalid;
     case 'draft':
       if (failure.ending === 'forbidden') return errors.forbidden;
       return failure.ending === 'gone' ? t.gone(v) : t.stateChanged(v);
@@ -205,6 +209,7 @@ export function PublishModal({
   onRedraft,
   onToList,
 }: PublishModalProps): ReactElement {
+  const { token } = theme.useToken();
   const v = versionLabel(draft);
   const titleRef = useRef<HTMLSpanElement>(null);
   const { trial_id, expires_at } = record.trial;
@@ -353,7 +358,7 @@ export function PublishModal({
       <Alert
         type="warning"
         showIcon
-        message={failureText(phase.failure, v)}
+        message={failureText(phase.failure, draft)}
         description={phase.failure.kind === 'baseChanged' ? t.baseChangedBody(v) : undefined}
       />
     );
@@ -363,7 +368,14 @@ export function PublishModal({
       {...DIALOG_PROPS}
       open
       width={DIALOG.table}
-      styles={{ body: DIALOG_BODY }}
+      styles={{
+        body: DIALOG_BODY,
+        // Longer than a low screen: the line shows that the content goes on under the buttons.
+        footer: {
+          borderTop: `1px solid ${token.colorBorderSecondary}`,
+          paddingTop: token.paddingSM,
+        },
+      }}
       title={
         <span ref={titleRef} tabIndex={-1} style={{ outline: 'none' }}>
           {phase.step === 'unknown' ? t.unknownTitle : t.title(v)}

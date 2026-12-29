@@ -10,6 +10,7 @@ import type {
 } from '../../../../apps/api/src/modules/commission/application/rule-publication.ts';
 import type { AuditPort } from '../../../../apps/api/src/modules/platform/audit/port.ts';
 import { FixedClock } from '../../../../apps/api/src/modules/platform/clock/clock.ts';
+import { requireSeedTime } from '../publish-immediately/fixtures.ts';
 
 // 避免 test 的 TS 工程静态载入 Nest 装饰器图；运行时仍从模块唯一公开出口调用。
 export const service = (await import(
@@ -78,6 +79,7 @@ export async function seedVersion(
 ): Promise<string> {
   const id = randomUUID();
   const app = db.withSchema('app');
+  requireSeedTime(input.effectiveFrom);
   const effective = new Date(options.effective ?? input.effectiveFrom);
   await app
     .insertInto('commission_rule_versions')

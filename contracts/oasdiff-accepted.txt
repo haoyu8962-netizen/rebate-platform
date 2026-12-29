@@ -170,3 +170,12 @@ POST /v1/products/{product_key}/shop/open added the new `mini_program` enum valu
 # is the admin console, which ships with the server and has no old client.
 POST /admin/v1/auth/login added the new `session` enum value to the `data/next` response property for the response status `200`
 POST /admin/v1/auth/password added the new `session` enum value to the `data/next` response property for the response status `200`
+
+# B2-03zd (under D10-557; BR-CALC-11, BR-CALC-22): AdminCommissionRuleVersion effective_from becomes nullable. Null
+# means a draft that takes effect on publishing, so only the list (and the detail, reported as a warning) can answer
+# it. Publish and revoke are listed because they share the schema: they never answer null, since publishing writes the
+# time in the same transaction and commission_rule_versions_effective_from_check requires one on every row that is
+# not a draft. Only /admin/v1/** responses: the console ships with the server and has no old client.
+GET /admin/v1/commission-rules the response property `data/items/items/effective_from` became nullable for the status `200`
+POST /admin/v1/commission-rules/{rule_version_id}/publish the response property `data/effective_from` became nullable for the status `200`
+POST /admin/v1/commission-rules/{rule_version_id}/revoke the response property `data/effective_from` became nullable for the status `200`

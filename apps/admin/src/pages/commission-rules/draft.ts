@@ -72,6 +72,8 @@ export const cellKey = (cell: RatioCell): string =>
   [cell.platform, cell.orderType, cell.level, cell.role].join(':');
 
 export interface DraftForm {
+  /** 「发布后立即生效」: no time is sent, whatever `effectiveFrom` still holds. */
+  readonly onPublish: boolean;
   /** `YYYY-MM-DD HH:mm:ss` in Beijing; '' while it is not chosen. */
   readonly effectiveFrom: string;
   readonly note: string;
@@ -128,7 +130,14 @@ const indirectTextOf = (
 export function formOf(
   contents: VersionContents | undefined,
   base: VersionContents | undefined,
-  { effectiveFrom, note }: { readonly effectiveFrom: string; readonly note: string | null },
+  {
+    effectiveFrom,
+    note,
+  }: {
+    /** Null: it takes effect on publishing. */
+    readonly effectiveFrom: string | null;
+    readonly note: string | null;
+  },
 ): DraftForm {
   const reserves: Record<string, string> = {};
   const ratios: Record<string, string> = {};
@@ -144,7 +153,8 @@ export function formOf(
     }
   }
   return {
-    effectiveFrom,
+    onPublish: effectiveFrom === null,
+    effectiveFrom: effectiveFrom ?? '',
     note: note ?? '',
     indirectEnabled: contents?.indirect_enabled ?? false,
     reserves,
@@ -153,7 +163,10 @@ export function formOf(
 }
 
 export const savedFormOf = (saved: VersionDetail, base: VersionContents | undefined): DraftForm =>
-  formOf(saved, base, { effectiveFrom: beijingSecond(saved.effective_from), note: saved.note });
+  formOf(saved, base, {
+    effectiveFrom: saved.effective_from === null ? null : beijingSecond(saved.effective_from),
+    note: saved.note,
+  });
 
 /** The platforms to fill in: of the base, of the draft, and those the validation asks for. */
 export function editorPlatforms(
@@ -180,6 +193,14 @@ const sameReading = (left: string, right: string): boolean => {
   return (a.kind === 'empty' && b.kind === 'empty') || left === right;
 };
 
+/** Both take effect at the same time: one that is typed but not chosen does not count. */
+export const sameEffective = (left: DraftForm, right: DraftForm): boolean =>
+  left.onPublish === right.onPublish &&
+  (left.onPublish || left.effectiveFrom === right.effectiveFrom);
+
+/** 「指定时间」 without a time: the draft cannot be saved yet. */
+export const lacksTime = (form: DraftForm): boolean => !form.onPublish && form.effectiveFrom === '';
+
 /** How many entries differ from `start`: `5` and `5.00` are the same ratio. */
 export function changedCount(
   form: DraftForm,
@@ -187,7 +208,7 @@ export function changedCount(
   platforms: readonly string[],
 ): number {
   let count = 0;
-  if (form.effectiveFrom !== start.effectiveFrom) count += 1;
+  if (!sameEffective(form, start)) count += 1;
   if (form.note !== start.note) count += 1;
   if (form.indirectEnabled !== start.indirectEnabled) count += 1;
   for (const platform of platforms)
@@ -247,7 +268,7 @@ export function buildRequest(
   baseId: string | null,
   platforms: readonly string[],
 ): BuiltRequest | undefined {
-  if (form.effectiveFrom === '' || checkForm(form, platforms).invalid) return undefined;
+  if (lacksTime(form) || checkForm(form, platforms).invalid) return undefined;
   const reserves: { platform: string; bp: number }[] = [];
   for (const platform of platforms) {
     const reading = readPercent(reserveText(form, platform));
@@ -263,7 +284,7 @@ export function buildRequest(
   const note = form.note.trim();
   return {
     body: {
-      effective_from: effectiveFromOf(form.effectiveFrom),
+      effective_from: form.onPublish ? null : effectiveFromOf(form.effectiveFrom),
       base_version_id: baseId,
       indirect_enabled: form.indirectEnabled,
       // The platforms are those of answers and of the contract's order, so codes it knows.

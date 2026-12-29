@@ -5,10 +5,11 @@ import {
   UnreadableAnswer,
   isBp,
   isDateTime,
+  isPublished,
   isRecord,
   isVersion,
   versionDetailOf,
-  type Version,
+  type PublishedVersion,
   type VersionDetail,
 } from './model.ts';
 
@@ -93,11 +94,11 @@ export function trialOf(data: unknown): Trial {
 }
 
 /** A publication is carried out only when the answer is this version, now published. */
-export function publishedVersionOf(data: unknown, versionId: string): Version {
+export function publishedVersionOf(data: unknown, versionId: string): PublishedVersion {
   if (
     !isVersion(data) ||
     data.rule_version_id !== versionId ||
-    data.status !== 'published' ||
+    !isPublished(data) ||
     !isDateTime(data.effective_from)
   )
     throw new UnreadableAnswer();

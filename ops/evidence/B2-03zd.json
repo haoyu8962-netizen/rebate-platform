@@ -1,0 +1,170 @@
+{
+  "task": "B2-03zd",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "73049d5dae6d0900180db14932fedf3057d0ee03",
+  "red_tests": [
+    "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.300+08:00 才写入首个整秒，回答、库和审计一致",
+    "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.999+08:00 才写入首个整秒，回答、库和审计一致",
+    "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.000+08:00 才写入首个整秒，回答、库和审计一致",
+    "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#2] 同秒第二版校验、试算、发布均拒绝，过界后重新试算才成功",
+    "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#3] 指定时间不回溯，未来版挡住立即发布，旧基准优先报冲突，撤销后可发布",
+    "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#4] 回滚同时撤销发布和生效时间，重新提交两者一起可见",
+    "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#5] 同秒付款的既有和晚到订单用旧版，下一秒起用新版，原快照不变",
+    "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#6] 发布跨过生效秒才提交，边界付款的快照等锁后选新版",
+    "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#7] 发布排在同应用快照之后，取放锁后的发布时刻和首个整秒",
+    "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#8] 两个同基准的留空草稿并发发布，后者因基准变化被拒且零写入",
+    "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#12] 只读账号在列表和详情看到留空草稿的立即生效标记",
+    "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#13] 试算、发布确认与成功提示区分立即和指定时间，列表展示服务端实际时间",
+    "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#14] 允许草稿生效时间为空，但 published 版本时间为空时列表与详情均提示读取失败",
+    "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#14] 允许草稿生效时间为空，但 revoked 版本时间为空时列表与详情均提示读取失败",
+    "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#9] 新建默认指定时间，空时间不能保存，改为立即生效发送完整草稿和显式空值",
+    "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#10] 切换方式保留手填时间，切回原值后不再算有改动",
+    "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#11] 重开留空草稿无改动，待生效冲突给出两条出路并定位生效方式"
+  ],
+  "risk_note": "B2-03zd (BR-CALC-11, BR-CALC-22). A commission rule draft may leave effective_from empty; publishing takes the time after the version lock and writes the first whole second not before it. Contract, column grant (migration 0172), server and admin page together. The database grant cannot be limited to drafts: that a published version is not changed is held by the service (one conditional UPDATE of a draft) and the tests, as for the other columns the application may update. Two fixtures (test/spec/commission/publish/fixtures.ts, test/spec/frontend/admin-commission-rules/fixtures.ts) are declared by exact path in protected_paths, not as scope: support, because their change is only about types and no case turns red at run time when it is taken back. The branch followed main by merge commits up to 013365189: the rule tests sit in 73049d5da on that main, byte for byte those of 87120be63, and the change of this task against main is line for line the one before the merges. The red run was made again on that commit; the 121 database cases were last run by hand on main 18537d66a, after which main brought only what the merge commits name. Not verified: the page against a real server, the test environment. db/schema.sql was extended by hand in the format of pg_dump; db:check in CI compares it.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "73049d5dae6d0900180db14932fedf3057d0ee03",
+      "tree": "7d94cb742a398823efdea071d9d2baa59f3cb819",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T09:30:25Z",
+      "finished_at": "2026-12-29T09:32:43Z",
+      "red_tests": [
+        "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.300+08:00 才写入首个整秒，回答、库和审计一致",
+        "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.999+08:00 才写入首个整秒，回答、库和审计一致",
+        "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.000+08:00 才写入首个整秒，回答、库和审计一致",
+        "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#2] 同秒第二版校验、试算、发布均拒绝，过界后重新试算才成功",
+        "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#3] 指定时间不回溯，未来版挡住立即发布，旧基准优先报冲突，撤销后可发布",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#4] 回滚同时撤销发布和生效时间，重新提交两者一起可见",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#5] 同秒付款的既有和晚到订单用旧版，下一秒起用新版，原快照不变",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#6] 发布跨过生效秒才提交，边界付款的快照等锁后选新版",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#7] 发布排在同应用快照之后，取放锁后的发布时刻和首个整秒",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts > [AC-S2-41#8] 两个同基准的留空草稿并发发布，后者因基准变化被拒且零写入",
+        "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#12] 只读账号在列表和详情看到留空草稿的立即生效标记",
+        "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#13] 试算、发布确认与成功提示区分立即和指定时间，列表展示服务端实际时间",
+        "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#14] 允许草稿生效时间为空，但 published 版本时间为空时列表与详情均提示读取失败",
+        "test/spec/frontend/admin-commission-rules-immediate/display.test.ts > [AC-S2-41#14] 允许草稿生效时间为空，但 revoked 版本时间为空时列表与详情均提示读取失败",
+        "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#9] 新建默认指定时间，空时间不能保存，改为立即生效发送完整草稿和显式空值",
+        "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#10] 切换方式保留手填时间，切回原值后不再算有改动",
+        "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#11] 重开留空草稿无改动，待生效冲突给出两条出路并定位生效方式"
+      ],
+      "expected": [
+        "test/spec/commission/publish-immediately/http.int.test.ts",
+        "test/spec/commission/publish-immediately/transactions.int.test.ts",
+        "test/spec/frontend/admin-commission-rules-immediate/display.test.ts",
+        "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "fd32c30573ad295271bf52a709455d5ab294d1daa4bd200da2901b89ebccb8d6"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "a64ffae047f00f605f6bc5ace987de27f0f2492fd55371d83177289aec8df3e9"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review, read only, no test run by the reviewer; implementation by a Claude session. Round 1 at 520b6dfcb: pass, two S2 on the admin page (wording of the publishing second; the list kept the old version until a manual refresh), both fixed. Round 2 at b31de56fb: pass, one S2 (the success message said it cannot be revoked before it is in effect), fixed. Round 3 at 1a2f983d9: pass, no finding. After it only contracts/oasdiff-accepted.txt, the paths of the ledger and this file changed, no code, contract, migration or test. A further read-only pass at 913459eee looked at that list: pass, no finding; it ran without a registered extra round (the three regular rounds were used up), so it is not counted as a round here. The later merges of main left the change of this task line for line the same and was not reviewed again."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests written by Codex (gpt-6.3-astra) through tools/agent/codex-run.sh --phase test in two passes, without the implementation in its worktree; the second pass fixed type errors and a time comparison. Reviewed by an independent Claude through tools/agent/claude-run.sh, read only: pass, no finding, two S2 out of scope (in_effect in the publishing answer, and the wording after a lost answer, are not asserted). The implementation existed as a draft before the tests were written; the red run is on a tree without it."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/admin-commission-rules/operations.test.ts",
+      "test": "[AC-CT-24zzw#2] 共用版本头、状态枚举和比例范围",
+      "reason": "rule_change",
+      "before": "it('[AC-CT-24zzw#2] 共用版本头、状态枚举和比例范围', () => {\n  const doc = contract();\n  const listData = data(doc, collection, 'get');\n  expect(at(listData, 'properties', 'items', 'items')['$ref']).toBe(versionRef);\n\n  const detailOperation = op(doc, version, 'get');\n  const ok = resolve(doc, at(detailOperation, 'responses', '200'));\n  const envelope = resolve(doc, at(ok, 'content', 'application/json', 'schema'));\n  expect(includesVersionHeader(doc, at(envelope, 'properties', 'data'))).toBe(true);\n  const detail = data(doc, version, 'get');\n  const ruleArrays = propertiesIn(doc, detail, 'rules');\n  const reserveArrays = propertiesIn(doc, detail, 'reserves');\n  expect(ruleArrays).toHaveLength(1);\n  expect(reserveArrays).toHaveLength(1);\n  ratios(doc, object(ruleArrays[0]), object(reserveArrays[0]));\n\n  const header = resolve(doc, at(doc, 'components', 'schemas', versionSchema));\n  required(header, ['version_no']);\n  expect(field(doc, header, 'version_no')).toMatchObject({ type: 'integer', minimum: 1 });\n  note(doc, header);\n  enumField(doc, header, 'status', statuses);\n  const status = at(header, 'properties', 'status');\n  const statusRef = status['$ref'];\n  const binding =\n    typeof statusRef === 'string' && statusRef.startsWith(componentPrefix)\n      ? statusRef.slice(componentPrefix.length)\n      : `${versionSchema}/properties/status`;\n  expect(bindings()[binding]).toBe('commission_rule_status');\n  const fundEnums = at(yaml('contracts/enums/fund.yaml'), 'enums');\n  const statusCatalog = at(fundEnums, 'commission_rule_status', 'values');\n  expect(Object.keys(statusCatalog).toSorted()).toEqual(statuses.toSorted());\n\n  expect(field(doc, header, 'rule_version_id')['type']).toBe('string');\n  for (const name of ['effective_from', 'created_at']) {\n    expect(field(doc, header, name), name).toMatchObject(dateTime);\n  }\n  for (const name of ['indirect_enabled', 'in_effect']) {\n    expect(field(doc, header, name), name).toMatchObject({ type: 'boolean' });\n  }\n  for (const name of ['base_version_id', 'drafter_id', 'publisher_id']) {\n    accepts(doc, field(doc, header, name), [null, versionId], [1, false, {}]);\n  }\n  for (const name of ['published_at', 'revoked_at']) {\n    accepts(doc, field(doc, header, name), [null, timestamp], [1, false, 'not-a-date']);\n  }\n  const drafter = String(field(doc, header, 'drafter_id')['description']);\n  expect(drafter).toMatch(/null/i);\n  expect(drafter).toMatch(/系统.{0,10}种子|system[- ]seed|seed(?:ed)?\\s+version/i);\n});",
+      "after": "it('[AC-CT-24zzw#2] 共用版本头、状态枚举和比例范围', () => {\n  const doc = contract();\n  const listData = data(doc, collection, 'get');\n  expect(at(listData, 'properties', 'items', 'items')['$ref']).toBe(versionRef);\n\n  const detailOperation = op(doc, version, 'get');\n  const ok = resolve(doc, at(detailOperation, 'responses', '200'));\n  const envelope = resolve(doc, at(ok, 'content', 'application/json', 'schema'));\n  expect(includesVersionHeader(doc, at(envelope, 'properties', 'data'))).toBe(true);\n  const detail = data(doc, version, 'get');\n  const ruleArrays = propertiesIn(doc, detail, 'rules');\n  const reserveArrays = propertiesIn(doc, detail, 'reserves');\n  expect(ruleArrays).toHaveLength(1);\n  expect(reserveArrays).toHaveLength(1);\n  ratios(doc, object(ruleArrays[0]), object(reserveArrays[0]));\n\n  const header = resolve(doc, at(doc, 'components', 'schemas', versionSchema));\n  required(header, ['version_no']);\n  expect(field(doc, header, 'version_no')).toMatchObject({ type: 'integer', minimum: 1 });\n  note(doc, header);\n  enumField(doc, header, 'status', statuses);\n  const status = at(header, 'properties', 'status');\n  const statusRef = status['$ref'];\n  const binding =\n    typeof statusRef === 'string' && statusRef.startsWith(componentPrefix)\n      ? statusRef.slice(componentPrefix.length)\n      : `${versionSchema}/properties/status`;\n  expect(bindings()[binding]).toBe('commission_rule_status');\n  const fundEnums = at(yaml('contracts/enums/fund.yaml'), 'enums');\n  const statusCatalog = at(fundEnums, 'commission_rule_status', 'values');\n  expect(Object.keys(statusCatalog).toSorted()).toEqual(statuses.toSorted());\n\n  expect(field(doc, header, 'rule_version_id')['type']).toBe('string');\n  required(header, ['effective_from']);\n  accepts(doc, field(doc, header, 'effective_from'), [null, timestamp], [1, false, 'not-a-date']);\n  expect(field(doc, header, 'created_at'), 'created_at').toMatchObject(dateTime);\n  for (const name of ['indirect_enabled', 'in_effect']) {\n    expect(field(doc, header, name), name).toMatchObject({ type: 'boolean' });\n  }\n  for (const name of ['base_version_id', 'drafter_id', 'publisher_id']) {\n    accepts(doc, field(doc, header, name), [null, versionId], [1, false, {}]);\n  }\n  for (const name of ['published_at', 'revoked_at']) {\n    accepts(doc, field(doc, header, name), [null, timestamp], [1, false, 'not-a-date']);\n  }\n  const drafter = String(field(doc, header, 'drafter_id')['description']);\n  expect(drafter).toMatch(/null/i);\n  expect(drafter).toMatch(/系统.{0,10}种子|system[- ]seed|seed(?:ed)?\\s+version/i);\n});",
+      "br": ["BR-CALC-11", "BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: the version header effective_from back to a plain date-time string",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-commission-rules/operations.test.ts",
+      "test": "[AC-CT-24zzw#3] 起草的必填字段和六类保存异常",
+      "reason": "rule_change",
+      "before": "it('[AC-CT-24zzw#3] 起草的必填字段和六类保存异常', () => {\n  const doc = contract();\n  const schema = body(doc, collection);\n  required(schema, ['effective_from', 'base_version_id', 'indirect_enabled', 'rules', 'reserves']);\n  expect(list(schema['required'])).not.toContain('note');\n  expect(field(doc, schema, 'effective_from')).toMatchObject(dateTime);\n  ratios(doc, field(doc, schema, 'rules'), field(doc, schema, 'reserves'));\n  note(doc, schema);\n  // 缺整行规则和预留是校验问题，仍可保存草稿。\n  const incomplete = {\n    effective_from: timestamp,\n    base_version_id: null,\n    indirect_enabled: false,\n    rules: [],\n    reserves: [],\n  };\n  accepts(doc, schema, [incomplete, { ...incomplete, note: null }], []);\n  const rule = {\n    platform: 'taobao',\n    level: 'L1',\n    order_type: 'self',\n    r_own_bp: 500,\n    r_direct_bp: 200,\n    r_indirect_bp: 0,\n  };\n  const reserve = { platform: 'taobao', reserve_bp: 100 };\n  const draft = { ...incomplete, rules: [rule], reserves: [reserve] };\n  accepts(\n    doc,\n    schema,\n    [draft],\n    [\n      { ...draft, rules: [{ ...rule, order_type: 'shared' }] },\n      { ...draft, rules: [{ ...rule, level: 4 }] },\n      { ...draft, rules: [without(rule, 'platform')] },\n      { ...draft, reserves: [without(reserve, 'platform')] },\n    ],\n  );\n\n  const desc = wording(description(doc, collection));\n  expect(desc).toMatch(/20001/i);\n  expect(desc).toContain('commission_rule_invalid');\n  expect(desc).toMatch(/\\bonly\\b|仅|只/i);\n  for (const diagnosis of [\n    /unknown[ _-]+platform|未知平台/i,\n    /duplicate[ _-]+rules?|重复规则|规则重复/i,\n    /duplicate[ _-]+reserves?|重复预留|预留重复/i,\n    /ratio[ _-]+out[ _-]+of[ _-]+range|(?:分佣)?比例越界|比例超[出过]|out-of-range (?:rule )?ratios?/i,\n    /reserve[ _-]+out[ _-]+of[ _-]+range|预留(?:比例)?越界|预留(?:比例)?超[出过]|out-of-range reserves?/i,\n    /invalid[ _-]+effective[ _-]+from|非法生效时间|生效时间非法|invalid effective (?:time|timestamp|date)/i,\n  ]) {\n    expect(desc).toMatch(diagnosis);\n  }\n  const saved = /(?:other|remaining).{0,80}(?:sav|stor|persist)|其余.{0,20}(保存|照存|落库)/i;\n  expect(desc).toMatch(saved);\n  expect(desc).toMatch(/validat|校验/i);\n  const trialAndPublish =\n    /(?:trial|试算).{0,100}(?:publish|发布)|(?:publish|发布).{0,100}(?:trial|试算)/i;\n  expect(desc).toMatch(trialAndPublish);\n  expect(desc).toMatch(/reject|block|拒|拦/i);\n  expect(desc).not.toMatch(/不合规不落库/);\n});",
+      "after": "it('[AC-CT-24zzw#3] 起草的必填字段和六类保存异常', () => {\n  const doc = contract();\n  const schema = body(doc, collection);\n  required(schema, ['effective_from', 'base_version_id', 'indirect_enabled', 'rules', 'reserves']);\n  expect(list(schema['required'])).not.toContain('note');\n  accepts(doc, field(doc, schema, 'effective_from'), [null, timestamp], [1, false, 'not-a-date']);\n  ratios(doc, field(doc, schema, 'rules'), field(doc, schema, 'reserves'));\n  note(doc, schema);\n  // 缺整行规则和预留是校验问题，仍可保存草稿。\n  const incomplete = {\n    effective_from: timestamp,\n    base_version_id: null,\n    indirect_enabled: false,\n    rules: [],\n    reserves: [],\n  };\n  accepts(doc, schema, [incomplete, { ...incomplete, note: null }], []);\n  const rule = {\n    platform: 'taobao',\n    level: 'L1',\n    order_type: 'self',\n    r_own_bp: 500,\n    r_direct_bp: 200,\n    r_indirect_bp: 0,\n  };\n  const reserve = { platform: 'taobao', reserve_bp: 100 };\n  const draft = { ...incomplete, rules: [rule], reserves: [reserve] };\n  accepts(\n    doc,\n    schema,\n    [draft, { ...draft, effective_from: null }],\n    [\n      without(draft, 'effective_from'),\n      { ...draft, rules: [{ ...rule, order_type: 'shared' }] },\n      { ...draft, rules: [{ ...rule, level: 4 }] },\n      { ...draft, rules: [without(rule, 'platform')] },\n      { ...draft, reserves: [without(reserve, 'platform')] },\n    ],\n  );\n\n  const desc = wording(description(doc, collection));\n  expect(desc).toMatch(/20001/i);\n  expect(desc).toContain('commission_rule_invalid');\n  expect(desc).toMatch(/\\bonly\\b|仅|只/i);\n  for (const diagnosis of [\n    /unknown[ _-]+platform|未知平台/i,\n    /duplicate[ _-]+rules?|重复规则|规则重复/i,\n    /duplicate[ _-]+reserves?|重复预留|预留重复/i,\n    /ratio[ _-]+out[ _-]+of[ _-]+range|(?:分佣)?比例越界|比例超[出过]|out-of-range (?:rule )?ratios?/i,\n    /reserve[ _-]+out[ _-]+of[ _-]+range|预留(?:比例)?越界|预留(?:比例)?超[出过]|out-of-range reserves?/i,\n    /invalid[ _-]+effective[ _-]+from|非法生效时间|生效时间非法|invalid effective (?:time|timestamp|date)/i,\n  ]) {\n    expect(desc).toMatch(diagnosis);\n  }\n  const saved = /(?:other|remaining).{0,80}(?:sav|stor|persist)|其余.{0,20}(保存|照存|落库)/i;\n  expect(desc).toMatch(saved);\n  expect(desc).toMatch(/validat|校验/i);\n  const trialAndPublish =\n    /(?:trial|试算).{0,100}(?:publish|发布)|(?:publish|发布).{0,100}(?:trial|试算)/i;\n  expect(desc).toMatch(trialAndPublish);\n  expect(desc).toMatch(/reject|block|拒|拦/i);\n  expect(desc).not.toMatch(/不合规不落库/);\n});",
+      "br": ["BR-CALC-11", "BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "contracts/openapi.yaml: effective_from of the draft request back to a plain date-time string",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/db/commission/rules/permissions.int.test.ts",
+      "test": "[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改",
+      "retitle_to": "[AC-B2-01d#13] versions 只授台账六列与草稿生效时间 UPDATE，开关等内容列不可修改",
+      "reason": "rule_change",
+      "before": "it('[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  const actor = await admin(h.app, String(parent['app_id']));\n  const values: Record<string, unknown> = {\n    status: 'published',\n    publisher_id: actor,\n    published_at: new Date('2031-12-02T00:00:00+08:00'),\n    revoked_at: new Date('2031-12-03T00:00:00+08:00'),\n    indirect_approver_id: actor,\n    indirect_approved_at: new Date('2031-12-01T01:00:00+08:00'),\n  };\n  for (const field of UPDATE_COLUMNS) {\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${values[field]}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('ok');\n  }\n  for (const field of ['effective_from', 'indirect_enabled']) {\n    const value = field === 'effective_from' ? new Date('2033-01-01T00:00:00+08:00') : true;\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${value}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('42501');\n  }\n  const stored = await sql`SELECT * FROM app.commission_rule_versions\n    WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app);\n  expect(stored.rows).toEqual([\n    expect.objectContaining({\n      ...parent,\n      indirect_enabled: false,\n      ...values,\n    }),\n  ]);\n  for (const { name } of await columns(h.app, VERSION)) {\n    const grant = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n      'couli_app', 'app.commission_rule_versions', ${name}, 'UPDATE') AS allowed`.execute(h.app);\n    expect(grant.rows, name).toEqual([\n      { allowed: UPDATE_COLUMNS.includes(name) || name === 'deleted_at' },\n    ]);\n  }\n});",
+      "after": "it('[AC-B2-01d#13] versions 只授台账六列与草稿生效时间 UPDATE，开关等内容列不可修改', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  const actor = await admin(h.app, String(parent['app_id']));\n  const values: Record<string, unknown> = {\n    status: 'published',\n    effective_from: new Date('2033-01-01T00:00:00+08:00'),\n    publisher_id: actor,\n    published_at: new Date('2031-12-02T00:00:00+08:00'),\n    revoked_at: new Date('2031-12-03T00:00:00+08:00'),\n    indirect_approver_id: actor,\n    indirect_approved_at: new Date('2031-12-01T01:00:00+08:00'),\n  };\n  for (const field of [...UPDATE_COLUMNS, 'effective_from']) {\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${values[field]}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('ok');\n  }\n  expect(\n    await sqlState(\n      sql`UPDATE app.commission_rule_versions\n      SET indirect_enabled = true\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n    ),\n    'indirect_enabled',\n  ).toBe('42501');\n  const stored = await sql`SELECT * FROM app.commission_rule_versions\n    WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app);\n  expect(stored.rows).toEqual([\n    expect.objectContaining({\n      ...parent,\n      indirect_enabled: false,\n      ...values,\n    }),\n  ]);\n  for (const { name } of await columns(h.app, VERSION)) {\n    const grant = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n      'couli_app', 'app.commission_rule_versions', ${name}, 'UPDATE') AS allowed`.execute(h.app);\n    const allowed =\n      UPDATE_COLUMNS.includes(name) || name === 'deleted_at' || name === 'effective_from';\n    expect(grant.rows, name).toEqual([{ allowed }]);\n  }\n});",
+      "br": ["BR-CALC-11", "BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "migration 0172 without its GRANT UPDATE (effective_from)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/db/commission/rules/permissions.int.test.ts",
+      "test": "[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝",
+      "reason": "rule_change",
+      "before": "it('[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  for (const table of TABLES) {\n    const row = table === VERSION ? parent : table === RULE ? ruleRow(parent) : reserveRow(parent);\n    if (table !== VERSION) expect(await sqlState(insert(h.app, table, row))).toBe('ok');\n    const stored = await sql`SELECT * FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly);\n    expect(stored.rows).toEqual([expect.objectContaining(row)]);\n    expect(await sqlState(insert(h.readonly, table, row))).toBe('42501');\n    expect(\n      await sqlState(\n        sql`UPDATE ${sql.table(`app.${table}`)} SET app_id = app_id\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    expect(\n      await sqlState(\n        sql`DELETE FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    for (const role of ['couli_app', 'couli_readonly']) {\n      for (const { name } of await columns(h.app, table)) {\n        const allowed =\n          role === 'couli_app' &&\n          table === VERSION &&\n          (UPDATE_COLUMNS.includes(name) || name === 'deleted_at');\n        const result = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'UPDATE') AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${name}/UPDATE`).toEqual([{ allowed }]);\n        const inserting = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'INSERT') AS allowed`.execute(h.app);\n        expect(inserting.rows, `${role}/${table}/${name}/INSERT`).toEqual([\n          { allowed: role === 'couli_app' },\n        ]);\n      }\n      for (const privilege of ['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'UPDATE', 'INSERT']) {\n        const allowed = role === 'couli_app' && privilege === 'INSERT';\n        const result = await sql<{ allowed: boolean }>`SELECT has_table_privilege(\n          ${role}, ${`app.${table}`}, ${privilege}) AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${privilege}`).toEqual([{ allowed }]);\n      }\n    }\n  }\n});",
+      "after": "it('[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  for (const table of TABLES) {\n    const row = table === VERSION ? parent : table === RULE ? ruleRow(parent) : reserveRow(parent);\n    if (table !== VERSION) expect(await sqlState(insert(h.app, table, row))).toBe('ok');\n    const stored = await sql`SELECT * FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly);\n    expect(stored.rows).toEqual([expect.objectContaining(row)]);\n    expect(await sqlState(insert(h.readonly, table, row))).toBe('42501');\n    expect(\n      await sqlState(\n        sql`UPDATE ${sql.table(`app.${table}`)} SET app_id = app_id\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    expect(\n      await sqlState(\n        sql`DELETE FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    for (const role of ['couli_app', 'couli_readonly']) {\n      for (const { name } of await columns(h.app, table)) {\n        const allowed =\n          role === 'couli_app' &&\n          table === VERSION &&\n          (UPDATE_COLUMNS.includes(name) || name === 'deleted_at' || name === 'effective_from');\n        const result = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'UPDATE') AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${name}/UPDATE`).toEqual([{ allowed }]);\n        const inserting = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'INSERT') AS allowed`.execute(h.app);\n        expect(inserting.rows, `${role}/${table}/${name}/INSERT`).toEqual([\n          { allowed: role === 'couli_app' },\n        ]);\n      }\n      for (const privilege of ['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'UPDATE', 'INSERT']) {\n        const allowed = role === 'couli_app' && privilege === 'INSERT';\n        const result = await sql<{ allowed: boolean }>`SELECT has_table_privilege(\n          ${role}, ${`app.${table}`}, ${privilege}) AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${privilege}`).toEqual([{ allowed }]);\n      }\n    }\n  }\n});",
+      "br": ["BR-CALC-11", "BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "migration 0172 without its GRANT UPDATE (effective_from)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "e8005e336c07b7133dc62dc0030b91d3498b847c",
+    "specs": "901990c45fd692d2e95f56ad361b7d840aed25de"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

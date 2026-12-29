@@ -10,6 +10,7 @@ import {
 } from 'kysely';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FixedClock, type AuditPort, type Clock } from '../../platform/index.ts';
+import { sampleDigest } from '../domain/rule-trial.ts';
 import {
   RulePublicationError,
   createDraft,
@@ -1082,4 +1083,152 @@ it('[AC-B2-03l-UNIT#24] 试算两条读样本语句都按请求时刻截止 crea
   ]);
   expect(log.some((sql) => sql.startsWith('update'))).toBe(false);
   expect(append).not.toHaveBeenCalled();
+});
+
+// ---- B2-03zd: a draft without effective_from takes effect on publishing (BR-CALC-11 / 22) ----
+
+const immediateDraft = versionRow({
+  rule_version_id: 'draft',
+  effective_from: null,
+  base_version_id: 'base',
+});
+
+/**
+ * Validation, trial and publish of `row` over `live`, no sample orders: the trial is made at
+ * `trialAt`; the parameters of every version update are kept.
+ */
+function immediateResponder(
+  row: Record<string, unknown>,
+  live: Record<string, unknown>[],
+  updates: { sql: string; parameters: readonly unknown[] }[],
+  trialAt = new Date(NOW),
+): Responder {
+  const from = new Date(trialAt.getTime() - 7 * 86_400_000);
+  return (query) => {
+    const { sql, parameters } = query;
+    if (sql.startsWith('update "app"."commission_rule_versions"')) {
+      updates.push({ sql, parameters });
+      return [{ ...row, status: 'published' }];
+    }
+    if (sql.includes('"commission_rule_trials"')) {
+      return [
+        {
+          trial_id: TRIAL_ID,
+          app_id: APP,
+          rule_version_id: 'draft',
+          base_version_id: row['base_version_id'],
+          sample_from: from,
+          sample_to: trialAt,
+          sample_count: 0,
+          sample_hash: sampleDigest({
+            fromMs: from.getTime(),
+            toMs: trialAt.getTime(),
+            splits: [],
+            amounts: [],
+          }),
+          report: {},
+          created_by: 'trialist',
+          created_at: trialAt,
+        },
+      ];
+    }
+    if (sql.includes('"commission_rules"')) return rules(0);
+    if (sql.includes('"commission_rule_reserves"')) {
+      return PLATFORMS.map((platform) => ({ platform, reserve_bp: 0 }));
+    }
+    if (sql.includes('"commission_rule_versions"')) return [...live, row];
+    return [];
+  };
+}
+
+const publishDraft = (db: Kysely<DB>, d: RulePublicationDependencies) =>
+  db
+    .transaction()
+    .execute((tx) =>
+      publish(
+        tx,
+        { appId: APP, actor: { adminUserId: 'p' }, draftId: 'draft', trialId: TRIAL_ID },
+        d,
+      ),
+    );
+
+it('[AC-B2-03zd-UNIT#1] 起草 effective_from 为 null：照存 null，不当成无效时刻', async () => {
+  const inserted: unknown[][] = [];
+  const respond = draftResponder(1, inserted);
+  const db = await fakeDb((q) => {
+    if (q.sql.startsWith('select *')) {
+      return [versionRow({ rule_version_id: inserted[0]?.[0], effective_from: null })];
+    }
+    if (/^select .*"commission_rule(s|_reserves)"/.test(q.sql)) return [];
+    return respond(q);
+  }, []);
+  const { runner, append } = runnerOf(db, new FixedClock(NOW));
+  const saved = await runner.create({ ...completeDraftInput, effectiveFrom: null });
+  expect(saved.row.effective_from).toBeNull();
+  // insertDraft's values: version id, app, status, effective_from, …
+  expect(inserted).toHaveLength(1);
+  expect(inserted[0]?.slice(1, 4)).toEqual([APP, 'draft', null]);
+  expect(append).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['2030-06-12T12:00:03.300+08:00', '2030-06-12T12:00:04+08:00'],
+  ['2030-06-12T12:00:03.001+08:00', '2030-06-12T12:00:04+08:00'],
+  ['2030-06-12T12:00:03.000+08:00', '2030-06-12T12:00:03+08:00'],
+])(
+  '[AC-B2-03zd-UNIT#2] 留空草稿在 %s 取得锁后发布：同一条更新写入首个整秒 %s',
+  async (lockedAt, effective) => {
+    const clock = new FixedClock(NOW);
+    const updates: { sql: string; parameters: readonly unknown[] }[] = [];
+    const wait = Date.parse(lockedAt) - Date.parse(NOW);
+    const db = await lockWaitingDb(
+      immediateResponder(immediateDraft, [base], updates),
+      clock,
+      wait,
+      [],
+    );
+    await publishDraft(db, deps(undefined, clock).deps);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.sql).toMatch(
+      /set "status" = \$1, "publisher_id" = \$2, "published_at" = \$3, "effective_from" = \$4 where/,
+    );
+    expect(updates[0]?.parameters.slice(0, 4)).toEqual([
+      'published',
+      'p',
+      new Date(lockedAt),
+      new Date(effective),
+    ]);
+  },
+);
+
+it('[AC-B2-03zd-UNIT#3] 填了时间的草稿发布不写 effective_from；已过该时刻仍拒绝', async () => {
+  const updates: { sql: string; parameters: readonly unknown[] }[] = [];
+  const timed = { ...immediateDraft, effective_from: new Date('2030-06-12T12:00:05+08:00') };
+  const db = await fakeDb(immediateResponder(timed, [base], updates), []);
+  await publishDraft(db, deps().deps);
+  expect(updates).toHaveLength(1);
+  expect(updates[0]?.sql.split(' where ')[0]).not.toContain('effective_from');
+
+  updates.length = 0;
+  const late = deps(undefined, new FixedClock('2030-06-12T12:00:06+08:00')).deps;
+  await expectCode(publishDraft(db, late), 'EFFECTIVE_BEFORE_PUBLISH');
+  expect(updates).toEqual([]);
+});
+
+it.each([
+  ['同一秒内刚发布的版本', '2030-06-12T12:00:04+08:00'],
+  ['还没到生效时间的版本', '2030-06-20T00:00:00+08:00'],
+])('[AC-B2-03zd-UNIT#4] 已有%s：留空草稿校验、试算、发布都拒绝，不顺延', async (_name, at) => {
+  const updates: { sql: string; parameters: readonly unknown[] }[] = [];
+  const live = { ...base, effective_from: new Date(at) };
+  const db = await fakeDb(immediateResponder(immediateDraft, [live], updates), []);
+  const { deps: d } = deps(undefined, new FixedClock('2030-06-12T12:00:03.300+08:00'));
+  const result = await db.transaction().execute((tx) => validateDraft(tx, context, d));
+  expect(problemsOf(result)).toEqual([{ code: 'effective_not_increasing' }]);
+  await expectCode(
+    db.transaction().execute((tx) => runTrial(tx, context, d)),
+    'EFFECTIVE_NOT_INCREASING',
+  );
+  await expectCode(publishDraft(db, d), 'EFFECTIVE_NOT_INCREASING');
+  expect(updates).toEqual([]);
 });

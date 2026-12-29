@@ -1,0 +1,79 @@
+id: B1-08zzp
+repo: rebate-platform
+title: '订单展示信息补全：联盟回传的商品标题、图片、店铺名、件数、佣金比例入库；后台详情补店铺、推广位、联盟用户标识与服务费；用户列表补实返金额（F-ADM-05、BR-TEXT-02）'
+type: impl
+# 2026-12-29 入账。负责人当日原话：「应该像一个正常的管理后台那样，以及用户订单详情列表展示的哪些信息 请你研究充分且必要的开发方案，
+#   确保用合理的复杂度/性能代价 完成这个订单相关问题的开发或者修复，并让 gpt 6.3 轻度 来对抗 review测试验收」。
+# 起因：orders 早有 title、image_url、commission_rate_bp 三列，后台与三端都读，入库从没写过，订单只剩一个商品 ID；拼多多、淘宝的件数同样没写。
+# 做：① 三家适配器把展示字段放进 UnionOrder.display，值不合格只当没有、不丢单；不进内容哈希，旧订单不会因此整批更新。
+#   ② 首次入库写；之后标题、图片、店铺名、件数只补空列，已有值不覆盖；佣金比例跟着联盟最新值变（负责人 2026-12-29：订单没完结前
+#     联盟随时会改金额，平台要自动跟着变）。报文没带不清空；内容没变的报文写这几列时不动版本与历史，没有要写的不发 SQL。
+#   ③ 加一列 orders.shop_name（迁移 0172，可空、无默认、不锁表重写）。④ 后台详情接口加五个可选字段，抽屉写出原因。
+#   ⑤ 用户列表的已结算订单带 actual_fen、clawback_fen，与详情同一个数。三端首次载入列表能读这两个键；
+#     从详情返回后替换该行时，iOS 与 Android 会保留旧金额、鸿蒙会丢掉金额，客户端各自补（只读代码得出）。
+#   ⑥ 个人信息副本里的分享单不给标题、订单号打码（BR-TEXT-02 任何出口、BR-ID-40）：标题以前从没入库，这次起会有值。
+#     这个读口分不出是不是同款，所以同款分享单也不给标题，比规则从严。
+#   ⑦ 分享单按标题搜索时，有没有下一页只看还有没有可展示的单，不受被剔除的「其他商品」影响（BR-TEXT-02「查不到与不存在不区分」）。
+# 不做：比价标识（BR-CALC-16：CAP-PDD-04 登记前不置位）、拼多多审核失败原文（BR-TEXT-05 细则：样本到手再定）、原始报文页（04 §11 没有权限点）、
+#   列表默认列（BR-ID-46）、购买类型与两个依据的中文名（BR-TEXT-25 取值表里没有，照旧显示编码）、店铺筛选与导出（F1-07ef）、商品键推导开关（BR-PROD-03）。已退件数不由任何字段推算，退款与分佣判断不变。
+# 分工：规则测试由 Codex（gpt-6.3-astra，low）在没有实现的副本上先写，副本只有契约、迁移与类型；实现由 Claude 写；
+#   实现的对抗评审由同一型号另开的新会话做，规则测试由没有参与实现的 Claude 会话评。
+refs: [BR-FUND-03, BR-TEXT-02, BR-ID-40, BR-ID-46]
+refs_hash:
+  BR-FUND-03: 79c4dd948e09
+  BR-TEXT-02: 77191d0d2e98
+  BR-ID-40: 032e568e1173
+  BR-ID-46: 2afd75e36271
+deps: [B1-10i, B1-38c]
+paths:
+  - 'apps/api/src/modules/union/**'
+  - 'apps/api/src/modules/orders/**'
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/admin/src/pages/orders/**'
+  - 'apps/admin/src/texts/orders.ts'
+  - 'apps/admin/src/components/product-cell/ProductCell.tsx'
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts' # 生成物
+  - 'db/migrations/0172_orders-shop-name.sql'
+  - 'db/schema.sql' # 生成物
+  - 'packages/db/src/db.gen.ts' # 生成物
+  - 'test/spec/orders/rights-port/kit.ts' # order() 字面量末尾补一行新列，与 db.gen.ts 同在实现之后（同 B1-08zzi 先例）
+  - 'test/spec/contracts/orders-quantity/baseline.ts' # 列表契约的结构基准补两个可选字段，与契约同在实现之后（同 CT-24zx 先例）
+  - 'specs/union/{pdd,jd,taobao}.md'
+test_paths:
+  - 'test/spec/orders/order-display/**' # 新建
+  - 'test/spec/frontend/admin-order-display/**' # 新建
+  - 'test/spec/union/jd-orders/mapping.test.ts'
+  - 'test/spec/orders/admin-orders-read/privacy.int.test.ts'
+  - 'test/spec/orders/rights-port/kit.ts'
+  - 'test/spec/contracts/orders-quantity/baseline.ts'
+modify_existing:
+  - file: 'test/spec/union/jd-orders/mapping.test.ts'
+    test: '[AC-B1-04zb#60] 报文额外字段不进 DTO：不 spread、不映射图片，平台专属键不补'
+    reason: rule_change
+    br: [BR-TEXT-02]
+    note: 'AC-B1-04zb#60 原要求标题与图片不进 DTO；列表与详情要显示商品标题和图片（BR-TEXT-02、规划/04 §3.2 orders.image_url），改为只允许出现在 display 里，其余额外字段照旧不进'
+  - file: 'test/spec/orders/admin-orders-read/privacy.int.test.ts'
+    test: '[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_id、custom_params、商品与店铺明细）'
+    reason: rule_change
+    br: [BR-ID-46]
+    note: 'AC-B1-10i#44 原要求推广位、店铺、联盟用户标识都不下发；后台要能核对订单归谁、从哪个推广位来（F-ADM-05），改为只有详情下发推广位、店铺与一个联盟用户标识，列表、日志、点击记录与原始报文照旧不含'
+  - file: 'test/spec/orders/rights-port/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-02]
+    note: 'orders 新增 shop_name 列，夹具按 AC-B1-08zzi#11 与表列一致，补一行 null（0161 加列时同样处理）'
+  - file: 'test/spec/contracts/orders-quantity/baseline.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-02]
+    note: '列表项契约新增可选的 actual_fen、clawback_fen（BR-TEXT-02 已结算行显示实返与扣回），结构基准末尾补同样两行，其余结构与断言不变（同 CT-24zx、CT-26p 先例）'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/orders/order-display/**'
+  - 'test/spec/frontend/admin-order-display/**'
+status: done
+pr: 1428

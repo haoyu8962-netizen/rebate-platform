@@ -64,6 +64,14 @@ export interface AdminOrderDetailRow extends AdminOrderRow {
   readonly row_version: number;
   readonly link_id: string | null;
   readonly booked_base_fen: bigint | null;
+  /** B1-08zzp: where the order came from and what the union deducted; detail only. */
+  readonly shop_id: string | null;
+  readonly shop_name: string | null;
+  readonly pid: string | null;
+  readonly custom_params: string | null;
+  readonly sub_union_id: string | null;
+  readonly relation_id: string | null;
+  readonly service_fee_fen: bigint | null;
 }
 
 export interface AdminOrderHistoryRow {
@@ -135,6 +143,13 @@ const DETAIL_COLUMNS = [
   'row_version',
   'link_id',
   'booked_base_fen',
+  'shop_id',
+  'shop_name',
+  'pid',
+  'custom_params',
+  'sub_union_id',
+  'relation_id',
+  'service_fee_fen',
 ] as const;
 
 type OrdersScope = ExpressionBuilder<DB, 'orders'>;

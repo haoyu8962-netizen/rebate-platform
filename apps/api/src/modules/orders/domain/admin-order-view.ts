@@ -8,15 +8,18 @@ import { holdsPoint, type AdminFieldAccess } from './admin-claim-view.ts';
 /**
  * adminGetOrder (D10-1048 ②; BR-TEXT-08 internal note): last_hold_note, commission_rate_bp and
  * commission_split.reserve_bp are null for an account without order.view; the amounts, the enums
- * and the beneficiaries' shares are untouched.
+ * and the beneficiaries' shares are untouched. B1-08zzp: pid and union_user_param are left out.
  */
 export function blankAdminOrderDetail(
   detail: Schema<'AdminOrderDetail'>,
   access: AdminFieldAccess,
 ): Schema<'AdminOrderDetail'> {
   if (holdsPoint(access, 'order.view')) return detail;
+  const { pid: _pid, union_user_param: _param, ...shown } = detail;
+  void _pid;
+  void _param;
   return {
-    ...detail,
+    ...shown,
     last_hold_note: null,
     commission_rate_bp: null,
     commission_split:
