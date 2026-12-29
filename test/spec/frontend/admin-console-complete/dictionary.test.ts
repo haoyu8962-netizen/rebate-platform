@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
@@ -366,8 +366,22 @@ it.each([
   FLOW_TIMEOUT,
 );
 
+/** The order found: its row of a table, or all of the result that has no box to write in. */
+function foundOrder(form: HTMLElement, title: string): Element {
+  const cell = [...form.querySelectorAll('*')].findLast((node) => text(node).includes(title));
+  expect(cell, `order ${title}`).toBeDefined();
+  const inTable = cell!.closest('thead + tbody > tr');
+  if (inTable !== null) return inTable;
+  const boxes = 'textarea, input:not([type="radio"]):not([type="checkbox"])';
+  let row = cell!;
+  while (row.parentElement !== null && row.parentElement.querySelector(boxes) === null) {
+    row = row.parentElement;
+  }
+  return row;
+}
+
 it(
-  '[AC-F1-10n-NAMES#7] 代登记时查到的订单：返利状态显示字典里的名字；平台与返利状态不写页面自带的名字，也不把有名字的编码直接摆出来',
+  '[AC-F1-10n-NAMES#7] 代登记时查到的订单：这一行的平台与返利状态都显示字典里的名字，不写页面自带的名字，也不把有名字的编码直接摆出来',
   async () => {
     const server = createServer(
       { permissions: ['risk.appeal', 'order.view'] },
@@ -378,7 +392,9 @@ it(
     await type(form, /订单号/, SUB_ORDER_ID);
     await press('查找', form);
     await seen('降噪蓝牙耳机', form);
-    expectNamed(form, `rebate_status.${ORDER.rebate_status}`);
+    const row = foundOrder(form, '降噪蓝牙耳机');
+    expectNamed(row, `platform.${ORDER.platform}`);
+    expectNamed(row, `rebate_status.${ORDER.rebate_status}`);
     const shown = pieces(form).join(' ');
     for (const key of [`platform.${ORDER.platform}`, `rebate_status.${ORDER.rebate_status}`]) {
       expect(shown, key).not.toContain(dictionary.real[key]);
@@ -461,6 +477,18 @@ it(
   FLOW_TIMEOUT,
 );
 
+/** The headings of the page that name a type of agreement, once the list has left the page. */
+async function agreementTitles(): Promise<HTMLElement[]> {
+  const labels = AGREEMENT_TYPES.map((kind) => labelOf(`agreements.type.${kind}`));
+  const listed = () => {
+    const entries = labels.flatMap((label) => actions(`查看 ${label}`, main()));
+    return entries.filter((node) => !isInaccessible(node));
+  };
+  await waitFor(() => expect(listed(), 'entries of the list').toHaveLength(0));
+  const headings = within(main()).queryAllByRole('heading');
+  return headings.filter((node) => labels.some((label) => text(node).includes(label)));
+}
+
 it.each(['privacy', 'sdk_list'] as const)(
   '[AC-F1-10n-NAMES#9] 打开 %s 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码',
   async (kind) => {
@@ -468,7 +496,10 @@ it.each(['privacy', 'sdk_list'] as const)(
     await openAgreements();
     await press(`查看 ${labelOf(key)}`, main());
     await waitFor(() => expect(actions(/发布新版本/)).toHaveLength(1));
-    expectNamed(document.body, key);
+    const titles = await agreementTitles();
+    expect(titles.length, `title ${labelOf(key)}`).toBeGreaterThan(0);
+    // A heading with the name of another type is wrong, whatever else the page says.
+    for (const heading of titles) expectNamed(heading, key);
     await press(/发布新版本/);
     const title = `发布${labelOf(key)}第2版`;
     await waitFor(() => expect(text().replace(/\s/g, '')).toContain(title));
