@@ -3,6 +3,7 @@
 import { Refine } from '@refinedev/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
@@ -98,7 +99,7 @@ function mount(element: React.ReactElement) {
         })}
         options={{ disableTelemetry: true }}
       >
-        {element}
+        <MemoryRouter>{element}</MemoryRouter>
       </Refine>
     </ConfigProvider>,
   );
