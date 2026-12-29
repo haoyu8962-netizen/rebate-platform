@@ -14,7 +14,7 @@ import type { AccessControl } from '../../providers/access-control/index.ts';
 import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import {
   STATE_COLORS,
-  beijingSecond,
+  effectiveSecond,
   derivedLabel,
   errorText,
   versionLabel,
@@ -102,7 +102,8 @@ export function BaseVersion({
 
 /** When the version takes effect, to the second, with its zone. */
 export function effectiveText(version: Version): string {
-  return `${beijingSecond(version.effective_from)} ${t.beijingZone}`;
+  const text = effectiveSecond(version);
+  return version.effective_from === null ? text : `${text} ${t.beijingZone}`;
 }
 
 export function ReadFailure({

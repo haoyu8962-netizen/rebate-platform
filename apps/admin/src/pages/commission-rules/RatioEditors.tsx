@@ -106,8 +106,8 @@ export function ReserveEditor({
       ? []
       : [
           {
-            key: 'current',
-            title: t.editReserves.columns.current(baseText),
+            key: 'base',
+            title: t.editReserves.columns.base(baseText),
             width: 128,
             onCell: () => ({ style: DIGITS }),
             render: (_: unknown, { platform }: { readonly platform: string }) => {

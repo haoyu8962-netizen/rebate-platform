@@ -28,7 +28,7 @@ import {
   PAGE_SIZES,
   VERSION_STATUSES,
   beijingMinute,
-  beijingSecond,
+  effectiveSecond,
   derivedStateOf,
   hasNote,
   statusLabel,
@@ -112,8 +112,10 @@ export function VersionTable({
       ...timeColumn<Version>(),
       render: (_, row) => (
         <>
-          {`${beijingSecond(row.effective_from)} `}
-          <span style={secondary}>{commissionRulesTexts.beijingZone}</span>
+          {effectiveSecond(row)}
+          {row.effective_from === null ? null : (
+            <span style={secondary}>{` ${commissionRulesTexts.beijingZone}`}</span>
+          )}
         </>
       ),
     },

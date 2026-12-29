@@ -7,7 +7,7 @@ import {
   type MarkerClock,
 } from '../../components/unknown-marker/index.ts';
 import { useRulesApi } from './api.ts';
-import type { Version } from './model.ts';
+import { isPublished, type PublishedVersion, type Version } from './model.ts';
 import {
   publishCheckFailure,
   publishCheckOf,
@@ -53,7 +53,7 @@ export function usePublish({
   readonly versionId: string;
   readonly trialId: string;
   readonly clock: MarkerClock;
-  readonly onPublished: (version: Version) => void;
+  readonly onPublished: (version: PublishedVersion) => void;
   readonly onFailed: (failure: PublishFailure) => void;
   /** The query found it published and revoked since, or gone. */
   readonly onOver: (check: 'revokedAfter' | 'gone') => void;
@@ -82,7 +82,7 @@ export function usePublish({
     const sentAt = clock.now();
     setPhase({ step: 'sending' });
     marker.begin();
-    let version: Version;
+    let version: PublishedVersion;
     try {
       version = await api.publish(versionId, trialId);
     } catch (cause) {
@@ -129,7 +129,7 @@ export function usePublish({
       setPhase({ step: 'confirm', unchanged: true });
       return;
     }
-    if (check === 'published' && version !== undefined) onPublished(version);
+    if (version !== undefined && isPublished(version)) onPublished(version);
     else onOver(check === 'revoked' ? 'revokedAfter' : 'gone');
   };
 

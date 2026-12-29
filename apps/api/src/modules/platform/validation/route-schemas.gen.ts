@@ -17363,9 +17363,12 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       ],
       "properties": {
         "effective_from": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time",
-          "description": "When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at\nor after the publishing moment and later than every published, unrevoked version's.\n"
+          "description": "When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at\nor after the publishing moment and later than every published, unrevoked version's.\nNull: it takes effect on publishing — the server sets the first whole second not\nbefore the publishing moment when the draft is published (BR-CALC-22).\n"
         },
         "base_version_id": {
           "type": [

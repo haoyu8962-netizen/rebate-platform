@@ -23,14 +23,17 @@ import {
   formOf,
   groupsOf,
   holdsStrayIndirect,
+  lacksTime,
   ratioText,
   reserveText,
+  sameEffective,
   savedFormOf,
   type DraftForm,
   type RefusedPart,
 } from './draft.ts';
 import {
   beijingMinute,
+  effectiveOnPublish,
   latestOf,
   versionAt,
   versionLabel,
@@ -39,7 +42,7 @@ import {
 } from './model.ts';
 import type { PublishFailure } from './outcome.ts';
 import { ParamsCard, PartRefused } from './ParamsCard.tsx';
-import { Drafter, StateTag } from './Parts.tsx';
+import { Drafter, StateTag, effectiveText } from './Parts.tsx';
 import { PublishModal } from './PublishModal.tsx';
 import { MatrixEditor, ReserveEditor, changedRatios } from './RatioEditors.tsx';
 import {
@@ -111,6 +114,7 @@ export function DraftEditor({
   const deletePlanned = usePlanned('adminDeleteCommissionRuleDraft');
   const prefix = useId();
   const idOf = (key: string): string => `${prefix}${key}`;
+  const modeId = idOf('effectiveMode');
   const timeId = idOf('effective');
   const indirectId = idOf('indirect');
   const trialTitle = useRef<HTMLSpanElement>(null);
@@ -168,7 +172,7 @@ export function DraftEditor({
   const canPublish = canTry && record !== undefined && lapse === undefined;
   // The page shows 0 where the saved draft holds something else: saving is what puts it right.
   const stray = saved !== undefined && !form.indirectEnabled && holdsStrayIndirect(saved);
-  const canSave = (dirty || stray) && !invalid && form.effectiveFrom !== '';
+  const canSave = (dirty || stray) && !invalid && !lacksTime(form);
 
   let tryBlocked: string | undefined;
   if (!savedAsIs) tryBlocked = t.saveFirst;
@@ -203,7 +207,7 @@ export function DraftEditor({
   }, [writeForbidden, end]);
 
   const locate = (target: ProblemTarget): void => {
-    let id = timeId;
+    let id = form.onPublish ? modeId : timeId;
     if (target.kind === 'reserve') id = idOf(target.platform);
     else if (target.kind === 'cells') id = idOf(cellKey(target.cells[0]!));
     let field = document.getElementById(id);
@@ -258,17 +262,18 @@ export function DraftEditor({
         disabled={formLocked}
         base={base}
         baseText={baseText}
+        modeId={modeId}
         timeId={timeId}
         indirectId={indirectId}
         timeRefused={
           refused !== undefined &&
-          refused.sent.effectiveFrom === form.effectiveFrom &&
+          sameEffective(refused.sent, form) &&
           (refusal?.effectiveFrom === true || partText('effective_from') !== undefined)
         }
         noteRefused={refusal?.note === true && refused?.sent.note === form.note}
         timeProblem={
-          timeProblem !== undefined && form.effectiveFrom === start.effectiveFrom
-            ? problemText(timeProblem)
+          timeProblem !== undefined && sameEffective(form, start)
+            ? problemText(timeProblem, start.onPublish)
             : undefined
         }
         refused={partText('effective_from') ?? partText('indirect_enabled')}
@@ -488,6 +493,7 @@ export function DraftEditor({
 
       <TrialCard
         draftText={v}
+        effective={saved === undefined ? undefined : effectiveText(saved)}
         state={trial}
         lapse={record === undefined ? undefined : lapse}
         current={
@@ -575,6 +581,7 @@ export function DraftEditor({
                 kind: 'published',
                 versionNo: version.version_no,
                 effectiveFrom: version.effective_from,
+                onPublish: effectiveOnPublish(saved),
               }),
             })
           }

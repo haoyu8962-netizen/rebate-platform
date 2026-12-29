@@ -93,7 +93,11 @@ export function versionJson(header: RuleVersionHeader): VersionJson {
     version_no: present(row.version_no, 'version_no', id),
     note: row.note,
     status: row.status as VersionJson['status'],
-    effective_from: toChinaIso(present(row.effective_from, 'effective_from', id)),
+    // Null only for a draft that takes effect on publishing (BR-CALC-22).
+    effective_from:
+      row.status === 'draft'
+        ? iso(row.effective_from)
+        : toChinaIso(present(row.effective_from, 'effective_from', id)),
     base_version_id: row.base_version_id,
     indirect_enabled: row.indirect_enabled,
     drafter_id: row.drafter_id,
@@ -276,7 +280,7 @@ export class AdminCommissionRulesController {
           actor: { adminUserId: actor.adminId },
           ip: ipOf(request),
           // The route schema checked the date-time format; one without +08:00 (BR-CALC-11) fails as
-          // INVALID_EFFECTIVE_FROM in the service.
+          // INVALID_EFFECTIVE_FROM in the service. Null: takes effect on publishing (BR-CALC-22).
           effectiveFrom: body.effective_from,
           baseVersionId: body.base_version_id,
           indirectEnabled: body.indirect_enabled,

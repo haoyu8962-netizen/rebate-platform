@@ -18,10 +18,11 @@ function Found({
   if (look.status === 'looking')
     return <Typography.Text type="secondary">{t.looking}</Typography.Text>;
   if (look.status === 'failed') return <span>{`${t.lookFailed}${errorText(look.cause)}`}</span>;
-  if (look.drafts.length === 0) return <span>{t.none}</span>;
+  if (look.drafts.length === 0 && look.newest === undefined) return <span>{t.none}</span>;
   return (
     <Flex vertical gap={4}>
-      {look.drafts.map((draft) => (
+      {look.newest === undefined ? null : <span>{t.noneRecent}</span>}
+      {(look.newest === undefined ? look.drafts : [look.newest]).map((draft) => (
         <Flex key={draft.rule_version_id} wrap align="center" gap={8}>
           <span id={`${prefix}${draft.rule_version_id}`}>{versionLabel(draft)}</span>
           <Button
@@ -35,6 +36,7 @@ function Found({
           {draft.note === null ? null : <span>{draft.note}</span>}
         </Flex>
       ))}
+      {look.newest === undefined ? null : <span>{t.noneRecentNext}</span>}
     </Flex>
   );
 }

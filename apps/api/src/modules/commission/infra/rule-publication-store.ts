@@ -1,7 +1,8 @@
 // B2-03k: Kysely access of the rule publication service, always inside the caller's transaction.
 // Writes only this module's tables: commission_rule_versions (insert drafts; update status,
-// publisher_id, published_at, revoked_at — the columns couli_app may update since 0032 — and, B2-03l,
-// deleted_at, the soft delete of a draft, the only column 0167 adds to couli_app's UPDATE grant),
+// publisher_id, published_at, revoked_at — the columns couli_app may update since 0032 — B2-03l,
+// deleted_at, the soft delete of a draft, and, B2-03zd, effective_from, written once when a draft
+// that takes effect on publishing is published),
 // commission_rules / commission_rule_reserves (insert with the draft) and commission_rule_trials
 // (insert only, 0043). Reads the snapshot sample from commission_splits /
 // commission_split_amounts and the order platform from order_keys. No SQL clock: every timestamp
@@ -232,7 +233,8 @@ export interface DraftWrite {
   readonly ruleVersionId: string;
   readonly appId: string;
   readonly status: string;
-  readonly effectiveFrom: Date;
+  /** Null: the draft takes effect on publishing (BR-CALC-22). */
+  readonly effectiveFrom: Date | null;
   readonly indirectEnabled: boolean;
   readonly baseVersionId: string | null;
   readonly drafterId: string;
@@ -417,7 +419,11 @@ export async function findTrial(
     .executeTakeFirst();
 }
 
-/** PUBLISH: only status, publisher_id, published_at; guarded by the status read under lock. */
+/**
+ * PUBLISH: only status, publisher_id, published_at and, for a draft without one (it takes effect on
+ * publishing, BR-CALC-22), effective_from; a time the draft names is never overwritten. Guarded by
+ * the status read under lock.
+ */
 export async function markPublished(
   trx: Transaction<DB>,
   w: {
@@ -427,12 +433,19 @@ export async function markPublished(
     readonly status: string;
     readonly publisherId: string;
     readonly publishedAt: Date;
+    /** Set only for a draft without its own time; absent, the column is not touched. */
+    readonly effectiveFrom?: Date;
   },
 ): Promise<VersionRow | undefined> {
   return trx
     .withSchema('app')
     .updateTable('commission_rule_versions')
-    .set({ status: w.status, publisher_id: w.publisherId, published_at: w.publishedAt })
+    .set({
+      status: w.status,
+      publisher_id: w.publisherId,
+      published_at: w.publishedAt,
+      ...(w.effectiveFrom === undefined ? {} : { effective_from: w.effectiveFrom }),
+    })
     .where('app_id', '=', w.appId)
     .where('rule_version_id', '=', w.ruleVersionId)
     .where('status', '=', w.fromStatus)

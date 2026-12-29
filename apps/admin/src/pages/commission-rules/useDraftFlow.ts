@@ -23,7 +23,12 @@ import { NO_TRIAL, type TrialState } from './TrialCard.tsx';
 /** What reading the drafts after a save without an answer found. */
 export type SavedLook =
   | { readonly status: 'looking' }
-  | { readonly status: 'found'; readonly drafts: readonly Version[] }
+  | {
+      readonly status: 'found';
+      readonly drafts: readonly Version[];
+      /** The newest draft there is besides the one being edited, when none of them is recent. */
+      readonly newest: Version | undefined;
+    }
   | { readonly status: 'failed'; readonly cause: unknown };
 
 export type SaveProblem =
@@ -94,6 +99,9 @@ export function useDraftFlow({
   const [baseChanged, setBaseChanged] = useState(false);
   // Read at once by the next click, before the page renders the new state.
   const inFlight = useRef(false);
+  // Of several readings under way only the last one counts: an older answer may come later.
+  const publishedReads = useRef(0);
+  const looks = useRef(0);
   const alive = useRef(true);
   const versionId = saved?.rule_version_id;
 
@@ -115,26 +123,48 @@ export function useDraftFlow({
     setBusy(undefined);
   };
 
+  const readPublished = useCallback(
+    (then?: (versions: readonly Version[]) => void): void => {
+      publishedReads.current += 1;
+      const read = publishedReads.current;
+      api.published().then(
+        (versions) => {
+          if (!alive.current) return;
+          if (read === publishedReads.current) setPublished(versions);
+          then?.(versions);
+        },
+        () => undefined,
+      );
+    },
+    [api],
+  );
+
   const markBaseChanged = useCallback((): void => {
     setBaseChanged(true);
     // Only to name the latest version: without it the page still says that the base is not it.
-    api.published().then(
-      (versions) => {
-        if (alive.current) setPublished(versions);
-      },
-      () => undefined,
-    );
-  }, [api]);
+    readPublished();
+  }, [readPublished]);
 
   const look = async (clickedAt: number, sent: DraftForm): Promise<void> => {
-    const show = (next: SavedLook): void =>
-      setSaveProblem({ kind: 'unknown', clickedAt, look: next, sent });
+    looks.current += 1;
+    const mine = looks.current;
+    // Not once it was looked again or saved again: that result is the one to show.
+    const show = (next: SavedLook): void => {
+      if (alive.current && mine === looks.current)
+        setSaveProblem({ kind: 'unknown', clickedAt, look: next, sent });
+    };
     show({ status: 'looking' });
     try {
       const { items } = await api.list({ status: 'draft', page: 1, pageSize: LOOK_SIZE });
-      if (alive.current) show({ status: 'found', drafts: recentDrafts(items, clickedAt) });
+      const drafts = recentDrafts(items, clickedAt);
+      const newest = drafts.length > 0 ? undefined : items[0];
+      show({
+        status: 'found',
+        drafts,
+        newest: newest?.rule_version_id === versionId ? undefined : newest,
+      });
     } catch (cause) {
-      if (alive.current) show({ status: 'failed', cause });
+      show({ status: 'failed', cause });
     }
   };
 
@@ -142,6 +172,7 @@ export function useDraftFlow({
     const request = buildRequest(form, baseId, platforms);
     if (request === undefined || !begin('save')) return;
     const clickedAt = clock.now();
+    looks.current += 1;
     setSaveProblem(undefined);
     let draft: VersionDetail;
     try {
@@ -193,17 +224,12 @@ export function useDraftFlow({
    * changes: such a version cannot be revoked, and one published later takes effect later.
    */
   const nameCurrent = (report: Trial): void => {
-    api.published().then(
-      (versions) => {
-        if (!alive.current) return;
-        setPublished(versions);
-        setTrial((shown) =>
-          shown.record?.trial === report
-            ? { ...shown, record: { ...shown.record, publishedAfter: versions } }
-            : shown,
-        );
-      },
-      () => undefined,
+    readPublished((versions) =>
+      setTrial((shown) =>
+        shown.record?.trial === report
+          ? { ...shown, record: { ...shown.record, publishedAfter: versions } }
+          : shown,
+      ),
     );
   };
 

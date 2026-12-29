@@ -5,7 +5,7 @@ import { Button, Card, Flex, Typography, theme } from 'antd';
 import type { ReactElement } from 'react';
 import { StatusTag } from '../../components/status-tag/index.ts';
 import { commissionRulesTexts } from '../../texts/commission-rules.ts';
-import { beijingSecond, countdownText, hasNote, versionLabel, type Version } from './model.ts';
+import { countdownText, effectiveSecond, hasNote, versionLabel, type Version } from './model.ts';
 
 const t = commissionRulesTexts.list;
 
@@ -44,7 +44,7 @@ export function PendingStrips({
                 mapping={{ pending: { label: t.pendingTag, color: 'processing' } }}
               />
               <Typography.Text>
-                {t.pendingAt(beijingSecond(version.effective_from))}
+                {t.pendingAt(effectiveSecond(version))}
                 {countdownText(version.effective_from, now)}
               </Typography.Text>
               <Flex gap={8} style={{ marginInlineStart: 'auto' }}>

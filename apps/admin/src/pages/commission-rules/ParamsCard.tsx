@@ -1,15 +1,21 @@
 // 草稿的版本参数：生效时间、备注、基准版本（只读）与间推开关。生效时间按北京时间逐字段拼出，不经浏览器时区。
-import { Alert, Card, Descriptions, Flex, Form, Input, Switch, Typography } from 'antd';
+import { Alert, Card, Descriptions, Flex, Form, Input, Select, Switch, Typography } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { DayField } from '../../components/date-range/index.ts';
 import { HelpTip } from '../../components/help-tip/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
 import { commissionRulesTexts } from '../../texts/commission-rules.ts';
-import { NOTE_MAX, noteLength, type DraftForm } from './draft.ts';
+import { NOTE_MAX, lacksTime, noteLength, type DraftForm } from './draft.ts';
 import { versionLabel, type VersionDetail } from './model.ts';
 import { indirectText } from './Parts.tsx';
 
 const t = commissionRulesTexts.params;
+
+type EffectiveMode = keyof typeof t.effectiveModes;
+const EFFECTIVE_MODES: { value: EffectiveMode; label: string }[] = [
+  { value: 'at', label: t.effectiveModes.at },
+  { value: 'onPublish', label: t.effectiveModes.onPublish },
+];
 
 export interface ParamsCardProps {
   readonly form: DraftForm;
@@ -26,6 +32,7 @@ export interface ParamsCardProps {
   readonly timeProblem: string | undefined;
   /** What of the card the server could not store. */
   readonly refused: string | undefined;
+  readonly modeId: string;
   readonly timeId: string;
   readonly indirectId: string;
 }
@@ -46,14 +53,16 @@ export function ParamsCard({
   noteRefused,
   timeProblem,
   refused,
+  modeId,
   timeId,
   indirectId,
 }: ParamsCardProps): ReactElement {
   const noteId = useId();
-  const timeErrorId = `${timeId}-error`;
+  // What is wrong with the time is said under the field that can put it right.
+  const timeErrorId = `${form.onPublish ? modeId : timeId}-error`;
   const noteErrorId = `${noteId}-error`;
   let timeError = timeRefused ? t.effectiveInvalid : timeProblem;
-  if (form.effectiveFrom === '') timeError = t.effectiveRequired;
+  if (lacksTime(form)) timeError = t.effectiveRequired;
   // Typing past the limit is cut by the input: said until the note is changed again.
   const cutNow = useRef(false);
   const [noteCut, setNoteCut] = useState(false);
@@ -65,23 +74,44 @@ export function ParamsCard({
       <Form layout="vertical" component="div">
         <Flex wrap gap="0 24px">
           <Form.Item
-            label={t.effectiveFrom}
-            htmlFor={timeId}
-            required
-            style={{ flex: '1 1 240px' }}
-            extra={t.effectiveHint}
-            {...errorProps(timeErrorId, timeError)}
+            label={t.effectiveMode}
+            htmlFor={modeId}
+            style={{ flex: '1 1 180px' }}
+            extra={form.onPublish ? t.onPublishHint : undefined}
+            {...(form.onPublish ? errorProps(timeErrorId, timeError) : {})}
           >
-            <DayField
-              id={timeId}
-              showTime
-              value={form.effectiveFrom}
-              placeholder={t.effectivePlaceholder}
+            <Select<EffectiveMode>
+              id={modeId}
+              value={form.onPublish ? 'onPublish' : 'at'}
               disabled={disabled}
-              describedBy={timeError === undefined ? undefined : timeErrorId}
-              onChange={(effectiveFrom) => onChange({ effectiveFrom })}
+              {...(form.onPublish && timeError !== undefined
+                ? { 'aria-invalid': true, 'aria-describedby': timeErrorId }
+                : {})}
+              // The time that was chosen stays in the form for when 「指定时间」 is chosen again.
+              onChange={(mode) => onChange({ onPublish: mode === 'onPublish' })}
+              options={EFFECTIVE_MODES}
             />
           </Form.Item>
+          {form.onPublish ? null : (
+            <Form.Item
+              label={t.effectiveFrom}
+              htmlFor={timeId}
+              required
+              style={{ flex: '1 1 240px' }}
+              extra={t.effectiveHint}
+              {...errorProps(timeErrorId, timeError)}
+            >
+              <DayField
+                id={timeId}
+                showTime
+                value={form.effectiveFrom}
+                placeholder={t.effectivePlaceholder}
+                disabled={disabled}
+                describedBy={timeError === undefined ? undefined : timeErrorId}
+                onChange={(effectiveFrom) => onChange({ effectiveFrom })}
+              />
+            </Form.Item>
+          )}
           <Form.Item
             label={t.note}
             htmlFor={noteId}

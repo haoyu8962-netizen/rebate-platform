@@ -16027,6 +16027,13 @@ GRANT UPDATE(status) ON TABLE app.commission_rule_versions TO couli_app;
 
 
 --
+-- Name: COLUMN commission_rule_versions.effective_from; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(effective_from) ON TABLE app.commission_rule_versions TO couli_app;
+
+
+--
 -- Name: COLUMN commission_rule_versions.publisher_id; Type: ACL; Schema: app; Owner: -
 --
 

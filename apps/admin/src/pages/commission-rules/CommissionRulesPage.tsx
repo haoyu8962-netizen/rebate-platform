@@ -46,6 +46,7 @@ import { FROM_DRAFT_ROW, NEW_DRAFT_PATH, listNewsOf, trialPath, versionPath } fr
 import { UnknownBanner } from './UnknownBanner.tsx';
 import { useHandover } from './useHandover.ts';
 import { shownOf, useRead } from './useRead.ts';
+import { useRereadOnce } from './useRereadOnce.ts';
 import { useVersionDialogs, type RevokePlace } from './useVersionDialogs.tsx';
 import { VersionTable, type StatusChoice } from './VersionTable.tsx';
 
@@ -86,9 +87,11 @@ function RulesContent({
   const deleted = news?.kind === 'deleted' ? news.versionNo : undefined;
   useEffect(() => {
     if (deleted === undefined) return;
-    void notice.success(
-      commissionRulesTexts.deleteDraft.done(versionLabel({ version_no: deleted })),
-    );
+    // The key: an effect that runs twice (development) still says it once.
+    void notice.success({
+      key: 'deleted',
+      content: commissionRulesTexts.deleteDraft.done(versionLabel({ version_no: deleted })),
+    });
   }, [notice, deleted]);
 
   const address = useListAddress(ADDRESS);
@@ -126,6 +129,17 @@ function RulesContent({
     keep: JSON.stringify([round, cardAttempt, currentId]),
     read: () => api.detail(currentId ?? ''),
   });
+
+  // Published 「发布后立即生效」 a moment ago, and the server read it before its second came.
+  const publishedNow = news?.kind === 'published' && news.onPublish ? news.versionNo : undefined;
+  useRereadOnce(
+    publishedRead.status === 'ready' &&
+      publishedRead.data.some(
+        (version) =>
+          version.version_no === publishedNow && derivedStateOf(version, current) === 'pending',
+      ),
+    useCallback(() => setAttempt((value) => value + 1), []),
+  );
 
   // The page asked for is past the end (its last row was just deleted): go to the last one.
   const lastPage = rows.status === 'ready' ? lastPageWhenPast(rows.data, query) : undefined;
@@ -239,7 +253,7 @@ function RulesContent({
           showIcon
           closable
           role="status"
-          message={t.published(
+          message={(news.onPublish ? t.publishedNow : t.published)(
             versionLabel({ version_no: news.versionNo }),
             beijingSecond(news.effectiveFrom),
           )}
