@@ -155,3 +155,9 @@ it('[F1-08czn-UNIT#40] 发布没有回应、那份已经被别人撤销：说被
   });
   expect(await run()).toEqual({ kind: 'withdrawn' });
 });
+
+it('[F1-08czn-UNIT#44] 发布和删除都没有回应、那份其实已经删掉：肯定没发布', async () => {
+  const gone = refused(20001, { fields: ['rule_version_id'] });
+  const { run } = setup({ publish: [NO_ANSWER], deleteDraft: [NO_ANSWER], detail: [gone] });
+  expect(await run()).toEqual({ kind: 'failed', cause: NO_ANSWER });
+});

@@ -1,10 +1,10 @@
 // 保存比例：点一次【保存】，由页面连着做完服务端的四步（存一份、校验、试算、发布，BR-CALC-22），保存成功就
 // 已经生效。没做成时把存下的那份删掉，所以「没有保存」就是比例一个都没变。发布没有回应时靠删除来分辨：
-// 删得掉就肯定没发布；已经发布的删不掉。两样都没有回应才算结果未知。
+// 删得掉就肯定没发布；删不掉再读一次那份。读不到、或者读到还是草稿，才算结果未知。
 import { AdminApiError } from '../../providers/data/index.ts';
 import type { DraftRequest, Problem } from './answers.ts';
 import type { RulesApi } from './api.ts';
-import { STATE_CHANGED, dataOf, isForbidden, outcomeUnknown } from './model.ts';
+import { STATE_CHANGED, dataOf, isForbidden, isMissingVersion, outcomeUnknown } from './model.ts';
 
 export type SaveResult =
   /** Published, and in effect by now. */
@@ -63,8 +63,9 @@ async function settle(api: SaveApi, versionId: string, cause: unknown): Promise<
       const { status } = await api.detail(versionId);
       // No draft any more: it was published. Whether it still stands is asked once it is in effect.
       return { kind: status === 'draft' ? 'unknown' : 'saved' };
-    } catch {
-      return { kind: 'unknown' };
+    } catch (unread) {
+      // Gone: it was deleted after all, and only that answer was lost.
+      return isMissingVersion(unread) ? { kind: 'failed', cause } : { kind: 'unknown' };
     }
   }
 }

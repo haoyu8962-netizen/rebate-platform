@@ -59,6 +59,12 @@ export const commissionRulesTexts = {
     leave: '离开',
     stay: '留下',
   },
+  leaveUnsure: {
+    title: '不确定是否保存成功',
+    content: '离开后，这里填的内容会丢失。确定离开吗？',
+    leave: '离开',
+    stay: '留下',
+  },
   leaveSaving: {
     title: '正在保存',
     content: '现在离开不会取消保存，比例可能会变。回到这一页看修改记录，就知道有没有保存成功。',

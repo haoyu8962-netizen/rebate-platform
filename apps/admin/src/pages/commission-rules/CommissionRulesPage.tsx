@@ -301,8 +301,8 @@ function RatiosForm({
   // After these the page has to be read again before anything can be saved.
   const stale = ['outdated', 'withdrawn', 'unknown'].includes(failure?.kind ?? '');
   const locked = saving || stale || failure?.kind === 'forbidden';
-  // Not when it may have been saved: the question calls what is typed unsaved.
-  useHoldPage(changed > 0 && failure?.kind !== 'unknown', saving ? t.leaveSaving : t.leaveQuestion);
+  const question = failure?.kind === 'unknown' ? t.leaveUnsure : t.leaveQuestion;
+  useHoldPage(changed > 0, saving ? t.leaveSaving : question);
 
   const change = (next: (shown: DraftForm) => DraftForm): void => {
     setForm(next);
@@ -350,7 +350,7 @@ function RatiosForm({
   let status: ReactElement | null = null;
   if (fault !== undefined)
     status = <Typography.Text type="danger">{t.faults[fault]}</Typography.Text>;
-  else if (changed > 0 && !stale)
+  else if (changed > 0 && !saving && !stale)
     status = <Typography.Text type="secondary">{t.changed(changed)}</Typography.Text>;
 
   return (

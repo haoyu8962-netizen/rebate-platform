@@ -306,6 +306,27 @@ it('[F1-08czn-UNIT#42] 保存成功后马上再存、这次没存上：不再显
   expect(document.body.textContent).not.toContain('已保存');
 });
 
+it('[F1-08czn-UNIT#43] 保存成功、新比例还没读回来：不再说还没保存', async () => {
+  const server = createServer([inUse]);
+  const gate = Promise.withResolvers<void>();
+  const answer = server.fetch;
+  await mount({
+    ...server,
+    fetch: async (input, init) => {
+      if (server.steps().includes('publish') && new URL(String(input)).pathname === LIST)
+        await gate.promise;
+      return answer(input, init);
+    },
+  });
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await waitFor(() => expect(document.body.textContent).toContain('已保存，已经生效'));
+  expect(textOf(main())).not.toContain('还没保存');
+  await act(async () => gate.resolve());
+  await waitFor(() => expect(textOf(main())).toContain('v3'));
+});
+
 it('[F1-08czn-UNIT#39] 核实不了有没有保存成功：不说已保存，也不说还没保存', async () => {
   const server = createServer([inUse]);
   server.state.denied = true;
@@ -316,6 +337,12 @@ it('[F1-08czn-UNIT#39] 核实不了有没有保存成功：不说已保存，也
   await waitFor(() => expect(textOf(main())).toContain('不确定是否保存成功'));
   expect(document.body.textContent).not.toMatch(/已保存|还没保存/);
   expect(button('保存').disabled).toBe(true);
+  // What is typed may still be needed: leaving asks, in words that fit.
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[0]!);
+  });
+  await waitFor(() => expect(document.body.textContent).toContain('这里填的内容会丢失'));
+  expect(document.body.textContent).not.toMatch(/已保存|还没保存/);
 });
 
 it('[F1-08czn-UNIT#24] 填错、没填全都不能保存；撤回改动就回到原来的', async () => {
