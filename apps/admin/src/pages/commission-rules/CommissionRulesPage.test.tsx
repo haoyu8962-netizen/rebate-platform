@@ -83,7 +83,12 @@ const TRIAL = {
 
 /** Keeps the versions as the real one does; `problems` and `base` say how the next save goes. */
 function createServer(start: readonly VersionDetail[]) {
-  const state = { versions: [...start], problems: [] as object[], outdated: false };
+  const state = {
+    versions: [...start],
+    problems: [] as object[],
+    outdated: false,
+    off: [] as string[],
+  };
   const writes: { readonly step: string; readonly body: unknown }[] = [];
   const replace = (id: string, next: Partial<VersionDetail>): VersionDetail => {
     state.versions = state.versions.map((row) =>
@@ -99,6 +104,8 @@ function createServer(start: readonly VersionDetail[]) {
     if (method !== 'GET')
       writes.push({ step: step || (method === 'DELETE' ? 'delete' : 'save'), body });
     if (id === '' && method === 'POST') {
+      if ((body as VersionDetail).reserves.some((row) => state.off.includes(row.platform)))
+        return failed(20001, { reason: 'commission_rule_invalid', fields: ['reserves'] });
       const number = Math.max(0, ...state.versions.map((row) => row.version_no)) + 1;
       const draft = detail(number, {
         ...(body as Partial<VersionDetail>),
@@ -136,6 +143,7 @@ function createServer(start: readonly VersionDetail[]) {
       );
     }
     if (method === 'DELETE') {
+      if (found.status !== 'draft') return failed(20902, { resource: 'commission_rule_version' });
       state.versions = state.versions.filter((row) => row !== found);
       return ok({ rule_version_id: id, deleted_at: '2026-03-24T00:00:00+08:00' });
     }
@@ -198,6 +206,8 @@ const type = (name: string, value: string): Promise<void> =>
   });
 const OWN = '京东 自购 L2 本人 比例，百分比';
 const inUse = detail(2, { in_effect: true });
+const labelOf = (input: HTMLInputElement): string =>
+  input.getAttribute('aria-label') ?? input.labels?.[0]?.textContent ?? '';
 
 it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表单换成新比例，记录多一条', async () => {
   const server = createServer([detail(1), inUse]);
@@ -210,7 +220,7 @@ it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表
   await press('保存');
   await waitFor(() => expect(document.body.textContent).toContain('已保存，已经生效'));
   await waitFor(() => expect(textOf(main())).toContain('v3'));
-  expect(server.steps()).toEqual(['save', 'trials', 'publish']);
+  expect(server.steps()).toEqual(['save', 'trials', 'publish', 'delete']);
   expect(server.writes[0]?.body).toMatchObject({
     effective_from: null,
     base_version_id: 'version-2',
@@ -222,7 +232,7 @@ it('[F1-08czn-UNIT#21] 改一格点保存：一次就生效，不问时间，表
   await type(OWN, '61');
   await press('保存');
   await waitFor(() => expect(textOf(main())).toContain('v4'));
-  expect(server.writes[3]?.body).toMatchObject({ base_version_id: 'version-3' });
+  expect(server.writes[4]?.body).toMatchObject({ base_version_id: 'version-3' });
 });
 
 it('[F1-08czn-UNIT#22] 合计超上限：没有保存、写明是哪里和合计，填的都在，改好能再存', async () => {
@@ -420,4 +430,50 @@ it('[F1-08czn-UNIT#33] 保存中真的离开：保存照常做完，不留草稿
   await act(async () => gate.resolve());
   await waitFor(() => expect(server.steps()).toContain('publish'));
   expect(server.state.versions.filter((row) => row.status === 'draft')).toEqual([]);
+});
+
+it('[F1-08czn-UNIT#35] 只启用了京东：别的平台留空就能保存第一组；填了没启用的会说清楚', async () => {
+  const server = createServer([]);
+  server.state.off = ['taobao', 'pdd'];
+  await mount(server);
+  await waitFor(() => field(OWN));
+  const fill = async (platform: string, value: string) => {
+    for (const input of main().querySelectorAll<HTMLInputElement>('input:not(:disabled)'))
+      if (labelOf(input).startsWith(platform))
+        await act(async () => {
+          fireEvent.change(input, { target: { value } });
+        });
+  };
+  await fill('京东', '10');
+  await fill('淘宝', '10');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('没启用的平台'));
+  await fill('淘宝', '');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('v1'));
+  const body = server.writes.findLast((write) => write.step === 'save')?.body as VersionDetail;
+  expect(body.reserves).toEqual([{ platform: 'jd', reserve_bp: 1000 }]);
+  expect(body.rules).toHaveLength(6);
+});
+
+it('[F1-08czn-UNIT#36] 有还没到时间的比例：比例先不能改；电脑时间快很多也会一直重新读', async () => {
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  // Long past by the clock of this computer, still waiting by the server's.
+  const waiting = detail(3, {
+    effective_from: '2026-03-24T00:10:00+08:00',
+    rules: rulesOf(7000),
+  });
+  const server = createServer([inUse, waiting]);
+  await mount(server);
+  await waitFor(() => expect(textOf(main())).toContain('才开始用'));
+  expect(field(OWN).disabled).toBe(true);
+  server.state.versions = [
+    { ...inUse, in_effect: false },
+    { ...waiting, in_effect: true },
+  ];
+  const again = timers.mock.calls.findLast(([, delay]) => delay === 30_000);
+  timers.mockRestore();
+  await act(async () => (again?.[0] as () => void)());
+  await waitFor(() => expect(field(OWN).value).toBe('70.00'));
+  expect(field(OWN).disabled).toBe(false);
 });

@@ -24,6 +24,7 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
     validate: [[]],
     trial: [{ trial_id: 't-1' }],
     publish: [{}],
+    // As the server does it: only drafts are deleted, what is published is refused.
     deleteDraft: [undefined],
     detail: [{ status: 'published' }],
     ...Object.fromEntries(Object.entries(answers).map(([name, list]) => [name, [...list]])),
@@ -34,6 +35,12 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
       async (...args: unknown[]) => {
         calls.push(name === 'publish' ? `publish ${String(args[1])}` : name);
         const answer = list.length > 1 ? list.shift() : list[0];
+        if (
+          name === 'publish' &&
+          !(answer instanceof Error) &&
+          answers['deleteDraft'] === undefined
+        )
+          all['deleteDraft']!.splice(0, 1, conflict());
         if (answer instanceof Error) throw answer;
         return answer;
       },
@@ -46,7 +53,7 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
 it('[F1-08czn-UNIT#11] 保存成功：四步各一次，等到生效后才算完', async () => {
   const { calls, wait, run } = setup();
   expect(await run()).toEqual({ kind: 'saved' });
-  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'detail']);
+  expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'deleteDraft', 'detail']);
   expect(wait).toHaveBeenCalledExactlyOnceWith(1100);
 });
 
@@ -124,7 +131,10 @@ it('[F1-08czn-UNIT#19] 没保存成、清理也失败：结论不变', async () 
 it('[F1-08czn-UNIT#20] 发布了但生效前被别人撤销：不说已保存；核实不了就说结果未知', async () => {
   const revoked = setup({ detail: [{ status: 'revoked' }] });
   expect(await revoked.run()).toEqual({ kind: 'withdrawn' });
-  expect(revoked.calls).not.toContain('deleteDraft');
+  // Waits for a revocation under way (a refused deletion) before it reads how the version stands.
+  expect(revoked.calls.slice(-2)).toEqual(['deleteDraft', 'detail']);
   const silent = setup({ detail: [NO_ANSWER] });
   expect(await silent.run()).toEqual({ kind: 'unknown' });
+  const unsure = setup({ deleteDraft: [NO_ANSWER] });
+  expect(await unsure.run()).toEqual({ kind: 'unknown' });
 });

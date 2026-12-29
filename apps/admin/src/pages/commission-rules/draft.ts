@@ -93,7 +93,7 @@ export const ruleOf = (contents: VersionContents, group: RuleGroup): Rule | unde
 export const reserveOf = (contents: VersionContents, platform: string): number | undefined =>
   contents.reserves.find((row) => row.platform === platform)?.reserve_bp;
 
-/** The platforms of the very first ratios (BR-CALC-06); later ones come from the ratios in use. */
+/** The platforms offered for the very first ratios (BR-CALC-06); later ones come from those in use. */
 const FIRST_PLATFORMS: readonly Rule['platform'][] = ['taobao', 'jd', 'pdd'];
 
 /** The ratios in use as a form; nothing is filled in while there are none yet. */
@@ -111,7 +111,7 @@ export function formOf(contents: VersionContents | undefined): DraftForm {
   return { indirectEnabled: contents.indirect_enabled, reserves, ratios };
 }
 
-/** The platforms to fill in: those of the ratios in use, and those the validation asks for. */
+/** The platforms on the page: those of the ratios in use, and those the validation asks for. */
 export function editorPlatforms(
   inUse: VersionContents | undefined,
   asked: readonly string[],
@@ -120,6 +120,26 @@ export function editorPlatforms(
     ...(inUse === undefined ? FIRST_PLATFORMS : platformsOf(inUse)),
     ...asked,
   ]);
+}
+
+/**
+ * The platforms to save. One left empty as a whole is left out: which platforms the app has is known
+ * to the server only, and its validation names those that are missing (`asked`).
+ */
+export function sentPlatforms(
+  form: DraftForm,
+  platforms: readonly string[],
+  asked: readonly string[],
+): readonly string[] {
+  const roles = RULE_ROLES.filter((role) => role !== 'indirect' || form.indirectEnabled);
+  return platforms.filter(
+    (platform) =>
+      asked.includes(platform) ||
+      reserveText(form, platform).trim() !== '' ||
+      groupsOf([platform]).some((group) =>
+        roles.some((role) => ratioText(form, { ...group, role }).trim() !== ''),
+      ),
+  );
 }
 
 /** The text of a cell; an indirect one counts as 0 while the switch is off. */
@@ -167,7 +187,7 @@ export function faultOf(form: DraftForm, platforms: readonly string[]): FormFaul
     ),
   ].map((text) => readPercent(text).kind);
   if (kinds.includes('error')) return 'invalid';
-  return kinds.includes('empty') ? 'missing' : undefined;
+  return kinds.length === 0 || kinds.includes('empty') ? 'missing' : undefined;
 }
 
 // ---- saving ----------------------------------------------------------------------------------
@@ -188,7 +208,7 @@ export function buildRequest(
   baseId: string | null,
   platforms: readonly string[],
 ): BuiltRequest | undefined {
-  if (platforms.length === 0 || faultOf(form, platforms) !== undefined) return undefined;
+  if (faultOf(form, platforms) !== undefined) return undefined;
   const bpOf = (text: string): number => {
     const reading = readPercent(text);
     return reading.kind === 'value' ? Number(reading.bp) : 0;

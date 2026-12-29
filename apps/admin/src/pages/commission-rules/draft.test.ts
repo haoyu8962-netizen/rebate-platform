@@ -10,6 +10,7 @@ import {
   percentInputOf,
   readPercent,
   saveRefusalOf,
+  sentPlatforms,
   type DraftForm,
   type RatioCell,
 } from './draft.ts';
@@ -153,4 +154,20 @@ it('[F1-08czn-UNIT#5] 服务端拒绝 rules.<i> / reserves.<i>：对回那一格
   expect([...(refusal?.reserves ?? [])]).toEqual(['jd']);
   expect(saveRefusalOf(refused({ fields: ['rules.99.r_own_bp', 'other'] }), sent)).toBeUndefined();
   expect(saveRefusalOf(new Error('offline'), sent)).toBeUndefined();
+});
+
+it('[F1-08czn-UNIT#34] 整家留空的平台不提交；填了一格或校验点名的就要填全；什么都没填不能保存', () => {
+  const empty = formOf(undefined);
+  const three = editorPlatforms(undefined, []);
+  expect(sentPlatforms(empty, three, [])).toEqual([]);
+  expect(faultOf(empty, [])).toBe('missing');
+  const jd: DraftForm = { ...empty, reserves: { jd: '10' } };
+  expect(sentPlatforms(jd, three, [])).toEqual(['jd']);
+  expect(faultOf(jd, ['jd'])).toBe('missing');
+  expect(sentPlatforms(jd, three, ['pdd'])).toEqual(['jd', 'pdd']);
+  // Only an indirect ratio is left: it counts while the switch is on.
+  const key = cellKey({ platform: 'pdd', orderType: 'self', level: 'L1', role: 'indirect' });
+  const indirect: DraftForm = { ...empty, ratios: { [key]: '1' } };
+  expect(sentPlatforms(indirect, three, [])).toEqual([]);
+  expect(sentPlatforms({ ...indirect, indirectEnabled: true }, three, [])).toEqual(['pdd']);
 });

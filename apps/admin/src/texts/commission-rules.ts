@@ -46,7 +46,7 @@ export const commissionRulesTexts = {
   },
   loadFailedBody: '分佣比例没有加载出来；订单照常按正在用的比例算，不受影响。',
   none: '还没有任何分佣比例',
-  first: '还没有任何分佣比例。把下面的填全，点【保存】就生效',
+  first: '还没有任何分佣比例。把要用的平台填全，点【保存】就生效',
   save: '保存',
   saving: '保存中…',
   undo: '撤回改动',
@@ -74,6 +74,7 @@ export const commissionRulesTexts = {
     unknown: '没有收到服务器的回应，不确定是否保存成功。请重新加载，看比例是不是已经变了',
   },
   outOfRange: '标红的比例超出了系统允许的范围',
+  platformOff: '可能填了还没启用的平台。把那个平台的比例全部清空，再保存',
   problems: {
     missing_rule: (where: string): string => `${where} 的比例没填全`,
     duplicate_rule: (where: string): string => `${where} 的比例重复了`,

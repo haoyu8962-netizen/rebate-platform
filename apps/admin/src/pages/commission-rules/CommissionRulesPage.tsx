@@ -20,6 +20,7 @@ import {
   formOf,
   cellKey,
   saveRefusalOf,
+  sentPlatforms,
   type DraftForm,
 } from './draft.ts';
 import { HistoryTable } from './HistoryTable.tsx';
@@ -27,6 +28,7 @@ import {
   beijingSecond,
   currentOf,
   errorText,
+  invalidFieldsOf,
   isForbidden,
   pendingOf,
   type Version,
@@ -54,6 +56,7 @@ const FOOTER = {
   borderBlockStart: '1px solid var(--color-border-subtle)',
 } as const;
 const SYSTEM_CLOCK: AuthClock = { now: () => Date.now() };
+const ROWS: readonly string[] = ['rules', 'reserves'];
 const NOTHING_MARKED = { cells: new Set<string>(), reserves: new Set<string>() } as const;
 
 export interface CommissionRulesPageProps {
@@ -171,7 +174,6 @@ function RulesContent({
 }
 
 const MINUTE_MS = 60_000;
-const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 /** Ratios that wait for `at` are in use from then on: reads again, also with an unattended page. */
 function useReadAgainAt(
@@ -187,11 +189,10 @@ function useReadAgainAt(
   useEffect(() => {
     if (at === undefined || at === null) return undefined;
     const left = Date.parse(at) - clock.now();
-    // Still waiting although its time has come: the clocks differ, so a few more times.
-    if (!(left > -MINUTE_MS)) return undefined;
     const timer = setTimeout(
       () => latest.current(),
-      Math.min(left > 0 ? left + 1000 : 5000, LONGEST_TIMER_MS),
+      // The clock of this computer may be wrong: never waits long, nor gives up once it is time.
+      left > 0 ? Math.min(left + 1000, 10 * MINUTE_MS) : left > -MINUTE_MS ? 5000 : MINUTE_MS / 2,
     );
     return () => clearTimeout(timer);
   }, [clock, at, round]);
@@ -280,7 +281,8 @@ function RatiosForm({
 
   const platforms = editorPlatforms(inUse, asked);
   const changed = changedCount(form, start, platforms);
-  const fault = faultOf(form, platforms);
+  const sent = sentPlatforms(form, platforms, asked);
+  const fault = faultOf(form, sent);
   // After these the page has to be read again before anything can be saved.
   const stale = ['outdated', 'withdrawn', 'unknown'].includes(failure?.kind ?? '');
   const locked = saving || stale || failure?.kind === 'forbidden';
@@ -297,7 +299,7 @@ function RatiosForm({
   };
 
   const save = async (): Promise<void> => {
-    const request = buildRequest(form, inUse?.rule_version_id ?? null, platforms);
+    const request = buildRequest(form, inUse?.rule_version_id ?? null, sent);
     if (request === undefined || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
@@ -315,14 +317,18 @@ function RatiosForm({
       setAsked((shown) => [...shown, ...askedPlatforms(result.problems)]);
     } else if (result.kind === 'failed') {
       const refusal = saveRefusalOf(result.cause, request);
-      setLines([refusal === undefined ? errorText(result.cause) : t.outOfRange]);
+      // Rows named as a whole: a platform the app does not have.
+      const rows = invalidFieldsOf(result.cause).some((name) => ROWS.includes(name));
+      setLines([refusal ? t.outOfRange : rows ? t.platformOff : errorText(result.cause)]);
       if (refusal !== undefined) setMarks(refusal);
     }
     inFlight.current = false;
     setSaving(false);
   };
 
-  const tables = { form, platforms, base: inUse, disabled: locked };
+  // Also while others wait for their time: they would take the place of what is typed.
+  const disabled = locked || blocked;
+  const tables = { form, platforms, base: inUse, disabled };
   const idOf = (key: string): string => `${prefix}${key}`;
   let status: ReactElement | null = null;
   if (fault !== undefined)
@@ -350,7 +356,7 @@ function RatiosForm({
             <Switch
               id={idOf('indirect')}
               checked={form.indirectEnabled}
-              disabled={locked}
+              disabled={disabled}
               checkedChildren={t.on}
               unCheckedChildren={t.off}
               onChange={(indirectEnabled) => change((shown) => ({ ...shown, indirectEnabled }))}
@@ -394,7 +400,7 @@ function RatiosForm({
             <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
               <Button
                 autoInsertSpace={false}
-                disabled={locked || changed === 0}
+                disabled={disabled || changed === 0}
                 onClick={() => {
                   setForm(start);
                   showFailure(undefined);
@@ -406,7 +412,7 @@ function RatiosForm({
                 type="primary"
                 autoInsertSpace={false}
                 loading={saving}
-                disabled={locked || blocked || changed === 0 || fault !== undefined}
+                disabled={disabled || changed === 0 || fault !== undefined}
                 onClick={() => void save()}
               >
                 {saving ? t.saving : t.save}

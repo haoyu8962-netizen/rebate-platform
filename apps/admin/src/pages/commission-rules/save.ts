@@ -103,8 +103,12 @@ export async function saveRatios(
   }
   if (result.kind === 'saved') {
     await wait(IN_EFFECT_AFTER_MS);
-    // Until it took effect somebody else could still revoke it.
+    // Until it took effect somebody else could still revoke it. Deleting refuses what is published,
+    // but only after waiting for a revocation under way, so what is read next is final.
     try {
+      await api.deleteDraft(versionId).catch((cause: unknown) => {
+        if (outcomeUnknown(cause)) throw cause;
+      });
       if ((await api.detail(versionId)).status !== 'published') result = { kind: 'withdrawn' };
     } catch {
       result = { kind: 'unknown' };
