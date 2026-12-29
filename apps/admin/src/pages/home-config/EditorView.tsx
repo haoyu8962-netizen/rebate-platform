@@ -62,6 +62,7 @@ export interface EditorViewProps {
   readonly onPreview: () => void;
   readonly onClosePreview: () => void;
   readonly onHistory: () => void;
+  readonly onCampaigns: () => void;
 }
 
 export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement {
@@ -123,6 +124,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
         }
         extra={
           <>
+            <Button disabled={props.busy} onClick={props.onCampaigns}>
+              {t.actions.campaigns}
+            </Button>
             <Button
               icon={<HistoryOutlined aria-hidden />}
               disabled={props.switching}

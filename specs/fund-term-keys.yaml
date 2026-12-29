@@ -275,6 +275,21 @@ ordinary:
     # 下面两键的默认文案命中关键词核对，但 exempt 现只核对 texts.default.json 的键，故理由记在这里：
     # admin_dict.risk_state.frozen「已冻结」说的是账号风控状态，不是资金或余额；
     # admin_dict.claim_reject_reason.ORDER_INVALID「订单已失效（系统专用）」说的是订单不可找回，不说金额或有没有返利。
+    # B1-34y：协议类型、个人信息副本的状态与交付方式（BR-TEXT-25）不涉返利、余额、提现，逐键归普通。
+    - admin_dict.agreements.type.privacy
+    - admin_dict.agreements.type.agreement
+    - admin_dict.agreements.type.labor_agreement
+    - admin_dict.agreements.type.sdk_list
+    - admin_dict.agreements.type.collect_list
+    - admin_dict.personal_data_copy_status.pending
+    - admin_dict.personal_data_copy_status.running
+    - admin_dict.personal_data_copy_status.ready
+    - admin_dict.personal_data_copy_status.delivered
+    - admin_dict.personal_data_copy_status.failed
+    - admin_dict.personal_data_copy_status.expired
+    - admin_dict.personal_data_copy_status.cancelled
+    - admin_dict.personal_data_copy_delivery.in_app_sms
+    - admin_dict.personal_data_copy_delivery.wecom_session
     - admin_dict.appeal_status.processing
     - admin_dict.appeal_status.revoked
     - admin_dict.appeal_status.upheld
@@ -654,6 +669,12 @@ ordinary:
     - error.30144
     - error.30145
     - error.30146
+    - error.30149
+    - error.30149.already_started
+    - error.30149.ended
+    - error.30149.not_started
+    - error.30149.remind_disabled
+    - error.30149.reminder_limit
     - error.30151.auth_manage
     - error.30401
     - error.30402
@@ -1097,6 +1118,8 @@ ordinary:
     # 个人信息副本交付通知（08 BR-TEXT-23 细则；编排裁定 D10-341：不涉及钱，归普通）。
     - DATA_COPY_READY
     - DATA_COPY_CODE
+    # 营销活动开始提醒（B1-38）：不涉及钱，归普通。
+    - CAMPAIGN_STARTING
 exempt:
   - key: real_name.consent.point.1
     reason: 实名同意弹层要点，只说收集姓名和身份证号用于提现前核验身份，不说金额、状态或有没有返利（08 表 C 原文，另归 content.agreement）

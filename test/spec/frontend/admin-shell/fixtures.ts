@@ -98,6 +98,7 @@ export const CASES: readonly {
       'fund-ledger',
       'recon',
       'adjustments',
+      'commission-rules',
       'switches',
       'reports',
       'audit-logs',

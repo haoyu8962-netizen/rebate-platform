@@ -36,7 +36,12 @@ export {
   isPlatform,
   isRegisteredPlatform,
 } from './domain/types.ts';
+export { STANDING_VENUES } from './domain/standing-venues.ts';
+export type { StandingVenue } from './domain/standing-venues.ts';
 export type {
+  ActivityConvertReq,
+  ActivityConvertResult,
+  UnionActivity,
   BindReq,
   BindResult,
   CallCtx,

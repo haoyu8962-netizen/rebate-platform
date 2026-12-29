@@ -467,6 +467,41 @@ export const CONTRACT_SIGNING_ROUTES = [
     "signed": true
   },
   {
+    "method": "GET",
+    "path": "/v1/campaigns/calendar",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/v1/campaigns/:campaign_id/open",
+    "signed": true
+  },
+  {
+    "method": "GET",
+    "path": "/v1/me/campaign-reminders",
+    "signed": false
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "signed": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "signed": false
+  },
+  {
     "method": "POST",
     "path": "/v1/links/convert",
     "signed": true
@@ -1104,6 +1139,21 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "PATCH",
     "path": "/admin/v1/product-pools/:pool_id/items/:product_key",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/campaigns/:campaign_id",
     "signed": false
   },
   {

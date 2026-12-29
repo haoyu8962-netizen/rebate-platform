@@ -2811,6 +2811,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/campaigns/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Number of campaigns on each day of a date range
+         * @description Marketing calendar (规划/01 F-H5-08, BR-WATCH-22): one entry for every +08:00 calendar day from
+         *     `date_from` to `date_to` (both included, days without a campaign too), with how many campaigns
+         *     are on that day in total and by platform. A campaign counts on every day its [start_at, end_at)
+         *     touches. Hidden campaigns are not counted. At most 42 days in one call, and only days from
+         *     60 days before to 60 days after today (+08:00): otherwise, or when date_to is before date_from →
+         *     20001 with data.fields=[date_from, date_to]. Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["getCampaignCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Campaigns on one day
+         * @description Campaigns whose [start_at, end_at) touches the +08:00 calendar day `date`, of every platform or
+         *     of one, ordered by start_at then campaign_id, page by page. `phase` and `openable` are judged on
+         *     the server clock when the page is read. The day window is the calendar's: a `date` more than 60
+         *     days from today → 20001 with data.fields=[date]; a cursor of another day or platform, or one that
+         *     cannot be read → 20001 with data.fields=[cursor]. Hidden campaigns are not returned. No upstream
+         *     address is ever returned: a venue is entered with POST /v1/campaigns/{campaign_id}/open only
+         *     (BR-ATTR-29). Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["listCampaigns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Standing campaign venues
+         * @description The venues a union keeps open without any dates (BR-WATCH-22): a fixed list of the server, in no
+         *     calendar day and without a reminder. Only those of the platforms whose
+         *     campaign.open.enabled.<platform> is on, so the list may be empty. One is entered with POST
+         *     /v1/campaigns/{campaign_id}/open, on the same terms as a campaign (BR-ATTR-29); no upstream
+         *     address is returned here. Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["listCampaignVenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns/{campaign_id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter a campaign venue — convert the venue link at tap time
+         * @description The only entry into a union campaign page (BR-ATTR-29). Identity requirements are those of a
+         *     purchase tap: not logged in → 10001; platform not authorized → 30101 / 30102 / 30111 / 30153 with
+         *     the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); convert.enabled.<platform> off or no
+         *     promotion slot → 50301 as on open. The server takes the venue from its own campaign record, never
+         *     from the client, and converts it with the identity of BR-ATTR-05 (self_buy slot and the current
+         *     user's attribution parameters); each conversion registers a link_id (BR-ATTR-05). An unknown or
+         *     hidden campaign → 30701. Not enterable now → 30149 with data.reason: not_started, ended,
+         *     open_disabled (campaign.open.enabled.<platform> is off, or the campaign has no venue we can
+         *     convert) or not_convertible (the union refuses this venue). A conversion that fails otherwise →
+         *     50303; exception to the 50303 action for this endpoint: the client only shows a notice (text
+         *     error.30149), offers no 「仍去购买（无返利）」 button and does not jump out. The server never
+         *     answers with a venue address without attribution parameters, and no rebate amount is promised for
+         *     a venue (BR-PRICE-21). A request stopped by 30101, 30102 or 30111 and sent again after the user
+         *     authorized is a new request with a new Idempotency-Key. Version gate: applied.
+         */
+        post: operations["openCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/campaign-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My campaign reminders
+         * @description The caller's reminders that have not fired yet, by start_at then campaign_id (BR-WATCH-23: the user
+         *     can see and remove them); at most 100, so there is no paging. A reminder is deleted when it fires.
+         */
+        get: operations["listCampaignReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/campaign-reminders/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remind me when a campaign starts
+         * @description Set only by the user's own tap (规划/01 F-H5-08: a reminder is never created automatically). One
+         *     per user and campaign; setting it again returns the one already recorded. The reminder is an
+         *     in-app message about 10 minutes before start_at, or at once when less is left; a changed start
+         *     time is followed. campaign.remind.enabled off, or 100 reminders already pending → 30149 with
+         *     data.reason=remind_disabled or reminder_limit. The campaign has started or ended → 30149 with
+         *     data.reason=already_started. Unknown or hidden campaign → 30701. Version gate: applied.
+         */
+        put: operations["setCampaignReminder"];
+        post?: never;
+        /**
+         * Cancel a campaign reminder
+         * @description Physically deletes the caller's reminder; none recorded is success as well. Version gate: applied.
+         */
+        delete: operations["removeCampaignReminder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/links/convert": {
         parameters: {
             query?: never;
@@ -3316,6 +3474,9 @@ export interface paths {
          *     二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
+         *     `totp_unbound` is present, and then true, only while the account has no authenticator
+         *     bound: the authenticator method is not offered (BR-ID-34: only the methods the account has
+         *     enabled).
          *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
          *     verification is off for the account and the environment allows it: local and test
          *     environments only, not production and not where the environment cannot be determined
@@ -7479,6 +7640,62 @@ export interface paths {
         patch: operations["adminUpdatePoolItem"];
         trace?: never;
     };
+    "/admin/v1/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Campaigns of the marketing calendar
+         * @description Permission point `content.page`. Collected and hand-entered campaigns, hidden ones included,
+         *     newest start_at first, page by page.
+         */
+        get: operations["adminListCampaigns"];
+        put?: never;
+        /**
+         * Enter a campaign by hand
+         * @description Permission point `content.page`. For platforms whose union has no campaign list (唯品会, 美团 and
+         *     others): shown in the calendar, never enterable (no venue address is taken here). `campaign_id` is
+         *     a client-generated UUIDv7 reused on every retry of the same create; an id that already exists →
+         *     20902 with data.resource=campaign and nothing is written. end_at not later than start_at, a
+         *     cover_url that is not https, or a text hitting the forbidden-word list → 20001 with data.fields.
+         *     Written to the audit log in the same transaction (action campaign_create).
+         */
+        post: operations["adminCreateCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/campaigns/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit, hide or show a campaign
+         * @description Permission point `content.page`. Target-value semantics: each field sent is set to the value
+         *     given, fields left out keep theirs; an empty body → 20001 data.fields=[body]. On a collected
+         *     campaign (source=api) start_at, end_at and cover_url follow the union and are refused → 20001
+         *     with data.fields. Title, summary, rules and hidden set here are kept: the next collection does not
+         *     overwrite them. The resulting texts are checked as on create (showing a campaign hidden for its
+         *     text again therefore needs a new text). Unknown campaign → 30701. Written to the audit log in the
+         *     same transaction (action campaign_update, before and after).
+         */
+        patch: operations["adminUpdateCampaign"];
+        trace?: never;
+    };
     "/admin/v1/articles": {
         parameters: {
             query?: never;
@@ -7824,8 +8041,8 @@ export interface paths {
          *       (SMS may be turned on or off) and `sms_fixed` (SMS is always on and only its registration
          *       may be replaced: `SMS_CODE`, `UNION_AUTH_EXPIRING`, `UNION_AUTH_EXPIRED`,
          *       `DATA_COPY_CODE`). Codes 08 sends as inbox messages only (the three codes of BR-TEXT-23,
-         *       `BALANCE_ADJUSTED`, and `BALANCE_CORRECTED` by owner decision D10-2092 pending its
-         *       write-back to 08) have both switches false; codes outside the
+         *       `BALANCE_ADJUSTED`, `CAMPAIGN_STARTING` of BR-WATCH-22, and `BALANCE_CORRECTED` by owner
+         *       decision D10-2092 pending its write-back to 08) have both switches false; codes outside the
          *       service category never get SMS (subscription codes, BR-WATCH-15; marketing SMS is P1);
          *       codes without inbox (`SMS_CODE`, the station-owner alerts) cannot get push either.
          *       `sms_billing_confirm` is true for a service code whose default channels have no SMS:
@@ -14462,6 +14679,186 @@ export interface components {
             /** @description Value of this version row; present only when category is help and the row has one set; absent otherwise (never null). */
             faq_rank?: components["schemas"]["ArticleFaqRank"];
         };
+        /**
+         * @description Where a campaign stands on the server clock (contracts/enums/ops.yaml campaign_phase).
+         * @enum {string}
+         */
+        CampaignPhase: "upcoming" | "ongoing" | "ended";
+        /**
+         * @description Where a campaign record comes from (contracts/enums/ops.yaml campaign_source).
+         * @enum {string}
+         */
+        CampaignSource: "api" | "manual";
+        /**
+         * @description Why a campaign is not shown (contracts/enums/ops.yaml campaign_hidden_reason).
+         * @enum {string}
+         */
+        CampaignHiddenReason: "text_blocked" | "admin";
+        Campaign: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+            summary: string | null;
+            rules: string | null;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            phase: components["schemas"]["CampaignPhase"];
+            /** @description Whether POST /v1/campaigns/{campaign_id}/open can be offered now; false = show only. */
+            openable: boolean;
+        };
+        CampaignCalendarPlatform: {
+            platform: components["schemas"]["PlatformCode"];
+            /** Format: int32 */
+            count: number;
+        };
+        CampaignCalendarDay: {
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            total: number;
+            platforms: components["schemas"]["CampaignCalendarPlatform"][];
+        };
+        CampaignCalendar: {
+            days: components["schemas"]["CampaignCalendarDay"][];
+        };
+        CampaignCalendarResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignCalendar"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignList: {
+            items: components["schemas"]["Campaign"][];
+            next_cursor: string | null;
+        };
+        CampaignListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /** @description A venue without dates (BR-WATCH-22); its id never changes. */
+        CampaignVenue: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+        };
+        CampaignVenueList: {
+            items: components["schemas"]["CampaignVenue"][];
+        };
+        CampaignVenueListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignVenueList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignOpenRequest: {
+            /** @description Default unknown; H5 always sends unknown (BR-ATTR-27 ①). */
+            installed?: components["schemas"]["InstalledState"];
+        };
+        CampaignOpenResult: {
+            jump: components["schemas"]["JumpPlan"];
+        };
+        CampaignOpenResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignOpenResult"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignReminder: {
+            campaign_id: components["schemas"]["Id"];
+            /** Format: date-time */
+            remind_at: string;
+        };
+        CampaignReminderResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignReminder"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignReminderItem: {
+            /** Format: date-time */
+            remind_at: string;
+            campaign: components["schemas"]["Campaign"];
+        };
+        CampaignReminderList: {
+            items: components["schemas"]["CampaignReminderItem"][];
+        };
+        CampaignReminderListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignReminderList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaign: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            source: components["schemas"]["CampaignSource"];
+            title: string;
+            summary: string | null;
+            rules: string | null;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            /** @description Whether a venue the union can convert is known; hand-entered campaigns have none. */
+            has_venue: boolean;
+            hidden_reason: components["schemas"]["CampaignHiddenReason"] | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCampaignResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCampaign"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaignList: {
+            items: components["schemas"]["AdminCampaign"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        AdminCampaignListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCampaignList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaignCreateRequest: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+            summary?: string | null;
+            rules?: string | null;
+            /** Format: uri */
+            cover_url?: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+        };
+        AdminCampaignUpdateRequest: {
+            title?: string;
+            summary?: string | null;
+            rules?: string | null;
+            /** Format: uri */
+            cover_url?: string | null;
+            /** Format: date-time */
+            start_at?: string;
+            /** Format: date-time */
+            end_at?: string;
+            hidden?: boolean;
+        };
         /** @description An article with every version row. */
         AdminArticle: {
             article_id: string;
@@ -16738,6 +17135,11 @@ export interface components {
             verify_phone_masked: string | null;
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
+            /**
+             * @description Sent only as true, while the account has no authenticator bound; the totp method of POST /admin/v1/auth/step-up is then unavailable (BR-ID-34). Absent = bound.
+             * @enum {boolean}
+             */
+            totp_unbound?: true;
             /**
              * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
              * @enum {boolean}
@@ -24356,6 +24758,8 @@ export interface components {
         PageKeyPath: string;
         /** @description Version of the page, counted per page from 1. */
         PageVersionPath: number;
+        /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+        CampaignIdPath: components["schemas"]["Id"];
         /**
          * @description Article id, a lowercase canonical UUID (04 §6.2 articles); any other spelling, or an id that
          *     does not exist → 30701.
@@ -30986,6 +31390,449 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenLinkResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    getCampaignCalendar: {
+        parameters: {
+            query: {
+                /** @description First day (+08:00), included. */
+                date_from: string;
+                /** @description Last day (+08:00), included. */
+                date_to: string;
+            };
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per day, ascending. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "days": [
+                     *           {
+                     *             "date": "2026-12-28",
+                     *             "total": 2,
+                     *             "platforms": [
+                     *               {
+                     *                 "platform": "jd",
+                     *                 "count": 1
+                     *               },
+                     *               {
+                     *                 "platform": "taobao",
+                     *                 "count": 1
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignCalendarResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaigns: {
+        parameters: {
+            query: {
+                /** @description The day (+08:00). */
+                date: string;
+                /** @description Only this platform. */
+                platform?: components["schemas"]["PlatformCode"];
+                /** @description Opaque cursor from `next_cursor`; absent for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size, at most 50 (04 §5). */
+                limit?: components["parameters"]["Limit"];
+            };
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of campaigns. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *             "platform": "jd",
+                     *             "title": "年货节主会场",
+                     *             "summary": "跨店满减，部分商品可叠加优惠券",
+                     *             "rules": null,
+                     *             "cover_url": "https://img.example.test/c/1.jpg",
+                     *             "start_at": "2026-12-28T20:00:00+08:00",
+                     *             "end_at": "2027-01-05T23:59:59+08:00",
+                     *             "phase": "upcoming",
+                     *             "openable": false
+                     *           }
+                     *         ],
+                     *         "next_cursor": null
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaignVenues: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venues that can be entered now. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "01a2be3d-0605-7501-934f-2a1ac9ca3eb7",
+                     *             "platform": "pdd",
+                     *             "title": "超级补贴"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignVenueListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    openCampaign: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description Unix seconds; |server time − ts| ≤ 300 s (BR-ID-09). */
+                "X-Timestamp": components["parameters"]["Timestamp"];
+                /** @description 32 lowercase hex characters; (device_id, nonce) unique within 600 s (BR-ID-09). */
+                "X-Nonce": components["parameters"]["Nonce"];
+                /**
+                 * @description lowercase_hex(HMAC-SHA256(install_secret, METHOD + "\n" + path with raw query + "\n" + ts
+                 *     + "\n" + nonce + "\n" + lowercase_hex(sha256(raw body)))) (BR-ID-09).
+                 */
+                "X-Sign": components["parameters"]["Sign"];
+                /**
+                 * @description Required on operations marked I (04 §6); missing → 20001. Same key while processing →
+                 *     40901; same key with another body → 20901; a retry after a timeout reuses the key and gets
+                 *     the first result (拍板第二批 TRADE-22). On the four sensitive operations
+                 *     (x-sensitive-operation) a key abandoned through POST /v1/idempotency-keys/abandon → 20903,
+                 *     without comparing the body (04 §5「幂等」).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "installed": "true"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CampaignOpenRequest"];
+            };
+        };
+        responses: {
+            /** @description Jump plan into the venue. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "jump": {
+                     *           "primary": {
+                     *             "type": "universal_link",
+                     *             "value": "https://venue.example.test/c/1001?promo=placeholder"
+                     *           },
+                     *           "fallbacks": [],
+                     *           "expire_at": "2026-12-28T20:15:00+08:00"
+                     *         }
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignOpenResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaignReminders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every pending reminder. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "remind_at": "2026-12-28T19:50:00+08:00",
+                     *             "campaign": {
+                     *               "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *               "platform": "jd",
+                     *               "title": "年货节主会场",
+                     *               "summary": "跨店满减，部分商品可叠加优惠券",
+                     *               "rules": null,
+                     *               "cover_url": "https://img.example.test/c/1.jpg",
+                     *               "start_at": "2026-12-28T20:00:00+08:00",
+                     *               "end_at": "2027-01-05T23:59:59+08:00",
+                     *               "phase": "upcoming",
+                     *               "openable": false
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignReminderListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    setCampaignReminder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder, new or the one already recorded. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "remind_at": "2026-12-28T19:50:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignReminderResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    removeCampaignReminder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No reminder any more. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -40620,6 +41467,193 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminListCampaigns: {
+        parameters: {
+            query?: {
+                /** @description Only this platform. */
+                platform?: components["schemas"]["PlatformCode"];
+                /** @description Only this source. */
+                source?: components["schemas"]["CampaignSource"];
+                /** @description Only hidden (true) or only shown (false) campaigns. */
+                hidden?: boolean;
+                /** @description Page number of an admin list, from 1 (04 §5 后台分页). */
+                page?: components["parameters"]["AdminPage"];
+                /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
+                page_size?: components["parameters"]["AdminPageSize"];
+            };
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of campaigns. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *             "platform": "vip",
+                     *             "source": "manual",
+                     *             "title": "唯品会年终特卖",
+                     *             "summary": null,
+                     *             "rules": null,
+                     *             "cover_url": null,
+                     *             "start_at": "2026-12-28T10:00:00+08:00",
+                     *             "end_at": "2026-12-31T23:59:59+08:00",
+                     *             "has_venue": false,
+                     *             "hidden_reason": null,
+                     *             "updated_at": "2026-12-27T10:00:00+08:00"
+                     *           }
+                     *         ],
+                     *         "page": 1,
+                     *         "page_size": 20,
+                     *         "total": 1
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminCreateCampaign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                 *       "platform": "vip",
+                 *       "title": "唯品会年终特卖",
+                 *       "start_at": "2026-12-28T10:00:00+08:00",
+                 *       "end_at": "2026-12-31T23:59:59+08:00"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCampaignCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The new campaign. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "platform": "vip",
+                     *         "source": "manual",
+                     *         "title": "唯品会年终特卖",
+                     *         "summary": null,
+                     *         "rules": null,
+                     *         "cover_url": null,
+                     *         "start_at": "2026-12-28T10:00:00+08:00",
+                     *         "end_at": "2026-12-31T23:59:59+08:00",
+                     *         "has_venue": false,
+                     *         "hidden_reason": null,
+                     *         "updated_at": "2026-12-27T10:00:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminUpdateCampaign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "hidden": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCampaignUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The campaign as it is now. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "platform": "vip",
+                     *         "source": "manual",
+                     *         "title": "唯品会年终特卖",
+                     *         "summary": null,
+                     *         "rules": null,
+                     *         "cover_url": null,
+                     *         "start_at": "2026-12-28T10:00:00+08:00",
+                     *         "end_at": "2026-12-31T23:59:59+08:00",
+                     *         "has_venue": false,
+                     *         "hidden_reason": null,
+                     *         "updated_at": "2026-12-27T10:00:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
             "5XX": components["responses"]["ServerError"];
         };
     };

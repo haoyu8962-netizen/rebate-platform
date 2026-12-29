@@ -45,7 +45,12 @@ import { DemoUnionAdapter, type DemoUnionRegistryOptions } from './demo/demo-ada
 import { parseUnionEndpoints } from './endpoints.ts';
 import { JdUnionAdapter, type JdCredentials, type JdWarning } from './jd/jd-adapter.ts';
 import type { JdProductKeyMode } from './jd/orders.ts';
-import { PddUnionAdapter, type PddCredentials, type PddQueryIdentity } from './pdd/pdd-adapter.ts';
+import {
+  PddUnionAdapter,
+  type PddCredentials,
+  type PddOrderSlotReader,
+  type PddQueryIdentity,
+} from './pdd/pdd-adapter.ts';
 import type { PddWarning } from './pdd/response.ts';
 import type { UnionTransport } from './replay.ts';
 import type { TaobaoSearchCounter } from './taobao/search-counter.ts';
@@ -74,6 +79,8 @@ export interface PddLiveOptions {
   readonly warn?: (event: PddWarning) => void;
   /** Query identity provider of the goods ports (B1-04x), called with the CallCtx of each call. */
   readonly queryIdentity?: (ctx: CallCtx) => Promise<PddQueryIdentity>;
+  /** B1-38c: handed to PddUnionAdapter as `orderSlots`: every pdd PID of the call's app. */
+  readonly orderSlots?: PddOrderSlotReader;
 }
 
 /** The real Taobao adapter's injected dependencies (B1-04k); used only for mode=live. */
@@ -240,6 +247,7 @@ export function createUnionRegistry(options?: UnionRegistryOptions): UnionRegist
           endpoint,
           ...(live.warn === undefined ? {} : { warn: live.warn }),
           ...(live.queryIdentity === undefined ? {} : { queryIdentity: live.queryIdentity }),
+          ...(live.orderSlots === undefined ? {} : { orderSlots: live.orderSlots }),
           // B1-18e: only the pdd key, read with the call's ctx.
           ...(serviceFeeConfig === undefined
             ? {}

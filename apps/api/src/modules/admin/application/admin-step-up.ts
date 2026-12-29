@@ -106,6 +106,8 @@ export interface AdminMe {
       readonly tier: AdminStepUpTier;
     }[];
   }[];
+  /** Only while no authenticator is bound; never false. */
+  readonly totp_unbound?: true;
   /** Only while the login second step is off for the account; never false. */
   readonly two_factor_off?: true;
   /** Only while sudo / strict operations of the account run without a token; never false. */
@@ -321,6 +323,7 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
               item.tier === null ? [] : [{ operation: item.operation, tier: item.tier }],
             ),
           })),
+          ...(profile.totpUnbound === true ? { totp_unbound: true as const } : {}),
           // One policy result (loginSecondFactorOff) decides both.
           ...(caller.stepUpWaived === true
             ? { two_factor_off: true as const, step_up_waived: true as const }

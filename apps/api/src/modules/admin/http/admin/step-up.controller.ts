@@ -196,6 +196,7 @@ export class AdminStepUpController {
           })),
         })),
         // Sent only when true (contract): absent is today's behaviour.
+        ...(me.totp_unbound === true ? { totp_unbound: true as const } : {}),
         ...(me.two_factor_off === true ? { two_factor_off: true as const } : {}),
         ...(me.step_up_waived === true ? { step_up_waived: true as const } : {}),
       },

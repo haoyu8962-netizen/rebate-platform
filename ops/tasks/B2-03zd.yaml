@@ -1,0 +1,80 @@
+id: B2-03zd
+repo: rebate-platform
+title: '分佣规则「发布后立即生效」：草稿的生效时间可以留空，发布时由服务端写成不早于发布时刻的首个整秒；契约、服务端与后台页面一起补'
+type: impl
+# 负责人 2026-12-28 定（approvals 307）：分佣规则页 F1-08cj 先合，这一项另开本单补接口和页面。规则 2026-12-17 已定（BR-CALC-11、BR-CALC-22 细则），本单只落代码，不改规则。
+# 契约：起草请求与版本头的 effective_from 可为 null，只有草稿会是 null。
+# 服务端：起草照存 null；校验与试算按执行时刻判断；发布取得版本锁后取时刻，把不早于它的首个整秒写进 effective_from，同一事务改为已发布。不向下取整，不自动顺延，仍须严格晚于所有已发布且未撤销的版本。填了时间的草稿行为不变。
+# 数据库：应用账号没有 effective_from 的 UPDATE 权限，新迁移补上。已发布行不可改由服务层与测试守住。
+# 页面：「指定时间 / 发布后立即生效」二选一，默认仍是未填的「指定时间」；留空的草稿在列表、详情、试算与发布确认里写「发布后立即生效」。
+# 顺带改 F1-08cj 把关时留下的页面问题：试算表在 1280 宽被切、旧回答盖掉新状态、有效期受本机时钟影响、预留表「现行值」指的是基准版本、删除草稿提示弹两次。
+# 不在本单：比例上限 80% → 100%；公式、舍入、按付款时间选版本。
+# 严格档：规则测试由看不到实现的 Codex 写，独立资金评审；验收对照规划/10 AC-S2-41。
+refs: [BR-CALC-22, BR-CALC-11]
+refs_hash:
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
+deps: [B2-03l, F1-08cj]
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'db/migrations/*_commission-rule-version-effective-from-grant.sql'
+  - 'db/schema.sql'
+  - 'apps/api/src/modules/commission/application/{rule-publication,rule-publication.test}.ts'
+  - 'apps/api/src/modules/commission/domain/{rule-trial,rule-trial.test}.ts'
+  - 'apps/api/src/modules/commission/infra/{rule-publication-store,rule-publication-store.test}.ts'
+  - 'apps/api/src/modules/commission/http/admin/**'
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+test_paths:
+  - 'test/spec/commission/publish-immediately/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules-immediate/**' # 新目录
+  - 'test/spec/contracts/admin-commission-rules/operations.test.ts' # 只改登记的两条
+  - 'test/spec/db/commission/rules/permissions.int.test.ts' # 只改登记的两条
+  - 'test/spec/commission/publish/fixtures.ts' # 只改类型
+  - 'test/spec/frontend/admin-commission-rules/fixtures.ts' # 只改类型
+impl: claude
+tester: codex
+modify_existing:
+  - file: 'test/spec/contracts/admin-commission-rules/operations.test.ts'
+    test: '[AC-CT-24zzw#2] 共用版本头、状态枚举和比例范围'
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '草稿的生效时间可以留空：版本头 effective_from 从「日期时间」改为「接受 null 与日期时间，拒绝数字、布尔与非日期字符串」。created_at 与其余断言不动'
+  - file: 'test/spec/contracts/admin-commission-rules/operations.test.ts'
+    test: '[AC-CT-24zzw#3] 起草的必填字段和六类保存异常'
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '草稿的生效时间可以留空：起草请求 effective_from 同样改为可为 null，仍是必填字段。其余断言不动'
+  - file: 'test/spec/db/commission/rules/permissions.int.test.ts'
+    test: '[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改'
+    retitle_to: '[AC-B2-01d#13] versions 只授台账六列与草稿生效时间 UPDATE，开关等内容列不可修改'
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '留空的草稿由发布写入生效时间，应用账号需要 effective_from 的 UPDATE 权限：该列从不可更新改为可更新，并核对写入结果。indirect_enabled 仍不可更新，其余列与断言不动'
+  - file: 'test/spec/db/commission/rules/permissions.int.test.ts'
+    test: '[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝'
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '同上：couli_app 的可更新列清单加 effective_from。couli_readonly 的断言一句不动'
+  - file: 'test/spec/commission/publish/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '起草入参的生效时间可为 null 后这个夹具编译不过：seedVersion 里换算时间的一行加兜底值。写入的数据与各用例断言不变'
+  - file: 'test/spec/frontend/admin-commission-rules/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-CALC-11, BR-CALC-22]
+    note: '契约的 effective_from 可为 null 后这个夹具编译不过：version() 的参数与返回类型写明「生效时间必有值」，撤销分支比较时间处加兜底。数据与各用例断言不变'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/commission/**'
+  - 'test/spec/frontend/admin-commission-rules/**'
+  - 'test/spec/frontend/admin-commission-rules-editor/**'
+  - 'test/spec/frontend/admin-commission-rules-publish/**'
+  - 'test/spec/frontend/admin-commission-rules-immediate/**'
+status: todo

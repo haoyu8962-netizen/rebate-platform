@@ -955,6 +955,76 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": true
   },
   {
+    "operationId": "getCampaignCalendar",
+    "method": "GET",
+    "path": "/v1/campaigns/calendar",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "listCampaigns",
+    "method": "GET",
+    "path": "/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "listCampaignVenues",
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "openCampaign",
+    "method": "POST",
+    "path": "/v1/campaigns/:campaign_id/open",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": true
+  },
+  {
+    "operationId": "listCampaignReminders",
+    "method": "GET",
+    "path": "/v1/me/campaign-reminders",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "setCampaignReminder",
+    "method": "PUT",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "removeCampaignReminder",
+    "method": "DELETE",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "convertLink",
     "method": "POST",
     "path": "/v1/links/convert",
@@ -2228,6 +2298,36 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminUpdatePoolItem",
     "method": "PATCH",
     "path": "/admin/v1/product-pools/:pool_id/items/:product_key",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminListCampaigns",
+    "method": "GET",
+    "path": "/admin/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminCreateCampaign",
+    "method": "POST",
+    "path": "/admin/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminUpdateCampaign",
+    "method": "PATCH",
+    "path": "/admin/v1/campaigns/:campaign_id",
     "gate": null,
     "sessionScopes": [
       "full"

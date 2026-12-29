@@ -430,7 +430,7 @@ export interface TaobaoOrderPageData {
 }
 
 /** The JSON tree of `text`, every number as its literal (TaobaoRawNumber); throws when not JSON. */
-function parseRawJson(text: string): unknown {
+export function parseRawJson(text: string): unknown {
   return JSON.parse(text, (_name: string, value: unknown, context?: ReviverContext) =>
     typeof value === 'number'
       ? new TaobaoRawNumber(typeof context?.source === 'string' ? context.source : String(value))

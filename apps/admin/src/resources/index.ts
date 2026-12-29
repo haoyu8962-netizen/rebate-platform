@@ -73,7 +73,7 @@ const CATALOGUE: readonly CatalogueRow[] = [
   [
     'rules-config',
     [
-      ['commission-rules', any('config.business')],
+      ['commission-rules', any('config.business', 'fund.view')],
       ['config', any('config.general', 'config.risk', 'config.business')],
       ['switches', any('switch.all', 'switch.payout', 'switch.pay')],
       ['unions', any('union.account_auth', 'union.pid')],
