@@ -1,0 +1,21 @@
+id: CT-06spectime
+repo: rebate-platform
+title: '规则测试分片作业（verify-spec-1 / 2 / 3）时限 30 分钟余量不足：线上机器慢时整片超时被取消，没有任何用例失败（flake）'
+type: test-change
+# 2026-12-29 入账，偶发登记（规划/11 §3.2「不许重跑到绿」）。补登：#1428 是订单路径，本应先登记再重跑，当时先重跑了，事后补这一条。
+# 现象：#1428 头提交 9cae010c7，运行 52508371358、作业 162447989594（verify-spec-3）：The job has exceeded the maximum execution time of 30m0s。
+#   取消前已完成 2317 条，没有失败用例，也没有停住（日志一直在往下走）。
+# 判断：只与机器快慢有关。同样的用例比上一轮（运行 52503049149，17 分钟全过，932 个文件 10989 条）慢一倍左右：
+#   [AC-B1-18e#8] 1316 → 3651 毫秒，[AC-F1-14c-WITHDRAWALS#7] 3338 → 5967 毫秒。没有随机数参与，没有种子可登。
+#   只重跑这一片（代码未改）16 分 29 秒全过。近两天 verify-spec-1 有两次用了 29 分钟，不是孤例。
+# 做：给这三个作业留出余量（调高时限，或再分一片，属性测试第 1 片有先例 #1280）。改时限、分片属门禁改动，动手前先问负责人；分片总数、用例、断言都不减。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - '.github/workflows/ci.yml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
