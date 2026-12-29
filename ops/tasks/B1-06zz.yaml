@@ -1,0 +1,74 @@
+id: B1-06zz
+repo: rebate-platform
+title: '淘宝、京东、拼多多转链开关没有配置时按默认开处理：登记默认值、转链各入口、/v1/config 与后台开关列表同一口径（BR-PROD-10）'
+type: impl
+# 2026-12-29 入账（规划 #221，docs/changes/20261229-转链开关默认开.md；冻结用例的预期改动见批准第 310 条）。
+# 现状：convert.enabled.<platform> 登记默认 false，各入口把「没有配置」当关。
+# 做：登记表给 taobao / jd / pdd 逐值默认 true，其余平台仍 false；open、convert、分享、进店、活动打开与 features.platform_status 在没有这一行时取登记默认值，不各写一份。
+# 不变：存了 false、null、数字、字符串 'true' 等都算关，不退回默认；读取失败照旧失败，不当作开；真值仍只认 true 与 'on'；off_reason 取值；生产已验证跳转路径的限制。
+# 不做：其他开关的默认值（分享淘宝、第三方解析、进店、会场、搜索）；任何环境的配置行；客户端；契约。
+# 严格档：规则测试由看不到实现的 Codex 写，独立过审，Codex 新会话做资金评审。
+refs: [BR-PROD-10]
+refs_hash:
+  BR-PROD-10: 6849c8633289
+deps: [B1-06zl]
+paths:
+  - 'apps/api/src/modules/content/domain/{switch-registry,switch-registry.test,kill-switch,client-config,client-config.test}.ts'
+  - 'apps/api/src/modules/content/index.ts'
+  - 'apps/api/src/modules/linking/domain/**'
+  - 'apps/api/src/modules/linking/application/**'
+  - 'infra/drills/switches/README.md'
+test_paths:
+  - 'test/spec/linking/convert-default-on/**' # 新目录
+  - 'test/spec/content/convert-default-on/**' # 新目录
+  - 'test/spec/linking/convert-off-reason/{open,shop-open}.int.test.ts' # 只改登记的几处
+  - 'test/spec/linking/shop-open/order.int.test.ts' # 只改登记的一条
+  - 'test/spec/content/config/delivery.int.test.ts' # 只改登记的一条
+  - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 只改登记默认值
+  - 'test/spec/content/switch-read/kit.ts' # 只改登记默认值
+impl: claude
+tester: codex
+modify_existing:
+  - file: 'test/spec/linking/convert-off-reason/open.int.test.ts'
+    test: '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}'
+    retitle_to: '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省开启）→ 照常转链'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '没有配置由关改为开，改成断言照常转链。明确 false 时拦住的用例（#1、#3）不动'
+  - file: 'test/spec/linking/convert-off-reason/shop-open.int.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#7 的参数表 ROWS 去掉「未配置」一组，「false」一组全部保留；没有配置时照常进店由新目录的用例断言'
+  - file: 'test/spec/linking/convert-off-reason/shop-open.int.test.ts'
+    test: '[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开头一步原来借「没有配置」得到关闭，改成明确存 false。其余断言一句不动'
+  - file: 'test/spec/linking/shop-open/order.int.test.ts'
+    test: '[AC-B1-06zg#14] convert.enabled.taobao 未配置 → 50301（同 open），先于授权：未绑定也不签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '参数表去掉「未配置」一行，「false」一行与断言不动；没有配置时继续走到授权由新目录的用例断言'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '没有配置时的期望改为按平台：淘宝、京东、拼多多为 on，其余六个平台仍为 not_launched。存了值的各种情形期望不动'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '期望表 convert.enabled 一行加三个平台的逐值默认 true，其余登记项与断言不动'
+  - file: 'test/spec/content/switch-read/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '期望登记表 convert.enabled 一行加三个平台的逐值默认 true，通用默认仍为 false，其余各行不动'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+  - 'test/spec/content/**'
+  - 'test/spec/campaigns/**'
+  - 'test/spec/drills/switches/**'
+status: todo
