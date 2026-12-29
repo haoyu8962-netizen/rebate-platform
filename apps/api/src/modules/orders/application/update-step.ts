@@ -85,6 +85,7 @@ import {
   type PlanCommissionSnapshotInput,
 } from '../domain/commission-snapshot.ts';
 import { isFinishedUnsettled, tracksRefusedArchive } from '../domain/jd-status.ts';
+import { orderDisplayPatch } from '../domain/order-display.ts';
 import { rawPayloadId } from '../domain/order-fields.ts';
 import { planSnapshotRetry, resolveRetryPaidAt } from '../domain/snapshot-retry.ts';
 import {
@@ -496,6 +497,8 @@ export function createOrderUpdateStep(
       quantity: quantities.quantity,
       refunded_quantity: quantities.refunded_quantity,
     });
+    // B1-40：展示列补空的、佣金比例跟着联盟变，同一条 CAS 写入（件数在上面已按报文判过，这里只补仍为空的）。
+    Object.assign(set, orderDisplayPatch({ ...current, quantity: quantities.quantity }, incoming));
 
     // 归属参数（BR-ATTR-01）：已归属不覆盖四项参数，变化只告警；未归因写入参并重跑 ②（BR-ATTR-06 / 07）。
     const params = incoming.attr_params ?? NO_PARAMS;

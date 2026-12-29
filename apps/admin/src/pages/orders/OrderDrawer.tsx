@@ -15,8 +15,9 @@ import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/in
 import { ProductCell } from '../../components/product-cell/index.ts';
 import { FROM_LIST } from '../../layout/list-memory.tsx';
 import { ordersTexts } from '../../texts/orders.ts';
+import { knownStatuses, subReasonName } from './detail-writes/model.ts';
 import { drawerClosed, drawerStep } from './drawer-state.ts';
-import { FlagTags, StatusTag } from './parts.tsx';
+import { FlagTags, NamedCode, StatusTag } from './parts.tsx';
 import {
   beijingTime,
   failureOf,
@@ -24,6 +25,7 @@ import {
   orderUrl,
   platformLabel,
   userAddress,
+  userText,
   type OrderDetail,
 } from './model.ts';
 
@@ -148,8 +150,14 @@ function fieldsOf(
       label: ordersTexts.columns.product,
       value: (
         <Flex vertical gap={4} style={{ minWidth: 0 }}>
-          {order.title === null && order.image_url === null ? null : (
-            <ProductCell title={order.title ?? ordersTexts.dash} imageUrl={order.image_url} />
+          {order.title === null &&
+          order.image_url === null &&
+          (order.shop_name ?? order.shop_id ?? null) === null ? null : (
+            <ProductCell
+              title={order.title ?? ordersTexts.dash}
+              imageUrl={order.image_url}
+              shopName={order.shop_name ?? order.shop_id}
+            />
           )}
           <Flex align="center" gap={8}>
             <Typography.Text type="secondary">{basic.itemId}</Typography.Text>
@@ -173,6 +181,36 @@ function fieldsOf(
       label: ordersTexts.columns.flags,
       value: <FlagTags flags={order.flags} holdReason={order.hold_reason} />,
     },
+    ...(order.display_status === null || !knownStatuses(order)
+      ? []
+      : [
+          {
+            key: 'display',
+            label: detail.status.displayStatus,
+            value: (
+              <NamedCode
+                name={userText('order_status', order.display_status)}
+                code={order.display_status}
+              />
+            ),
+          },
+        ]),
+    ...(order.reason === null
+      ? []
+      : [
+          {
+            key: 'reason',
+            label: basic.reason,
+            value: (
+              <Flex vertical gap={4}>
+                <NamedCode name={userText('order_reason', order.reason)} code={order.reason} />
+                {order.reason_sub === undefined || order.reason_sub === null ? null : (
+                  <NamedCode name={subReasonName(order.reason_sub)} code={order.reason_sub} />
+                )}
+              </Flex>
+            ),
+          },
+        ]),
     { key: 'payAmount', label: basic.payAmount, value: money(order.pay_amount_fen) },
     { key: 'estCommission', label: basic.estCommission, value: money(order.est_commission_fen) },
     {

@@ -53,6 +53,13 @@ function row(patch: Partial<AdminOrderDetailRow> = {}): AdminOrderDetailRow {
     credited_at: null,
     settle_period: null,
     commission_rate_bp: null,
+    shop_id: null,
+    shop_name: null,
+    pid: null,
+    custom_params: null,
+    sub_union_id: null,
+    relation_id: null,
+    service_fee_fen: null,
     row_version: 0,
     link_id: null,
     booked_base_fen: null,
@@ -252,4 +259,15 @@ it('[AC-B1-09p#U12] 时间线的预计结算节点：逾期不带月份（BR-FUN
     '2027-12',
   );
   expect(timelineCreditPeriod({ expected_credit_period: null, credit_overdue: false })).toBeNull();
+});
+
+it('B1-40: the detail leaves a blank union identifier, slot or shop out', async () => {
+  const blank = { custom_params: '', pid: ' ', shop_id: '', shop_name: '' };
+  const d = await service(row({ platform: 'pdd', sub_union_id: 'other', ...blank })).detail(
+    APP,
+    ORDER,
+    undefined,
+  );
+  for (const key of ['union_user_param', 'pid', 'shop_id', 'shop_name'])
+    expect(d).not.toHaveProperty(key);
 });

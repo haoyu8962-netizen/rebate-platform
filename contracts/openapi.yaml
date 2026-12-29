@@ -55966,8 +55966,8 @@ components:
           type: string
           minLength: 1
           description: |
-            The promotion slot the order came through (orders.pid). Absent when unknown, and on
-            GET /admin/v1/orders/{order_id} for an account without order.view (B1-40).
+            The promotion slot the order came through (orders.pid). Absent when unknown, and in
+            every response with this detail for an account without order.view (B1-40).
         union_user_param:
           type: string
           minLength: 1
@@ -55975,7 +55975,7 @@ components:
             The user identifier the union reported with the order, as stored: Pinduoduo
             orders.custom_params, JD orders.sub_union_id, Taobao orders.relation_id. What the
             attribution read, for checking an order without a user. Absent when none was reported,
-            and on GET /admin/v1/orders/{order_id} for an account without order.view (B1-40).
+            and in every response with this detail for an account without order.view (B1-40).
         service_fee_fen:
           type: integer
           format: int64

@@ -73,6 +73,7 @@
 | `subsidy_list` | `subsidy_list` | 只留长度（成员一律占位 null，不读）；不是数组 `invalid_dto` |
 | `shop_id` | `mall_id` | 按原始 JSON 文本取十进制正整数、≤ 2^53 − 1；缺失或不合格为 null，不丢单 |
 | `raw_payload_id` | 无 | 不映射报文字段：取归档传输回传的该页归档行 id，没有为 null |
+| `display` | `goods_name`、`goods_thumbnail_url`、`mall_name`、`goods_quantity`、`promotion_rate` | 只供展示，取法见下文 |
 
 开放平台应用与别家共用，订单接口按应用返回、没有推广位筛选（B1-38c，规划/02 §6.1、BR-ATTR-02）：每次调用先读该 app 登记过的全部推广位（含停用），推广位读得出且不属于自家的行不归档原文，仍照常映射、由入库判定计入 `PID_NOT_OURS`；其中映射不了的去掉、不算坏行，每页一条只带数量的告警 `pdd_order_foreign_slot`。别家的单不打逐单告警。详情同样不归档别家订单原文，映射不了时不带坏行；请求摘要仍记我方请求的单号。列表里推广位读不出（缺失、不是字符串、空白）的行算坏行并归档。翻页按上游实际行数。没有登记过推广位时列表失败、不发请求。
 

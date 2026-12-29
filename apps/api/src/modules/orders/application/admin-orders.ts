@@ -145,6 +145,34 @@ function reasonSubOf(row: {
   return { reason_sub: value as NonNullable<Detail['reason_sub']> | null };
 }
 
+/** The column each platform's user identifier is stored in; attribution reads the same one. */
+const USER_PARAM_COLUMN: Readonly<
+  Record<string, 'custom_params' | 'sub_union_id' | 'relation_id' | undefined>
+> = { pdd: 'custom_params', jd: 'sub_union_id', taobao: 'relation_id' };
+
+/** Unions also send a blank text for "none" (Pinduoduo custom_parameters: ""). */
+const given = (value: string | null): value is string => value !== null && value.trim() !== '';
+
+/**
+ * B1-40: the shop, the promotion slot, the user identifier the union reported and its service fee;
+ * a key is left out while the order has none.
+ */
+function originFields(
+  row: AdminOrderDetailRow,
+): Pick<Detail, 'shop_id' | 'shop_name' | 'pid' | 'union_user_param' | 'service_fee_fen'> {
+  const column = USER_PARAM_COLUMN[row.platform];
+  const param = column === undefined ? null : row[column];
+  return {
+    ...(given(row.shop_id) ? { shop_id: row.shop_id } : {}),
+    ...(given(row.shop_name) ? { shop_name: row.shop_name } : {}),
+    ...(given(row.pid) ? { pid: row.pid } : {}),
+    ...(given(param) ? { union_user_param: param } : {}),
+    ...(row.service_fee_fen === null
+      ? {}
+      : { service_fee_fen: fenToJsonNumber(row.service_fee_fen) }),
+  };
+}
+
 /** hold_reason is set only while hold is true (contract AdminOrderListItem.hold_reason). */
 function holdReasonOf(row: AdminOrderRow): string | null {
   return row.hold ? row.hold_reason : null;
@@ -261,6 +289,7 @@ export class AdminOrders {
       credited_at: iso(row.credited_at),
       settle_period: row.settle_period,
       commission_rate_bp: row.commission_rate_bp,
+      ...originFields(row),
       row_version: row.row_version,
       unmapped_pending_open: unmappedPendingOpen(holdReason, pending),
       ...lastManualHold(

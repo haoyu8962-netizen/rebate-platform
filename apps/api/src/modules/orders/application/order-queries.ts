@@ -424,7 +424,24 @@ function toSummary(
   logger: Pick<RootLogger, 'warn'> | undefined,
 ): Schema<'OrderSummary'> {
   const { base, number } = summaryFields(view);
-  return { ...base, ...number, ...reasonSubField(view.row, logger) } as Schema<'OrderSummary'>;
+  return {
+    ...base,
+    ...number,
+    ...creditedFields(view.figures),
+    ...reasonSubField(view.row, logger),
+  } as Schema<'OrderSummary'>;
+}
+
+/** B1-40: the detail's 实返 and 已扣回 on the list row too; each key only when it has an amount. */
+function creditedFields(
+  figures: OrderView['figures'],
+): Pick<Schema<'OrderSummary'>, 'actual_fen' | 'clawback_fen'> {
+  return {
+    ...(figures.actual_fen === null ? {} : { actual_fen: fenToJsonNumber(figures.actual_fen) }),
+    ...(figures.has_clawback && figures.clawback_fen !== null
+      ? { clawback_fen: fenToJsonNumber(figures.clawback_fen) }
+      : {}),
+  };
 }
 
 /** The card_order_status fields cut from the same projection (no order number, image or date). */
@@ -593,9 +610,15 @@ class DbOrderQueries extends OrderQueries {
 
     const batch = Math.max(MIN_BATCH, limit * BATCH_FACTOR);
     const items: Schema<'OrderSummary'>[] = [];
+    // BR-TEXT-02 「查不到与不存在不区分」: a title search of shared orders drops the rows of another
+    // product after the read, so whether a page follows is decided by one more order it may show,
+    // never by a row that was dropped.
+    const lookAhead = filter.scope === 'share' && search.kind === 'title';
     let last: OrderRow | undefined;
+    let lastShown: OrderRow | undefined;
     let exhausted = false;
-    while (items.length < limit) {
+    let full = false;
+    while (!full) {
       let query = this.#scoped(subject, filter, bounds, search);
       if (after !== undefined) {
         const { at, id } = after;
@@ -614,20 +637,26 @@ class DbOrderQueries extends OrderQueries {
         examined += 1;
         last = row;
         const view = views[index];
-        if (view !== undefined && accepts(view)) items.push(toSummary(view, deps.logger));
-        if (items.length === limit) break;
+        const accepted = view !== undefined && accepts(view);
+        if (accepted && items.length < limit) {
+          items.push(toSummary(view, deps.logger));
+          lastShown = row;
+          full = !lookAhead && items.length === limit;
+        } else if (accepted) full = true;
+        if (full) break;
       }
-      if (rows.length < batch && examined === rows.length) {
+      if (!(lookAhead && full) && rows.length < batch && examined === rows.length) {
         exhausted = true;
         break;
       }
       if (last === undefined) break;
       after = { at: cursorInstant(last.pay_key), id: last.order_id };
     }
+    const resume = lookAhead ? lastShown : last;
     const pinned = filter.scope === 'self' ? await this.#claimEntryPinned(subject, now) : undefined;
     return {
       items,
-      next_cursor: exhausted || last === undefined ? null : encodeCursor(last),
+      next_cursor: exhausted || resume === undefined ? null : encodeCursor(resume),
       earliest_visible_date: earliest,
       ...(pinned === undefined ? {} : { claim_entry_pinned: pinned }),
     };
