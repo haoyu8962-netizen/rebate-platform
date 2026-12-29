@@ -16,7 +16,9 @@ import type { UnionTransportResponse } from '../replay.ts';
 export interface PddWarning {
   readonly error_code: string;
   readonly type: string;
-  readonly event?: 'PRICE_ANOMALY' | PddOrderAlert;
+  readonly event?: 'PRICE_ANOMALY' | 'pdd_order_foreign_slot' | PddOrderAlert;
+  /** B1-38c：只 pdd_order_foreign_slot 带，这一页里映射不了而去掉的别家推广位行数。 */
+  readonly count?: number;
   /**
    * B1-04zgd（D10-1069 / D10-1096）：拼多多订单告警（order_status 4 / 10 按失效）与 event 同值；
    * 只订单告警带。

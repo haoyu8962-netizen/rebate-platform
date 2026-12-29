@@ -14,6 +14,8 @@ import {
   type UnionOrderNeutralFields,
 } from '../../domain/types.ts';
 import type { OrderRowIdentity } from '../order-row.ts';
+import { parseRawJson, taobaoArchiveAsParsed } from '../taobao/orders.ts';
+import { taobaoRawJsonText } from '../taobao/raw-json.ts';
 
 export const PDD_ORDER_INCREMENT = 'pdd.ddk.order.list.increment.get';
 export const PDD_ORDER_RANGE = 'pdd.ddk.order.list.range.get';
@@ -407,6 +409,49 @@ export interface PddOrderPage {
   readonly serviceFeeBp?: unknown;
 }
 
+/** B1-38c：这一行的推广位原文（列表 p_id、详情 pid）；缺失、不是字符串或空白都算读不出，为 null。 */
+export function pddRowSlot(row: unknown, source: PddOrderSource): string | null {
+  const pid = isRecord(row) ? (source === 'detail' ? row.pid : row.p_id) : undefined;
+  return typeof pid === 'string' && pid.trim() !== '' ? pid : null;
+}
+
+/** B1-38c：推广位读得出且不在清单里（逐字比较）的行才算别家；读不出的不算，要留作证据。 */
+export function isForeignPddRow(
+  row: unknown,
+  source: PddOrderSource,
+  slots: ReadonlySet<string>,
+): boolean {
+  const pid = pddRowSlot(row, source);
+  return pid !== null && !slots.has(pid);
+}
+
+/**
+ * B1-38c（规划/02 §6.1）：归档用的订单报文，去掉别家推广位的行（详情则是整张订单），其余成员、行序与
+ * 数字原文不变；没有可去掉的就原样返回（同名成员重复的按解析结果重写，见 taobaoArchiveAsParsed）。
+ * 不是 JSON 时抛错，归档传输改存空正文。
+ */
+export function pddOrderArchiveBody(
+  body: string,
+  source: PddOrderSource,
+  slots: ReadonlySet<string>,
+): string {
+  const tree = parseRawJson(body);
+  if (!isRecord(tree)) return taobaoArchiveAsParsed(body);
+  if (source === 'detail') {
+    if (!isForeignPddRow(tree.order_detail_response, source, slots)) {
+      return taobaoArchiveAsParsed(body);
+    }
+    return taobaoRawJsonText({ ...tree, order_detail_response: {} });
+  }
+  const envelope = tree.order_list_get_response;
+  const list = isRecord(envelope) ? envelope.order_list : undefined;
+  if (!isRecord(envelope) || !Array.isArray(list)) return taobaoArchiveAsParsed(body);
+  const kept = list.filter((row) => !isForeignPddRow(row, source, slots));
+  if (kept.length === list.length) return taobaoArchiveAsParsed(body);
+  envelope.order_list = kept;
+  return taobaoRawJsonText(tree);
+}
+
 /** B1-04zv：被拒的行还能读出的单号与状态码；读不出就是 null，这里不抛错。 */
 export function pddRowIdentity(input: unknown): OrderRowIdentity {
   if (!isRecord(input)) return { sub_order_id: null, raw_status: null };
@@ -590,12 +635,19 @@ function alertInvalidStatus(
   }
 }
 
+/** +08:00 的 9999-12-31 23:59:59，记账日（@couli/domain）能写出的最后一秒。 */
+const MAX_ORDER_SECONDS = 253_402_271_999;
+
 /**
  * 秒级时间戳 → Date；0 或缺失为 null（拼多多以 0 表示尚未发生）。Date 从注入时钟的一个时刻复制后
  * setTime 得到，不读系统时钟（apps/api 不写 new Date）。
  */
 function instant(seconds: number | null, like: Date): Date | null {
   if (seconds === null || seconds === 0) return null;
+  // B1-38c：超出业务日历（如误给毫秒）的行是坏行；放过去会在记账日换算时报错，卡住整个窗口。
+  if (seconds > MAX_ORDER_SECONDS) {
+    throw new UnionError('invalid_dto', 'pdd order: timestamp is out of range', 'pdd');
+  }
   const result = structuredClone(like);
   result.setTime(seconds * 1000);
   return result;

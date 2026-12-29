@@ -1,0 +1,29 @@
+id: B1-38c
+repo: rebate-platform
+title: '拼多多订单原文只归档自家推广位的行，别家订单原文不入库（BR-ATTR-02，规划/02 §6.1）'
+type: impl
+# 2026-12-29 入账。测试环境接拼多多真实接口之前必须补上（负责人当日同意接真实接口做一次下单验证）。
+# 起因：拼多多应用与另一个产品共用，订单接口只能按更新时间取整个应用的单，没有推广位筛选；现状是整页原文归档，之后才按推广位丢弃。规划/02 §6.1、§7.1 与 04 已写明订单类响应原文只存自家推广位的行，淘宝早已照做（B1-04zzc），拼多多漏了。
+# 做：每次订单调用读一次该 app 登记过的全部拼多多推广位（含停用）；列表与详情里推广位读得出且不属于自家的行不归档原文，仍照常映射，由入库判定按 PID_NOT_OURS 丢弃并计数（BR-ATTR-02）；其中映射不了的不进坏行，列表每页记一条只含数量的告警；列表里推广位读不出的行当坏行、照样归档。翻页判断仍按上游实际行数。
+# 没有登记过任何推广位时列表直接失败、不发请求（同淘宝，不把配置错误当成没有订单）；读取失败原样抛出，窗口由订单同步重试。
+# 不做：京东；清理已有归档（生产与测试环境都还没有接过拼多多真实接口）；对外接口与表结构不变。
+refs: [BR-ATTR-02, BR-ID-30]
+refs_hash:
+  BR-ATTR-02: c496154f5bcf
+  BR-ID-30: 11148c4ae231
+deps: [B1-38b]
+paths:
+  - 'apps/api/src/modules/union/infra/pdd/{orders,orders.test,pdd-adapter,pdd-adapter.test,response}.ts'
+  - 'apps/api/src/modules/union/infra/registry.ts'
+  - 'apps/api/src/modules/union/pids/pdd-order-slots.ts'
+  - 'apps/api/src/modules/union/union.module.ts'
+  - 'specs/union/pdd.md'
+test_paths:
+  - 'test/spec/union/pdd-order-slots/**' # 新建
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/union/pdd-order-slots/**'
+status: todo
+pr: null

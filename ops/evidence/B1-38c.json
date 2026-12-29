@@ -1,0 +1,121 @@
+{
+  "task": "B1-38c",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "0aed482bde20a9c2d88fe4d0e49b56c2d803320f",
+  "red_tests": [
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#1] pdd.ddk.order.list.increment.get 正常外单照常返回，坏外单不进 rejected，归档逐字筛选",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#3] pdd.ddk.order.list.increment.get 坏行保留原文和顺序",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#5] pdd.ddk.order.list.increment.get 仅汇总映射失败的外单",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#2] pdd.ddk.order.list.range.get 正常外单照常返回，坏外单不进 rejected，归档逐字筛选",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#4] pdd.ddk.order.list.range.get 坏行保留原文和顺序",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#6] pdd.ddk.order.list.range.get 仅汇总映射失败的外单",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#7] 重名成员以后者为准，原文中也不能藏外单",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#8] 外单详情仍映射，空清单同样只留归档记录",
+    "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#16] 详情映射失败均报 invalid_dto，仅明确外单移除 rejectedRow",
+    "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#17] 两个列表经过 gateUpstream 后保留自家原文和页元数据",
+    "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#18] 截断的列表和详情均拒绝且不归档外单内容",
+    "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#19] 状态 4 和 10 的外单照常映射，列表和详情均无逐单告警",
+    "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#20] +08:00 年末最后一秒有效，越界按推广位区分坏行和告警",
+    "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#9] 同一适配器每次列表和详情均先按本次 ctx 读一次",
+    "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#10] 两种列表和详情原样抛出清单读取失败",
+    "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#11] 空清单阻止两个列表请求",
+    "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#12] 增量首屏全外单仍探到尾页并倒序返回全部外单",
+    "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#13] 付款时间全外单页仍回传上游迭代器",
+    "test/spec/union/pdd-order-slots/log.test.ts > [AC-B1-38c#21] 外单坏行汇总只写一条 warn，带数量、平台和接口名",
+    "test/spec/union/pdd-order-slots/wiring.int.test.ts > [AC-B1-38c#14] 按 app 读取所有场景和状态的拼多多推广位",
+    "test/spec/union/pdd-order-slots/wiring.int.test.ts > [AC-B1-38c#15] staging live 的读取器按调用切换 app，无库时明确拒绝"
+  ],
+  "risk_note": "Attribution and data scope (BR-ATTR-02, planning/02 6.1). The pdd application is shared with another product and its order methods return every order of the application. Stored order bodies now hold only the rows of this app's registered slots, retired ones included, and rows whose slot cannot be read. Orders of other slots still reach the pipeline, which drops and counts them as PID_NOT_OURS as before. A list call with no registered slot fails before any request, so a missing slot is not read as no orders. No amount, posting or commission rule changes; a pay time beyond year 9999 is now a refused row. Drafted before the final rule tests; the test author worked in a copy without the implementation, tests were added after review, and the red run is against main with an empty skeleton. Not verified: this code against the real union, production.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "f3c56fd1ec8fd1b85a4c9268d2e73a5b9b42ad8e",
+      "tree": "39b473237c6e0bb1dd8e2133f138816ae5aabede",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T06:46:17Z",
+      "finished_at": "2026-12-29T06:48:05Z",
+      "red_tests": [
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#1] pdd.ddk.order.list.increment.get 正常外单照常返回，坏外单不进 rejected，归档逐字筛选",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#3] pdd.ddk.order.list.increment.get 坏行保留原文和顺序",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#5] pdd.ddk.order.list.increment.get 仅汇总映射失败的外单",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#2] pdd.ddk.order.list.range.get 正常外单照常返回，坏外单不进 rejected，归档逐字筛选",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#4] pdd.ddk.order.list.range.get 坏行保留原文和顺序",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#6] pdd.ddk.order.list.range.get 仅汇总映射失败的外单",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#7] 重名成员以后者为准，原文中也不能藏外单",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#8] 外单详情仍映射，空清单同样只留归档记录",
+        "test/spec/union/pdd-order-slots/archive.test.ts > [AC-B1-38c#16] 详情映射失败均报 invalid_dto，仅明确外单移除 rejectedRow",
+        "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#17] 两个列表经过 gateUpstream 后保留自家原文和页元数据",
+        "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#18] 截断的列表和详情均拒绝且不归档外单内容",
+        "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#19] 状态 4 和 10 的外单照常映射，列表和详情均无逐单告警",
+        "test/spec/union/pdd-order-slots/boundaries.test.ts > [AC-B1-38c#20] +08:00 年末最后一秒有效，越界按推广位区分坏行和告警",
+        "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#9] 同一适配器每次列表和详情均先按本次 ctx 读一次",
+        "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#10] 两种列表和详情原样抛出清单读取失败",
+        "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#11] 空清单阻止两个列表请求",
+        "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#12] 增量首屏全外单仍探到尾页并倒序返回全部外单",
+        "test/spec/union/pdd-order-slots/calls.test.ts > [AC-B1-38c#13] 付款时间全外单页仍回传上游迭代器",
+        "test/spec/union/pdd-order-slots/log.test.ts > [AC-B1-38c#21] 外单坏行汇总只写一条 warn，带数量、平台和接口名",
+        "test/spec/union/pdd-order-slots/wiring.int.test.ts > [AC-B1-38c#14] 按 app 读取所有场景和状态的拼多多推广位",
+        "test/spec/union/pdd-order-slots/wiring.int.test.ts > [AC-B1-38c#15] staging live 的读取器按调用切换 app，无库时明确拒绝"
+      ],
+      "expected": [
+        "test/spec/union/pdd-order-slots/archive.test.ts",
+        "test/spec/union/pdd-order-slots/boundaries.test.ts",
+        "test/spec/union/pdd-order-slots/calls.test.ts",
+        "test/spec/union/pdd-order-slots/log.test.ts",
+        "test/spec/union/pdd-order-slots/wiring.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "68038d8a5ad267124069c7b28ce7d90fb4565083715ac50a731c0301028f49f4"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "38d67e0fdc66b7bf6dec29f814b5e64629ec66aa5c4e539f8048cf950c75b239"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex in new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-27); implementation by a Claude session. Round 1: fail, one S1 (filtering the list left the drop counts of BR-ATTR-02 without the other company's orders) and two S2 (a row without a readable slot was not a refused row; a refused detail of another company's order went to the pending table with no evidence kept), all fixed: only the stored body is filtered, the rows still go to the pipeline. Round 2: the three closed; two S2 (alerts of another company's orders, twice and with fail_reason; a time beyond the calendar stops the window) fixed; one S1 (the order number we asked for stays in the request summary) not changed, because the rule limits the response body and asks for the summary. Round 3: pass, no open finding, and that reason was checked against the text and accepted. Idempotency, concurrency, clock, app_id, rounding, signs and partial refunds checked, unchanged. It read code only and ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low). Reviewed by an independent Claude subagent that wrote neither side; it changed copies of the implementation and ran the tests against them. Round 1: fail, one S1 (no case went through ctx.gateUpstream, the way of every production pull) and six S2 (a body that is not JSON, a detail without a readable slot, page metadata of our own rows, alerts of another company's orders, a time beyond the calendar, the log line); closed by #17 to #21 and stronger #3, #4, #8, #12, #13, #16. Round 2: pass; 15 of the 16 changes that round 1 missed now fail a test, the last one (S3, an error other than invalid_dto while mapping another company's row) is accepted. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "4e445d8dc10804c199f3fd4cdb5be5a4a0aac56b",
+    "specs": "e39917ae3364ae16173de08462612dea26fde29f"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
