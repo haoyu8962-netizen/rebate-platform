@@ -293,7 +293,7 @@ async function chooseMin(version: number): Promise<void> {
   await act(async () => {
     fireEvent.mouseDown(screen.getByLabelText(t.agreementEditor.fields.min));
   });
-  const label = t.agreementEditor.minThis(version, t.agreementEditor.minThisEffect.labor_agreement);
+  const label = t.agreementEditor.minThis(version, t.agreementEditor.minEffects.signAgain);
   await act(async () => {
     fireEvent.click(await screen.findByTitle(label));
   });

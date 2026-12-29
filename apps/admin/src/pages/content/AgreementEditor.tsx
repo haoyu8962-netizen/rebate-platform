@@ -44,6 +44,7 @@ import { BodyEditor } from './BodyEditor.tsx';
 import { openBody } from './editor-schema.ts';
 import {
   AGREEMENTS_URL,
+  MIN_EFFECT,
   agreementName,
   agreementVersionUrl,
   agreementVersionsUrl,
@@ -232,7 +233,7 @@ export function AgreementEditor({
   const back = (): void => guard(onClose);
 
   const minLabel = (version: number): string => {
-    if (version === next) return t.minThis(version, t.minThisEffect[type]);
+    if (version === next) return t.minThis(version, t.minEffects[MIN_EFFECT[type]]);
     return version === latest?.min_version ? t.minKept(version) : t.minBetween(version);
   };
 

@@ -235,12 +235,11 @@ export const contentTexts = {
     minKept: (version: number): string => `第 ${String(version)} 版：与现在相同`,
     minBetween: (version: number): string => `第 ${String(version)} 版`,
     /** 低于最低版本的用户要做什么（契约 min_version）。 */
-    minThisEffect: {
-      privacy: '所有用户都要重新同意',
-      agreement: '以前版本的同意都不再有效',
-      labor_agreement: '要求所有用户重新签署',
-      sdk_list: '只作公示',
-      collect_list: '只作公示',
+    minEffects: {
+      consentAgain: '所有用户都要重新同意',
+      consentVoid: '以前版本的同意都不再有效',
+      signAgain: '要求所有用户重新签署',
+      noticeOnly: '只作公示',
     },
     submit: '发布',
     cancel: '取消',

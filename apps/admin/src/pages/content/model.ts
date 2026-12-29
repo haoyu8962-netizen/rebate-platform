@@ -38,6 +38,15 @@ export const helpSectionName = nameOf<HelpSection>('articles.help_section', t.na
 export const agreementName = (type: AgreementType): string =>
   dictName('agreements.type', type) ?? type;
 
+/** What setting the new version as the minimum does, per type (contract min_version). */
+export const MIN_EFFECT = {
+  privacy: 'consentAgain',
+  agreement: 'consentVoid',
+  labor_agreement: 'signAgain',
+  sdk_list: 'noticeOnly',
+  collect_list: 'noticeOnly',
+} as const satisfies Record<AgreementType, keyof typeof t.agreementEditor.minEffects>;
+
 export const CATEGORIES = Object.keys(t.names.category) as readonly ArticleCategory[];
 export const HELP_SECTIONS = Object.keys(t.names.helpSection) as readonly HelpSection[];
 export const ARTICLE_STATUSES: readonly ArticleStatus[] = ['draft', 'published', 'offline'];
