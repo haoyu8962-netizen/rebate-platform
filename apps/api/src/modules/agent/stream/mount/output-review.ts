@@ -42,7 +42,7 @@ async function untilAborted(
 
 /**
  * forRun(appId, signal) returns the sentence review of one run of `appId`. Each review(text) call
- * is one Aliyun output review (llm_response_moderation, the same ACS3-signed adapter and verdict
+ * is one Aliyun output review (response_security_check, the same ACS3-signed adapter and verdict
  * mapping as createStreamReview's review) bounded by agent.safety.timeout_ms of that app:
  * - read through deps.config for this run (never at build; a later change applies to the next
  *   run); a missing key is the BR-AI-18 default 1000 ms (options.timeoutMs stands in for that

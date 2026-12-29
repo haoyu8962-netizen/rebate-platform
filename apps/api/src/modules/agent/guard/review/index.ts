@@ -1,11 +1,15 @@
 import type { RootLogger, Scheduler } from '../../../platform/index.ts';
 import type { ReviewVerdict, SentenceReviewPort } from '../index.ts';
 
-// B3-06b · BR-AI-18 · 文档差异表，尚无真实调用能力验证（09 U-79）。
-// https://help.aliyun.com/zh/document_detail/2671445.html
+// B3-06b · BR-AI-18 · 阿里云「AI 安全护栏」（TextModerationPlus）差异表。
+// https://help.aliyun.com/zh/document_detail/2875414.html
+// B3-06k：原来用「内容审核增强版」的 llm_query_moderation / llm_response_moderation，2026-11-12 在当时的
+// staging 账号上实测可用（09 U-79）；2026-12-28 换了阿里云账号，开通增强版后这两项仍回 Code 408，改用护栏的
+// query_security_check / response_security_check。同日用真实接口核对过：两项都有 none 与 high，low / medium 未见到。
 // 默认：Code=200、Data.RiskLevel；none 通过，high/medium/low 均有风险，按 BR-AI-18 拦截。
 // 未知字段/值、非成功状态或异常均为 timeout；不得将 Advice 中的文本当作审核结果。
-// TODO(规划/11 §6): 真实调用验证 — blocked on 负责人开通阿里云内容安全并提供 Key。
+// 只认内容合规的 RiskLevel。护栏另有 AttackLevel / SensitiveLevel 两个维度，BR-AI-18 没有规定怎么判，这里不读；
+// 2026-12-28 实测的返回里没有这两个字段。
 export interface AliyunReviewDifferences {
   readonly inputService: string;
   readonly outputService: string;
@@ -71,8 +75,8 @@ export interface AliyunReviewDeps {
 
 export function defaultAliyunReviewDifferences(): AliyunReviewDifferences {
   return {
-    inputService: 'llm_query_moderation',
-    outputService: 'llm_response_moderation',
+    inputService: 'query_security_check',
+    outputService: 'response_security_check',
     codePath: ['Code'],
     successCode: 200,
     verdictPath: ['Data', 'RiskLevel'],
