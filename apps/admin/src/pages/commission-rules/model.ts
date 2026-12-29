@@ -131,10 +131,7 @@ const nameOf = (enumName: string, code: string): string => {
 };
 export const statusLabel = (code: string): string => nameOf('commission_rules.status', code);
 export const platformLabel = (code: string): string => nameOf('platform', code);
-
-const named = (names: Readonly<Record<string, string>>, code: string): string =>
-  Object.hasOwn(names, code) ? (names[code] ?? code) : code;
-export const orderTypeLabel = (code: string): string => named(t.orderTypes, code);
+export const orderTypeLabel = (code: string): string => nameOf('buy_type', code);
 
 export const versionLabel = (version: Pick<Version, 'version_no'>): string =>
   t.version(version.version_no);

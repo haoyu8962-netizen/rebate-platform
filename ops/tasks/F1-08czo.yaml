@@ -32,4 +32,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-dict-attribution/**'
   - 'test/spec/frontend/admin-dict-guard/**'
-status: todo
+status: done
+pr: 1436

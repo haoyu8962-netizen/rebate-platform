@@ -407,6 +407,17 @@ ordinary:
     - admin_dict.scene.taolijin
     - admin_dict.scene.watch_alert
     - admin_dict.scene.wechat_bot
+    # F1-08czo（BR-TEXT-25，2026-12-29 补登）：订单的购买类型与两个归属依据，说的是订单从哪条推广来、归谁，不说金额、
+    # 余额或提现，逐键归普通。
+    - admin_dict.buy_type.self
+    - admin_dict.buy_type.share
+    - admin_dict.scene_basis.fallback
+    - admin_dict.scene_basis.link
+    - admin_dict.scene_basis.param
+    - admin_dict.scene_basis.pid
+    - admin_dict.user_basis.admin
+    - admin_dict.user_basis.claim
+    - admin_dict.user_basis.param
     - agent.action_failed
     - agent.back_to_bottom
     - agent.bind_phone
