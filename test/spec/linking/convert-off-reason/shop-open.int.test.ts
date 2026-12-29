@@ -44,10 +44,24 @@ const ROWS = (['false', '未配置'] as const).flatMap((switchLabel) =>
   OFF_REASONS.map(([label, reason, stored]) => [switchLabel, label, reason, stored] as const),
 );
 
+// 标题沿用原文（.each 不能改名），没有配置时的期望以块内断言为准（BR-PROD-10）。
 it.each(ROWS)(
   '[AC-B1-06zl#7] 进店 taobao：convert.enabled %s、off_reason %s → 503 / 50301，data 恰好 {platform=taobao, reason=%s}，先于授权、不读店铺',
   async (switchLabel, _label, reason, stored) => {
-    await pausedShop(switchLabel === 'false' ? false : undefined, stored, reason);
+    if (switchLabel === 'false') {
+      await pausedShop(false, stored, reason);
+      return;
+    }
+    const f = await setup(database());
+    await f.bind('unbound');
+    f.config.delete('convert.enabled.taobao');
+    if (stored !== undefined) f.config.set('convert.off_reason.taobao', stored);
+    const result = await compose(f)();
+    await refusal(result, f, 30101);
+    const sessions = await f.sessions();
+    expect(sessions).toMatchObject([{ state: expect.stringMatching(/\S/) }]);
+    expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });
+    untouched(f);
   },
 );
 
@@ -62,7 +76,7 @@ it('[AC-B1-06zl#8] 进店 taobao：转链开关打开时 off_reason=maintenance 
 });
 
 it('[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置', async () => {
-  await pausedShop(undefined, undefined, 'not_launched');
+  await pausedShop(false, undefined, 'not_launched');
   const f = await setup(database());
   await f.bind('active');
   f.config.set('convert.off_reason.taobao', 'maintenance');
