@@ -90,6 +90,7 @@ export type {
   UnionRefund,
 } from './domain/types.ts';
 export { makeUnionItem, makeUnionOrder } from './domain/dto.ts';
+export type { UnionOrderDisplay } from './domain/order-display.ts';
 export { quoteN } from './domain/quote-n.ts';
 export type { PddQuoteFactors, QuoteNInput } from './domain/quote-n.ts';
 export { mapTaobaoPrice, isPriceAnomaly } from './domain/taobao-price.ts';
