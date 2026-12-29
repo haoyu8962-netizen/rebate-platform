@@ -1,0 +1,20 @@
+id: F1-07eec
+repo: rebate-platform
+title: 'F1-07eec：订单详情实现方单测 [AC-F1-07ee-UNIT#13] 等上报发出再断言，不靠渲染与副作用的先后'
+type: impl
+# 2026-12-29 入账。来由：PR #1421（头 6aae83399，不碰后台网页）的 verify-unit 首轮只红这一条
+# apps/admin/src/pages/orders/detail-writes/marker.test.ts:330「expected [] to deeply equal [{ event: 'unknown_code', … }]」，未改代码重跑即绿；本机单文件 3 次全绿。
+# 判断（未复现）：用例等到「未知状态」文字出现就同步断言诊断事件，事件在渲染之后才发出，机器忙时晚一步。与 F1-07eeb 同一文件、同一类问题。
+# 只做：这一条改为等事件出现再断言（waitFor），断言内容不变（恰好一次、枚举名与码、页面只 GET 一次详情）；不改实现、不改别的用例。实现方单测，不是冻结块。
+refs: [BR-FUND-06]
+refs_hash:
+  BR-FUND-06: 2ae9891ce607
+deps: [F1-07eeb]
+paths:
+  - 'apps/admin/src/pages/orders/detail-writes/marker.test.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
+pr: null

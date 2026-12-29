@@ -7,6 +7,9 @@ type: impl
 # 做：7 个登记过的频道作为长期会场（固定编号，不建表）；GET /v1/campaigns/venues；打开沿用 POST /v1/campaigns/{campaign_id}/open；归因参数两个名字都算、出现的每一个都核对；没有 mobile_url 时取 url；联盟报「活动已下线」（50001 / 子码 2）归「不能进入」，不当上游故障。
 # 不做：后台录入长期会场、封面、京东与淘宝的长期会场、客户端页面、生产环境。campaign.open.enabled.pdd 默认仍是关。
 # 规则测试由 Codex（gpt-6.3-astra，low）在没有实现的副本上独立写成。
+# 2026-12-29 完成：PR #1420 合并（48b30e2b7）。同日部署到测试环境（18537d66a，与 #1421 一次部署，只换后端，联盟仍是演示模式）：
+#   五进程健康、错误日志 0；走查 20 项全过，其中会场 4 项：列表免登录可读且开关关着时为空、没登录不能打开、后台不能占用会场编号、不进活动列表。
+#   没有验证：这份代码经真实拼多多接口打开会场；58 以外的频道没有下过单；退款后的状态；生产环境。
 refs: [BR-ATTR-05, BR-ATTR-29, BR-WATCH-22]
 refs_hash:
   BR-ATTR-05: a09a610dfef9
@@ -35,5 +38,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/campaigns-venues/**'
-status: todo
-pr: null
+status: done
+pr: 1420
