@@ -38,9 +38,8 @@ import type {
   UnionPidService,
   UnionRegistry,
 } from '../../union/index.ts';
-import { isSwitchOn } from '../domain/rules.ts';
 import type { CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertOffReasonKey, convertPausedData } from './convert-paused.ts';
+import { convertEnabled, convertOffReasonKey, convertPausedData } from './convert-paused.ts';
 import type { LinkOpenInput } from './link-open.ts';
 import { openScopedConfig, openScopedPids, withOpenReads } from './link-open-reads.ts';
 import {
@@ -381,7 +380,7 @@ class ComposedShopOpen extends ShopOpenService {
     const adapter = await this.#admit(appId, platform);
     // convert.enabled.<platform> as the open (50301).
     // B1-06zl: data exactly { platform, reason }, reason from convert.off_reason.<platform>.
-    if (!isSwitchOn((await config.configValue(appId, `convert.enabled.${PLATFORM}`))?.value)) {
+    if (!(await convertEnabled(config, appId, PLATFORM))) {
       refuse(50301, { ...(await convertPausedData(config, appId, PLATFORM)) });
     }
 
