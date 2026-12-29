@@ -1,0 +1,124 @@
+{
+  "task": "B1-38b",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "bcd47cf98013da8055274e2c1dc9451bf97ac185",
+  "red_tests": [
+    "test/spec/campaigns-venues/contract.test.ts > [AC-B1-38b#16] 长期会场契约允许匿名读取且无需签名或幂等键",
+    "test/spec/campaigns-venues/contract.test.ts > [AC-B1-38b#17] 成功响应为会场数组，每项封闭且恰有三个必填字段",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#1] 七个频道分别携带本人推广位和归因，均不发神券参数",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#2] 缺本人归因或频道号不在规范名单时不发送请求",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#3] 神券仍发频道三十四和配置编号，兼容两种回显",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#4] 两种标识混用或重复时逐个核对，任一冲突即拒绝",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#5] 允许键序变化和重复一致值，拒绝增删键、错场景及坏格式",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#6] 推广位和标识缺一不可，每个推广位均须属于本人",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#7] 协议地址单独核验，冲突或缺失归因只丢协议地址",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#8] 七个频道仅返回网页时也核对域名、推广位和标识",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#9] 优先移动地址，移动地址不合格时禁止回退网页",
+    "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#23] 仅活动转链的 50001/2 表示会场下线，其他错误保留原分类",
+    "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#18] 跨年打开仍取本人自购位，链接归本人并记录会场编号",
+    "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#19] 匿名或关闭入口后持编号也不能打开",
+    "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#20] 未备案或缺少本人归因时不转链、不落链接",
+    "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#22] 同一用户同一幂等键以不同大小写打开同一会场只转链一次",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#10] 七个固定编号跨应用和调用保持一致，只展示三个字段",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#11] 只认本应用拼多多打开开关的布尔真，读取失败返回空列表",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#12] 无活动行也能按每个会场编号找到对应官方频道",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#13] 日历、当日活动和后台列表仅包含有日期的活动",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#14] 已开启提醒仍将长期会场视为不存在",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#15] 匿名请求带应用编号，关闭时为空，开启后列出七项",
+    "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#21] 其他平台手录活动也不能占用长期会场编号"
+  ],
+  "risk_note": "Attribution (BR-ATTR-05, BR-ATTR-29 ③) and the campaign rule BR-WATCH-22. A standing venue opens only for the logged-in user, converted by the server with that user's own self_buy slot and attribution parameters; the address is handed out only when every pid and every echoed parameter object, under either of the two names, is the caller's own. The list is anonymous and shows id, platform and title. The switch campaign.open.enabled.pdd stays off by default. No money path: no amount, posting or commission rule changes. The implementation was drafted before the final rule tests; the test author worked in a copy without it, some tests were added after review findings, and the red run is against main with an empty skeleton. Checked by hand against the real union on 2026-12-29, not through this code: seven channels answer a link, the echo name is customParameters, one real order brought the parameters back. Not verified: this code against the real union, orders of the other channels, a refund, production.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "bcd47cf98013da8055274e2c1dc9451bf97ac185",
+      "tree": "cc68879b311fc2c03c1e1cbfe845a44a0f8d49de",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T05:55:33Z",
+      "finished_at": "2026-12-29T05:57:21Z",
+      "red_tests": [
+        "test/spec/campaigns-venues/contract.test.ts > [AC-B1-38b#16] 长期会场契约允许匿名读取且无需签名或幂等键",
+        "test/spec/campaigns-venues/contract.test.ts > [AC-B1-38b#17] 成功响应为会场数组，每项封闭且恰有三个必填字段",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#1] 七个频道分别携带本人推广位和归因，均不发神券参数",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#2] 缺本人归因或频道号不在规范名单时不发送请求",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#3] 神券仍发频道三十四和配置编号，兼容两种回显",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#4] 两种标识混用或重复时逐个核对，任一冲突即拒绝",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#5] 允许键序变化和重复一致值，拒绝增删键、错场景及坏格式",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#6] 推广位和标识缺一不可，每个推广位均须属于本人",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#7] 协议地址单独核验，冲突或缺失归因只丢协议地址",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#8] 七个频道仅返回网页时也核对域名、推广位和标识",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#9] 优先移动地址，移动地址不合格时禁止回退网页",
+        "test/spec/campaigns-venues/convert.test.ts > [AC-B1-38b#23] 仅活动转链的 50001/2 表示会场下线，其他错误保留原分类",
+        "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#18] 跨年打开仍取本人自购位，链接归本人并记录会场编号",
+        "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#19] 匿名或关闭入口后持编号也不能打开",
+        "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#20] 未备案或缺少本人归因时不转链、不落链接",
+        "test/spec/campaigns-venues/open.int.test.ts > [AC-B1-38b#22] 同一用户同一幂等键以不同大小写打开同一会场只转链一次",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#10] 七个固定编号跨应用和调用保持一致，只展示三个字段",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#11] 只认本应用拼多多打开开关的布尔真，读取失败返回空列表",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#12] 无活动行也能按每个会场编号找到对应官方频道",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#13] 日历、当日活动和后台列表仅包含有日期的活动",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#14] 已开启提醒仍将长期会场视为不存在",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#15] 匿名请求带应用编号，关闭时为空，开启后列出七项",
+        "test/spec/campaigns-venues/venues.int.test.ts > [AC-B1-38b#21] 其他平台手录活动也不能占用长期会场编号"
+      ],
+      "expected": [
+        "test/spec/campaigns-venues/contract.test.ts",
+        "test/spec/campaigns-venues/convert.test.ts",
+        "test/spec/campaigns-venues/open.int.test.ts",
+        "test/spec/campaigns-venues/venues.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "637ec1ad6943195fe001f68a13c4f37a983b43935cdfbfab21878fb775ebf506"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "d9bbe775d52710d35512ff84de1ca2ccb9f9133ee205abf76cee9d44d549f971"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex in new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-27); implementation by a Claude session. Round 1: fail, one S1 (an admin entry could take the id of a standing venue) and one S2 (the letter case of the id made one idempotency key two requests), both fixed. Round 2: both closed, one S2 in a rule test's expectation, fixed by its author. Round 3, after the refusal of a delisted venue was classified: pass, no open S0 to S2; one S3 (two files missing from the ledger's paths) fixed. Idempotency, concurrency, clock and app_id checked; rounding, signs and partial refunds do not apply. It read code only and ran no tests. After round 3 only the task number (B1-39 to B1-38b, in comments and test names), the ledger's paths and hashes, and SPEC_REF (couli#220, the text the review was made against) changed."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low). Reviewed by independent Claude subagents that wrote neither side, read only. Round 1, two reviewers and a check of each finding: gaps in the fixed ids, mixed attribution echoes, a delisted venue (where the implementation was wrong too: 50303 instead of 30149), rows with only url, the real wiring of the list and one key for two venues; closed by stronger #4, #6, #7, #8, #10, #15, #22 and the new #23. Round 2: pass, all closed, no finding; the skeleton holds no implementation. The ledger declares no red exemption. After round 2 only the task number in the test names and comments changed (B1-39 to B1-38b)."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "08f27728ec393f4171e7f8792b83058e6dd83205",
+    "specs": "8bfd22607c7d931cb85168d93e832588cdcf2e8e"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

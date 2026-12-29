@@ -1,5 +1,5 @@
-// B1-38: GET /v1/campaigns/calendar (getCampaignCalendar) and GET /v1/campaigns (listCampaigns),
-// both anonymous (x-auth none): the app is the request's X-App-Id, nothing else of the caller is
+// B1-38, B1-38b: GET /v1/campaigns/calendar (getCampaignCalendar), GET /v1/campaigns (listCampaigns)
+// and GET /v1/campaigns/venues (listCampaignVenues), all anonymous (x-auth none): the app is the request's X-App-Id, nothing else of the caller is
 // read. The contract's route schema has validated the query; the day window and the cursor are the
 // use case's (20001). Entering a venue is linking's route.
 // Nest metadata is applied below without decorator syntax (same as HotWordsController).
@@ -8,10 +8,13 @@ import { RouteSchema } from '@nestjs/platform-fastify';
 import type { Schema } from '@couli/contracts-ts';
 import { contractRouteSchema } from '../../../platform/index.ts';
 import type { CampaignListQuery, CampaignReads } from '../../campaigns/calendar.ts';
+import type { CampaignVenues } from '../../campaigns/venues.ts';
 import { campaignRefusal } from '../campaign-refusal.ts';
 
 /** Nest injection token of the campaign reads (built by CatalogModule). */
 export const CAMPAIGN_READS = Symbol('CATALOG_CAMPAIGN_READS');
+/** Nest injection token of the standing venues (built by CatalogModule). */
+export const CAMPAIGN_VENUES = Symbol('CATALOG_CAMPAIGN_VENUES');
 
 interface CampaignsRequest {
   /** Trace id set by `genReqId`. */
@@ -22,9 +25,11 @@ interface CampaignsRequest {
 
 export class CampaignsController {
   readonly #reads: CampaignReads;
+  readonly #venues: CampaignVenues;
 
-  constructor(reads: CampaignReads) {
+  constructor(reads: CampaignReads, venues: CampaignVenues) {
     this.#reads = reads;
+    this.#venues = venues;
   }
 
   calendar(
@@ -41,6 +46,10 @@ export class CampaignsController {
     query: CampaignListQuery,
   ): Promise<Schema<'CampaignListResponse'>> {
     return this.#answer(request, (appId) => this.#reads.list(appId, query));
+  }
+
+  venues(request: CampaignsRequest): Promise<Schema<'CampaignVenueListResponse'>> {
+    return this.#answer(request, (appId) => this.#venues.list(appId));
   }
 
   async #answer<T>(
@@ -64,8 +73,10 @@ export class CampaignsController {
   const routes = [
     ['calendar', 'campaigns/calendar', 'getCampaignCalendar'],
     ['list', 'campaigns', 'listCampaigns'],
+    ['venues', 'campaigns/venues', 'listCampaignVenues'],
   ] as const;
   Inject(CAMPAIGN_READS)(CampaignsController, undefined, 0);
+  Inject(CAMPAIGN_VENUES)(CampaignsController, undefined, 1);
   for (const [name, path, operationId] of routes) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, name)!;
     Req()(prototype, name, 0);

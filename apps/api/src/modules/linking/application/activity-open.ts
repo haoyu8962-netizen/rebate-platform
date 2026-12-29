@@ -216,7 +216,8 @@ class ComposedActivityOpen extends ActivityOpenService {
       appId: member.appId,
       actor: { userId: member.userId, deviceId: member.deviceId, phoneHmac: null },
       method: 'POST',
-      path: `/v1/campaigns/${encodeURIComponent(input.campaignId)}/open`,
+      // One id however it is written: the lookup does not tell the cases of a UUID apart.
+      path: `/v1/campaigns/${encodeURIComponent(input.campaignId.toLowerCase())}/open`,
       key: input.idempotencyKey,
       body: { installed },
       traceId: input.traceId,
@@ -296,8 +297,9 @@ class ComposedActivityOpen extends ActivityOpenService {
     const { client, installed, traceId } = input;
     if (campaign === null) return refuse(30701);
     const now = clock.now();
-    if (now.getTime() < campaign.startAt.getTime()) return unavailable('not_started');
-    if (now.getTime() >= campaign.endAt.getTime()) return unavailable('ended');
+    const { startAt, endAt } = campaign;
+    if (startAt !== null && now.getTime() < startAt.getTime()) return unavailable('not_started');
+    if (endAt !== null && now.getTime() >= endAt.getTime()) return unavailable('ended');
     const { platform, targetRef, adapter } = await this.#openable(appId, campaign);
 
     const linkId = newUuidV7(now);

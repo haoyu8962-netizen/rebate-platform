@@ -136,11 +136,12 @@
 
 ## 会场转链
 
-- 接口 `pdd.ddk.rp.prom.url.generate`，`channel_type` 34，`tmcc_param` 为 `{"tmc_config_id":<id>}`；推广位与 `custom_parameters` 取自服务端身份，不重建。
-- `custom_parameters` 没有 `uid` → `invalid_identity`；`targetRef` 不是 `tmc:<id>` → `item_unavailable`。两种都不发请求。
-- 结果只取 `mobile_url`，限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`。
-- `mobile_url` 的查询串必须有 `pid`，且每一个都等于本次请求的推广位；缺失、为空或有别的值 → `invalid_dto`。
-- `mobile_url` 的查询串还必须有 `custom_parameters`，且每一个都与本次发出的键值完全一致（不计键序）；缺失、为空、不一致或解析不了 → `invalid_dto`，不跳转。推广位是共用的，只有 `pid` 核对不出是不是本人。
-- `schema_url` 须是 `pinduoduo://`，并过同样的 `pid` 与 `custom_parameters` 核对，才带 `schemaUrl`；否则丢掉它，只返回主链接。
+- 接口 `pdd.ddk.rp.prom.url.generate`；推广位与 `custom_parameters` 取自服务端身份，不重建。
+- `targetRef` 两种：`tmc:<id>` 是神券活动，`channel_type` 34，`tmcc_param` 为 `{"tmc_config_id":<id>}`；`rp:<频道号>` 是长期会场（BR-WATCH-22），`channel_type` 为该频道号，不带 `tmcc_param`，只收 `union/domain/standing-venues.ts` 登记过的 16、39、42、46、56、58、59。
+- `custom_parameters` 没有 `uid` → `invalid_identity`；`targetRef` 不是上面两种 → `item_unavailable`。两种都不发请求。
+- 主链接取 `mobile_url`；没有给时取 `url`（频道 46 只有 `url`）。`mobile_url` 给了但不合格就拒绝，不退到 `url`。限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`。
+- 主链接的查询串必须有 `pid`，且每一个都等于本次请求的推广位；缺失、为空或有别的值 → `invalid_dto`。
+- 还必须回显归因参数：`customParameters` 或 `custom_parameters` 至少有一个，出现的每一个都与本次发出的键值完全一致（不计键序）；缺失、为空、不一致或解析不了 → `invalid_dto`，不跳转。推广位是共用的，只有 `pid` 核对不出是不是本人。
+- `schema_url` 须是 `pinduoduo://`，并过同样的核对，才带 `schemaUrl`；否则丢掉它，只返回主链接。
 
-未录制核对：起止时间的格式、转链出参的字段、`mobile_url` 与 `schema_url` 是否在查询串里带 `pid`、是否及如何回显 `custom_parameters`。拼多多会场默认关闭，真实报文核对之前不得开启；真实地址若不同时带 `pid` 与 `custom_parameters`（例如短链或加密参数），会场会一律拒绝，须先按录制改口径，不猜格式。
+2026-12-29 实测（一次性试探，不经本适配器；报文不入库）：链接里回显的参数名是 `customParameters`，值与发出的逐字一致；请求参数与订单字段叫 `custom_parameters`。`tmc.activity.list` 各时间窗都是 0 条，`channel_type` 34 返回 50001 / 子码 2「活动已下线」；会场转链遇到它归 `item_unavailable`（不能进入，不计熔断），备案链接和其他接口不套用。频道 31、33、49、53、54 不可用。未备案返回 50001 / 子码 60001。频道 58 真实下单 1 笔，订单带回同一归因参数。没有核对：神券活动的起止时间格式与链接、其他频道的订单。

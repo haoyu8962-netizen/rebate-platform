@@ -26,6 +26,8 @@ export type {
   CampaignReminderScanOptions,
   CampaignRemindersOptions,
 } from './reminders.ts';
+export { createCampaignVenues } from './venues.ts';
+export type { CampaignVenue, CampaignVenues } from './venues.ts';
 export { collectSwitch, openSwitch, REMIND_LEAD_MS, REMIND_SWITCH } from './types.ts';
 export type {
   CampaignForOpen,

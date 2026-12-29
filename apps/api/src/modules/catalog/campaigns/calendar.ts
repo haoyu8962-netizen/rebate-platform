@@ -11,6 +11,7 @@ import { toPlusEight } from '../domain/card.ts';
 import type { CatalogConfigReader } from '../ports.ts';
 import { CampaignError } from './errors.ts';
 import type { CampaignOf } from './types.ts';
+import { standingVenueOf } from './venues.ts';
 import { campaignPresenter, type CampaignRow } from './view.ts';
 
 export interface CampaignReadsOptions {
@@ -208,6 +209,8 @@ export function createCampaignReads(options: CampaignReadsOptions): CampaignRead
 export function createCampaignOf(db: Kysely<DB>): CampaignOf {
   return async (appId, campaignId) => {
     if (!UUID.test(campaignId)) return null;
+    const standing = standingVenueOf(campaignId);
+    if (standing !== null) return standing;
     const row = await db
       .withSchema('app')
       .selectFrom('campaigns')
