@@ -6,6 +6,7 @@ type: impl
 # 现状：convert.enabled.<platform> 登记默认 false，各入口把「没有配置」当关。
 # 做：登记表给 taobao / jd / pdd 逐值默认 true，其余平台仍 false；open、convert、分享、进店、活动打开与 features.platform_status 在没有这一行时取登记默认值，不各写一份。
 # 不变：存了 false、null、数字、字符串 'true' 等都算关，不退回默认；读取失败照旧失败，不当作开；真值仍只认 true 与 'on'；off_reason 取值；生产已验证跳转路径的限制。
+# 一并补上：淘宝进店原来没有查生产已验证跳转路径，靠转链开关默认关挡着；默认开之后要与打开链接同一判断（资金评审第 1 轮 S1）。
 # 不做：其他开关的默认值（分享淘宝、第三方解析、进店、会场、搜索）；任何环境的配置行；客户端；契约。
 # 严格档：规则测试由看不到实现的 Codex 写，独立过审，Codex 新会话做资金评审。
 refs: [BR-PROD-10]
@@ -17,6 +18,7 @@ paths:
   - 'apps/api/src/modules/content/index.ts'
   - 'apps/api/src/modules/linking/domain/**'
   - 'apps/api/src/modules/linking/application/**'
+  - 'apps/api/src/modules/linking/linking.module.ts' # 只改进店的接线：把打开链接用的已验证路径传给进店
   - 'infra/drills/switches/README.md'
 test_paths:
   - 'test/spec/linking/convert-default-on/**' # 新目录
