@@ -218,6 +218,7 @@ export const ordersTexts = {
       parentOrderId: '父订单号',
       productTitle: '商品标题',
       itemId: '商品 ID',
+      shop: '店铺',
       productKey: '商品编号',
       quantity: '数量 / 已退数量',
       payAmount: '付款金额',
@@ -229,6 +230,7 @@ export const ordersTexts = {
       estCommission: '联盟佣金',
       settleCommission: '结算佣金',
       commissionRate: '佣金比例',
+      serviceFee: '联盟服务费',
       presale: '预售',
       presaleYes: '是',
       presaleNo: '否',
@@ -243,6 +245,8 @@ export const ordersTexts = {
       buyType: '购买类型',
       sceneBasis: '来源依据',
       userBasis: '归属依据',
+      pid: '推广位',
+      unionUserParam: '联盟用户标识',
     },
 
     split: {

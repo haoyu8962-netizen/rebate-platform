@@ -64,11 +64,13 @@ import {
 } from '../domain/jd-status.ts';
 import { mapOrderStatus } from '../domain/order-event.ts';
 import { rawItemId, rawPayloadId } from '../domain/order-fields.ts';
+import { orderDisplayPatch } from '../domain/order-display.ts';
 import { incomingShopId, shouldDeferOrderSource } from '../domain/source-shop.ts';
 import { reportedSettleFen } from '../domain/update-plan.ts';
 import { lockOrderKey } from '../infra/order-lock.ts';
 import {
   bumpCounter,
+  writeOrderDisplay,
   hasNewerRefused,
   insertImportedOrder,
   moveRawPayload,
@@ -350,6 +352,7 @@ export function createOrderPipeline(
     }
     if (orderContentHash(order) === current.content_hash) {
       await followArchive(trx, current, order, ctx);
+      await writeOrderDisplay(trx, current, orderDisplayPatch(current, order));
       return { kind: 'unchanged', order_id: current.order_id };
     }
     if (deps.updateStep === undefined) {
@@ -583,9 +586,14 @@ export function createOrderPipeline(
       // B1-08v：联盟报文的平台服务费（拼多多 duo_id_service_fee；淘宝自 B1-04zz 起给实际扣的服务费；京东不给）
       // 按本次报文原样写，缺失为 NULL；未归因订单同样写。
       service_fee_fen: order.service_fee_fen ?? null,
-      // B1-08zi（D10-814 ①）：件数与已退件数按报文写（只有京东给，缺失为 NULL）；at_credit 只由入账定格。
-      quantity: order.quantity ?? null,
+      // B1-08zi（D10-814 ①）：件数与已退件数按报文写（已退件数只有京东给，缺失为 NULL）；at_credit 只由入账定格。
+      quantity: order.quantity ?? order.display?.quantity ?? null,
       refunded_quantity: order.refunded_quantity ?? null,
+      // B1-08zzp：展示字段；缺失为 NULL，之后哪次报文带了再补。
+      title: order.display?.title ?? null,
+      image_url: order.display?.image_url ?? null,
+      shop_name: order.display?.shop_name ?? null,
+      commission_rate_bp: order.display?.commission_rate_bp ?? null,
       // r2（D10-3406，BR-CALC-19 / BR-ATTR-15）：写命中行登记的 pid 原值——淘宝是 mm_ 或纯数字，之后 pid_scene 按它
       // 等值查得到；京东、拼多多按 pid 等值命中，命中行的 pid 就是订单推广位（与原先相同）。
       pid: pidRow.pid,

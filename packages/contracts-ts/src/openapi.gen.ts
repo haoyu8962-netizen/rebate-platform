@@ -20805,15 +20805,15 @@ export interface components {
             /** @description The shop's name as the union reported it (orders.shop_name); absent when it gave none (B1-08zzp). */
             shop_name?: string;
             /**
-             * @description The promotion slot the order came through (orders.pid). Absent when unknown, and on
-             *     GET /admin/v1/orders/{order_id} for an account without order.view (B1-08zzp).
+             * @description The promotion slot the order came through (orders.pid). Absent when unknown, and in
+             *     every response with this detail for an account without order.view (B1-08zzp).
              */
             pid?: string;
             /**
              * @description The user identifier the union reported with the order, as stored: Pinduoduo
              *     orders.custom_params, JD orders.sub_union_id, Taobao orders.relation_id. What the
              *     attribution read, for checking an order without a user. Absent when none was reported,
-             *     and on GET /admin/v1/orders/{order_id} for an account without order.view (B1-08zzp).
+             *     and in every response with this detail for an account without order.view (B1-08zzp).
              */
             union_user_param?: string;
             /**

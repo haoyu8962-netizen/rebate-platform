@@ -41,6 +41,11 @@ export type OrderUpdateSet = OrderSyncColumns &
      */
     readonly quantity?: number | null;
     readonly refunded_quantity?: number | null;
+    /** 展示列（B1-08zzp，domain orderDisplayPatch）：空的补上，佣金比例跟着联盟变，其余已有值不覆盖。 */
+    readonly title?: string;
+    readonly image_url?: string;
+    readonly shop_name?: string;
+    readonly commission_rate_bp?: number;
   };
 
 export interface CasGuards {

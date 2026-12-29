@@ -555,6 +555,8 @@ export class JdUnionAdapter implements UnionAdapter {
           pageIndex,
           pageSize: JD_ORDER_PAGE_SIZE,
           type: JD_ORDER_QUERY_BY_UPDATE_TIME,
+          // B1-08zzp：商品图与店铺名只在 goodsInfo 里，不点名就不回。
+          fields: 'goodsInfo',
           ...window,
         },
       },
