@@ -1,7 +1,7 @@
 {
   "task": "B2-03zd",
   "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
-  "spec_commit": "a5b7e5bf8be029b158fabfd351e91920f5b3debc",
+  "spec_commit": "73049d5dae6d0900180db14932fedf3057d0ee03",
   "red_tests": [
     "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.300+08:00 才写入首个整秒，回答、库和审计一致",
     "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.999+08:00 才写入首个整秒，回答、库和审计一致",
@@ -21,18 +21,18 @@
     "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#10] 切换方式保留手填时间，切回原值后不再算有改动",
     "test/spec/frontend/admin-commission-rules-immediate/editor.test.ts > [AC-S2-41#11] 重开留空草稿无改动，待生效冲突给出两条出路并定位生效方式"
   ],
-  "risk_note": "B2-03zd (BR-CALC-11, BR-CALC-22). A commission rule draft may leave effective_from empty; publishing takes the time after the version lock and writes the first whole second not before it. Contract, column grant (migration 0172), server and admin page together. The database grant cannot be limited to drafts: that a published version is not changed is held by the service (one conditional UPDATE of a draft) and the tests, as for the other columns the application may update. Two fixtures (test/spec/commission/publish/fixtures.ts, test/spec/frontend/admin-commission-rules/fixtures.ts) are declared by exact path in protected_paths, not as scope: support, because their change is only about types and no case turns red at run time when it is taken back. The branch followed main by merge commits up to 529e3e52f: the rule tests sit in a5b7e5bf8 on that main, byte for byte those of 87120be63, and the change of this task against main is line for line the one before the merges. The red run was made again on that commit; the 121 database cases were last run by hand on main 18537d66a, after which main brought only what the merge commits name. Not verified: the page against a real server, the test environment. db/schema.sql was extended by hand in the format of pg_dump; db:check in CI compares it.",
+  "risk_note": "B2-03zd (BR-CALC-11, BR-CALC-22). A commission rule draft may leave effective_from empty; publishing takes the time after the version lock and writes the first whole second not before it. Contract, column grant (migration 0172), server and admin page together. The database grant cannot be limited to drafts: that a published version is not changed is held by the service (one conditional UPDATE of a draft) and the tests, as for the other columns the application may update. Two fixtures (test/spec/commission/publish/fixtures.ts, test/spec/frontend/admin-commission-rules/fixtures.ts) are declared by exact path in protected_paths, not as scope: support, because their change is only about types and no case turns red at run time when it is taken back. The branch followed main by merge commits up to 013365189: the rule tests sit in 73049d5da on that main, byte for byte those of 87120be63, and the change of this task against main is line for line the one before the merges. The red run was made again on that commit; the 121 database cases were last run by hand on main 18537d66a, after which main brought only what the merge commits name. Not verified: the page against a real server, the test environment. db/schema.sql was extended by hand in the format of pg_dump; db:check in CI compares it.",
   "runs": [
     {
       "mode": "container",
       "script": "red",
       "exit_code": 0,
-      "commit": "a5b7e5bf8be029b158fabfd351e91920f5b3debc",
-      "tree": "72bb53d30132e6bda1f2b9f316c5a75600699a6a",
+      "commit": "73049d5dae6d0900180db14932fedf3057d0ee03",
+      "tree": "7d94cb742a398823efdea071d9d2baa59f3cb819",
       "prop_seed": 20261001,
       "prop_runs": null,
-      "started_at": "2026-12-29T08:14:38Z",
-      "finished_at": "2026-12-29T08:16:40Z",
+      "started_at": "2026-12-29T09:30:25Z",
+      "finished_at": "2026-12-29T09:32:43Z",
       "red_tests": [
         "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.300+08:00 才写入首个整秒，回答、库和审计一致",
         "test/spec/commission/publish-immediately/http.int.test.ts > [AC-S2-41#1] 留空草稿直到发布 2030-06-12T12:00:05.999+08:00 才写入首个整秒，回答、库和审计一致",
@@ -61,7 +61,7 @@
       "reports": [
         {
           "path": "out/spec-int.json",
-          "sha256": "7ce39e7eec6b0f818840031ea57c427b85a2572f5b75371e86b973b6dd8cdb9e"
+          "sha256": "fd32c30573ad295271bf52a709455d5ab294d1daa4bd200da2901b89ebccb8d6"
         },
         {
           "path": "out/spec-unit.json",
