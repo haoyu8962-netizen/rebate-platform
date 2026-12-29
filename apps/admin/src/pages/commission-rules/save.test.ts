@@ -145,3 +145,13 @@ it('[F1-08czn-UNIT#20] 发布了但生效前被别人撤销：不说已保存；
     expect(unsure.calls).not.toContain('detail');
   }
 });
+
+it('[F1-08czn-UNIT#40] 发布没有回应、那份已经被别人撤销：说被撤销，不说结果未知', async () => {
+  const { run } = setup({
+    validate: [[], conflict()],
+    publish: [NO_ANSWER],
+    deleteDraft: [conflict()],
+    detail: [{ status: 'revoked' }],
+  });
+  expect(await run()).toEqual({ kind: 'withdrawn' });
+});

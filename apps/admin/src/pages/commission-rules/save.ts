@@ -61,7 +61,8 @@ async function settle(api: SaveApi, versionId: string, cause: unknown): Promise<
   } catch {
     try {
       const { status } = await api.detail(versionId);
-      return { kind: status === 'published' ? 'saved' : 'unknown' };
+      // No draft any more: it was published. Whether it still stands is asked once it is in effect.
+      return { kind: status === 'draft' ? 'unknown' : 'saved' };
     } catch {
       return { kind: 'unknown' };
     }

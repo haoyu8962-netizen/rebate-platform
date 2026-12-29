@@ -147,6 +147,8 @@ function RulesContent({
             key={shown.round}
             inUse={shown.inUse}
             blocked={pending.length > 0}
+            // What was said about the last save is not about this one.
+            onSave={() => notice.destroy()}
             onSaved={() => {
               void notice.success(t.saved);
               refresh();
@@ -267,6 +269,7 @@ type Failure = Exclude<SaveResult, { readonly kind: 'saved' }>;
 function RatiosForm({
   inUse,
   blocked,
+  onSave,
   onSaved,
   onReload,
 }: {
@@ -274,6 +277,8 @@ function RatiosForm({
   readonly inUse: VersionDetail | undefined;
   /** Ratios for a later time are waiting: nothing can be saved. */
   readonly blocked: boolean;
+  /** A save begins. */
+  readonly onSave: () => void;
   readonly onSaved: () => void;
   readonly onReload: () => void;
 }): ReactElement {
@@ -296,7 +301,8 @@ function RatiosForm({
   // After these the page has to be read again before anything can be saved.
   const stale = ['outdated', 'withdrawn', 'unknown'].includes(failure?.kind ?? '');
   const locked = saving || stale || failure?.kind === 'forbidden';
-  useHoldPage(changed > 0 && !stale, saving ? t.leaveSaving : t.leaveQuestion);
+  // Not when it may have been saved: the question calls what is typed unsaved.
+  useHoldPage(changed > 0 && failure?.kind !== 'unknown', saving ? t.leaveSaving : t.leaveQuestion);
 
   const change = (next: (shown: DraftForm) => DraftForm): void => {
     setForm(next);
@@ -314,6 +320,7 @@ function RatiosForm({
     inFlight.current = true;
     setSaving(true);
     showFailure(undefined);
+    onSave();
     const result = await saveRatios(api, request.body);
     if (result.kind === 'saved') {
       // Stays locked: the ratios read again take this form's place.

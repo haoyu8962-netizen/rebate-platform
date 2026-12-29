@@ -159,9 +159,10 @@ function createServer(start: readonly VersionDetail[]) {
 type Server = ReturnType<typeof createServer>;
 
 async function mount(server: Server, route = 'commission-rules', permissions?: readonly string[]) {
-  // antd reads breakpoints through matchMedia, which jsdom does not provide.
+  // antd reads breakpoints through matchMedia, which jsdom does not provide. Reduced motion: jsdom
+  // runs no animation, so what is being closed would stay in the page.
   vi.stubGlobal('matchMedia', (media: string) => ({
-    matches: false,
+    matches: media === '(prefers-reduced-motion: reduce)',
     media,
     onchange: null,
     addListener: vi.fn(),
@@ -270,6 +271,39 @@ it('[F1-08czn-UNIT#23] 别人刚改过：不覆盖，要重新加载才能再改
   await press('重新加载');
   await waitFor(() => expect(field(OWN).value).toBe('40.00'));
   expect(field(OWN).disabled).toBe(false);
+});
+
+it('[F1-08czn-UNIT#41] 别人刚改过、填的没存上：离开前先问，留下则填的还在', async () => {
+  const server = createServer([detail(1), inUse]);
+  server.state.outdated = true;
+  await mount(server);
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('刚才有别人改过比例'));
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(document.body.textContent).toContain('离开后这些改动会丢失'));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '留下' }));
+  });
+  expect(field(OWN).value).toBe('60');
+});
+
+it('[F1-08czn-UNIT#42] 保存成功后马上再存、这次没存上：不再显示上一次的已保存', async () => {
+  const server = createServer([inUse]);
+  await mount(server);
+  await waitFor(() => field(OWN));
+  await type(OWN, '60');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('v3'));
+  expect(document.body.textContent).toContain('已保存，已经生效');
+  server.state.problems = [{ code: 'total_ratio_exceeded', platform: 'jd', order_type: 'self' }];
+  await type(OWN, '95');
+  await press('保存');
+  await waitFor(() => expect(textOf(main())).toContain('没有保存，比例没变'));
+  expect(document.body.textContent).not.toContain('已保存');
 });
 
 it('[F1-08czn-UNIT#39] 核实不了有没有保存成功：不说已保存，也不说还没保存', async () => {
