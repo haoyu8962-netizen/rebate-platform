@@ -1,0 +1,255 @@
+{
+  "task": "B1-06zz",
+  "spec_ref": "276437b1c6ef913b62e8453aa96d692afbdf9458",
+  "spec_commit": "21819677c5f8db7f5a0bdb89b82fb30e0ee76c2a",
+  "red_tests": [
+    "test/spec/content/convert-default-on/defaults.int.test.ts > [AC-B1-06zz#1] 登记与后台列表只给淘京拼转链默认开，实际设置与默认值分开显示",
+    "test/spec/content/convert-default-on/defaults.int.test.ts > [AC-B1-06zz#2] /v1/config 缺省只开淘京拼购买，不借用其他应用的关闭配置或开启搜索",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] taobao convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] jd convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] pdd convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] taobao open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] jd open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+    "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] pdd open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+    "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#6] 淘宝进店转链开关缺行时未绑定仍发授权，已绑定能进店，进店开关仍须单独开启",
+    "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] taobao 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+    "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] jd 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+    "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] pdd 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+    "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#11] 淘宝进店在生产环境未登记跳转路径时拒绝授权和跳转，转链开关关闭时优先返回关闭原因",
+    "test/spec/linking/convert-default-on/independent.int.test.ts > [AC-B1-06zz#9] 淘宝转链缺行时能打开商品，淘宝分享和第三方解析仍各自默认关闭",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] taobao 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] jd 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] pdd 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] taobao 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] jd 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+    "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] pdd 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+    "test/spec/linking/convert-default-on/shares.int.test.ts > [AC-B1-06zz#8] jd 分享：明确关闭、非法值或读取失败不生成分享，缺行时照常转链",
+    "test/spec/linking/convert-default-on/shares.int.test.ts > [AC-B1-06zz#8] pdd 分享：明确关闭、非法值或读取失败不生成分享，缺行时照常转链"
+  ],
+  "risk_note": "Attribution and conversion (BR-PROD-10 细则「转链开关的默认值」, owner 2026-12-29, docs/changes/20261229-转链开关默认开.md; frozen-test expectations: ops/approvals.yaml 310). With no convert.enabled.<platform> row, taobao, jd and pdd now convert; the other platforms stay off. One default, in the switch registry, read by open, convert, shares, shop entry, campaign open, /v1/config and the admin list. A stored value still wins and only true or 'on' opens; a failed read opens nothing. Found by the fund review and fixed here: the Taobao shop entry never applied the production limit to verified jump paths, which the default-off switch had masked; it now uses the open's own admission, and with no Taobao path registered it answers 50301 in production. No money path: no amount, posting or commission rule changes. Not verified: real union accounts, a real order carrying the attribution back, a device, staging, production. Production purchases stay refused until a verified path is registered. Environments with no stored row start converting on deploy; to stop a platform, store false in the admin.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "21819677c5f8db7f5a0bdb89b82fb30e0ee76c2a",
+      "tree": "d05a90a9193e53765646891795495700a4e2c99c",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T16:05:56Z",
+      "finished_at": "2026-12-29T16:08:01Z",
+      "red_tests": [
+        "test/spec/content/convert-default-on/defaults.int.test.ts > [AC-B1-06zz#1] 登记与后台列表只给淘京拼转链默认开，实际设置与默认值分开显示",
+        "test/spec/content/convert-default-on/defaults.int.test.ts > [AC-B1-06zz#2] /v1/config 缺省只开淘京拼购买，不借用其他应用的关闭配置或开启搜索",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] taobao convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] jd convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#4] pdd convert 明确关闭或非法值不转链，true、on 或没有配置时生成可跳转结果",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] taobao open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] jd open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+        "test/spec/linking/convert-default-on/convert.int.test.ts > [AC-B1-06zz#5] pdd open 和 convert 读取开关失败均无跳转，正常读到缺行时可打开",
+        "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#6] 淘宝进店转链开关缺行时未绑定仍发授权，已绑定能进店，进店开关仍须单独开启",
+        "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] taobao 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+        "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] jd 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+        "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#7] pdd 会场入口单独默认关，入口开启后转链只在缺行时取默认开，读取失败不给跳转",
+        "test/spec/linking/convert-default-on/entries.int.test.ts > [AC-B1-06zz#11] 淘宝进店在生产环境未登记跳转路径时拒绝授权和跳转，转链开关关闭时优先返回关闭原因",
+        "test/spec/linking/convert-default-on/independent.int.test.ts > [AC-B1-06zz#9] 淘宝转链缺行时能打开商品，淘宝分享和第三方解析仍各自默认关闭",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] taobao 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] jd 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#3] pdd 同一配置下打开与 /v1/config 一致，只有缺行才默认开，维护原因不能单独暂停",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] taobao 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] jd 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+        "test/spec/linking/convert-default-on/open.int.test.ts > [AC-B1-06zz#10] pdd 缺行默认开仍受生产跳转路径限制，未验证时返回 50301",
+        "test/spec/linking/convert-default-on/shares.int.test.ts > [AC-B1-06zz#8] jd 分享：明确关闭、非法值或读取失败不生成分享，缺行时照常转链",
+        "test/spec/linking/convert-default-on/shares.int.test.ts > [AC-B1-06zz#8] pdd 分享：明确关闭、非法值或读取失败不生成分享，缺行时照常转链"
+      ],
+      "expected": [
+        "test/spec/content/convert-default-on/defaults.int.test.ts",
+        "test/spec/content/kill-switches-unset/list.int.test.ts",
+        "test/spec/linking/convert-default-on/convert.int.test.ts",
+        "test/spec/linking/convert-default-on/entries.int.test.ts",
+        "test/spec/linking/convert-default-on/independent.int.test.ts",
+        "test/spec/linking/convert-default-on/open.int.test.ts",
+        "test/spec/linking/convert-default-on/shares.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "3a8f36c531b928e2d891387faad60771f15d53d63c6da2f6b313a59b1bbbe5e5"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/linking/convert-off-reason/open.int.test.ts",
+      "test": "[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it.each(PLATFORMS)(\n  '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}',\n  async (platform) => {\n    await pausedOpen(platform, undefined, undefined, 'not_launched');\n  },\n  60_000,\n);",
+      "after": "it.each(PLATFORMS)(\n  '[AC-B1-06zl#2] open %s：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，data 恰好 {platform, reason=not_launched}',\n  async (platform) => {\n    const f = await fixture(platform);\n    f.f.config.delete(`convert.enabled.${platform}`);\n    const open = compose(f);\n    const data = success(await open(f.request({ client: clientOf(platform) })));\n    expect(data.jump.primary).toEqual(expect.objectContaining({ type: expect.any(String) }));\n  },\n  60_000,\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check: the changed tests on the implementation before this change (content/domain and linking put back to the merge base), a local probe commit 4312769ce, never pushed; verify-container --tests on the test machine (B1-06zzpa/tests/1, tree e14e3ebb43195e735f40ab6021dd6fd97c897710, 10 of 207 tests red, no load error): 3 test(s) of this block red ([AC-B1-06zl#2] open jd：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301，; [AC-B1-06zl#2] open pdd：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50301; [AC-B1-06zl#2] open taobao：convert.enabled 与 off_reason 都未配置（缺省关闭）→ 50). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/linking/convert-off-reason/shop-open.int.test.ts",
+      "test": "[AC-B1-06zl#7] 进店 taobao：convert.enabled %s、off_reason %s → 503 / 50301，data 恰好 {platform=taobao, reason=%s}，先于授权、不读店铺",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it.each(ROWS)(\n  '[AC-B1-06zl#7] 进店 taobao：convert.enabled %s、off_reason %s → 503 / 50301，data 恰好 {platform=taobao, reason=%s}，先于授权、不读店铺',\n  async (switchLabel, _label, reason, stored) => {\n    await pausedShop(switchLabel === 'false' ? false : undefined, stored, reason);\n  },\n);",
+      "after": "it.each(ROWS)(\n  '[AC-B1-06zl#7] 进店 taobao：convert.enabled %s、off_reason %s → 503 / 50301，data 恰好 {platform=taobao, reason=%s}，先于授权、不读店铺',\n  async (switchLabel, _label, reason, stored) => {\n    if (switchLabel === 'false') {\n      await pausedShop(false, stored, reason);\n      return;\n    }\n    const f = await setup(database());\n    await f.bind('unbound');\n    f.config.delete('convert.enabled.taobao');\n    if (stored !== undefined) f.config.set('convert.off_reason.taobao', stored);\n    const result = await compose(f)();\n    await refusal(result, f, 30101);\n    const sessions = await f.sessions();\n    expect(sessions).toMatchObject([{ state: expect.stringMatching(/\\S/) }]);\n    expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });\n    untouched(f);\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check: the changed tests on the implementation before this change (content/domain and linking put back to the merge base), a local probe commit 4312769ce, never pushed; verify-container --tests on the test machine (B1-06zzpa/tests/1, tree e14e3ebb43195e735f40ab6021dd6fd97c897710, 10 of 207 tests red, no load error): 4 test(s) of this block red ([AC-B1-06zl#7] 进店 taobao：convert.enabled 未配置、off_reason maintenance → ; [AC-B1-06zl#7] 进店 taobao：convert.enabled 未配置、off_reason not_launched →; [AC-B1-06zl#7] 进店 taobao：convert.enabled 未配置、off_reason 不认识的取值 → 503 /; [AC-B1-06zl#7] 进店 taobao：convert.enabled 未配置、off_reason 未配置 → 503 / 50). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/linking/convert-off-reason/shop-open.int.test.ts",
+      "test": "[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it('[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置', async () => {\n  await pausedShop(undefined, undefined, 'not_launched');\n  const f = await setup(database());\n  await f.bind('active');\n  f.config.set('convert.off_reason.taobao', 'maintenance');\n  f.getActivePid.mockResolvedValue(null);\n  const result = await compose(f)();\n  await refusal(result, f, 50301, 503);\n  expect(result.envelope.data).toBeUndefined();\n  expectNoSwitchData(result.envelope.data);\n  untouched(f);\n});",
+      "after": "it('[AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason / platform），即使 off_reason=maintenance 已配置', async () => {\n  await pausedShop(false, undefined, 'not_launched');\n  const f = await setup(database());\n  await f.bind('active');\n  f.config.set('convert.off_reason.taobao', 'maintenance');\n  f.getActivePid.mockResolvedValue(null);\n  const result = await compose(f)();\n  await refusal(result, f, 50301, 503);\n  expect(result.envelope.data).toBeUndefined();\n  expectNoSwitchData(result.envelope.data);\n  untouched(f);\n});",
+      "mutation": [
+        {
+          "mutant": "mutant: a stored false is also taken as on (one line of linking/application/convert-paused.ts), a local probe commit 36e6a6436, never pushed; verify-container --tests on the test machine (B1-06zzpb/tests/1, tree 35551c325d5f6dc89e0104f72c7e55271069be78, 40 of 207 tests red, no load error): 1 test(s) of this block red ([AC-B1-06zl#9] 进店 taobao：无 active self_buy 推广位的 50301 保持原样（不带 reason /). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/linking/shop-open/order.int.test.ts",
+      "test": "[AC-B1-06zg#14] convert.enabled.taobao 未配置 → 50301（同 open），先于授权：未绑定也不签发 state",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it.each([\n  ['未配置', undefined],\n  ['false', false],\n] as const)(\n  '[AC-B1-06zg#14] convert.enabled.taobao %s → 50301（同 open），先于授权：未绑定也不签发 state',\n  async (_label, value) => {\n    const f = await setup(database());\n    await f.bind('unbound');\n    if (value === undefined) f.config.delete('convert.enabled.taobao');\n    else f.config.set('convert.enabled.taobao', value);\n    const result = await compose(f)();\n    await refusal(result, f, 50301, 503);\n    await noAuthState(result, f);\n    untouched(f);\n    expect(f.resolve).not.toHaveBeenCalled();\n  },\n);\n// .each row 1 of 2: ['未配置', undefined]",
+      "after": "it.each([\n  ['未配置', undefined],\n  ['false', false],\n] as const)(\n  '[AC-B1-06zg#14] convert.enabled.taobao %s → 50301（同 open），先于授权：未绑定也不签发 state',\n  async (_label, value) => {\n    const f = await setup(database());\n    await f.bind('unbound');\n    if (value === undefined) f.config.delete('convert.enabled.taobao');\n    else f.config.set('convert.enabled.taobao', value);\n    const result = await compose(f)();\n    if (value === undefined) {\n      await refusal(result, f, 30101);\n      const sessions = await f.sessions();\n      expect(sessions).toMatchObject([{ state: expect.stringMatching(/\\S/) }]);\n      expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });\n      untouched(f);\n      return;\n    }\n    await refusal(result, f, 50301, 503);\n    await noAuthState(result, f);\n    untouched(f);\n    expect(f.resolve).not.toHaveBeenCalled();\n  },\n);\n// .each row 1 of 2: ['未配置', undefined]",
+      "mutation": [
+        {
+          "mutant": "reverse check: the changed tests on the implementation before this change (content/domain and linking put back to the merge base), a local probe commit 4312769ce, never pushed; verify-container --tests on the test machine (B1-06zzpa/tests/1, tree e14e3ebb43195e735f40ab6021dd6fd97c897710, 10 of 207 tests red, no load error): 1 test(s) of this block red ([AC-B1-06zg#14] convert.enabled.taobao 未配置 → 50301（同 open），先于授权：未绑定也不签). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/linking/shop-open/order.int.test.ts",
+      "test": "[AC-B1-06zg#14] convert.enabled.taobao false → 50301（同 open），先于授权：未绑定也不签发 state",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it.each([\n  ['未配置', undefined],\n  ['false', false],\n] as const)(\n  '[AC-B1-06zg#14] convert.enabled.taobao %s → 50301（同 open），先于授权：未绑定也不签发 state',\n  async (_label, value) => {\n    const f = await setup(database());\n    await f.bind('unbound');\n    if (value === undefined) f.config.delete('convert.enabled.taobao');\n    else f.config.set('convert.enabled.taobao', value);\n    const result = await compose(f)();\n    await refusal(result, f, 50301, 503);\n    await noAuthState(result, f);\n    untouched(f);\n    expect(f.resolve).not.toHaveBeenCalled();\n  },\n);\n// .each row 2 of 2: ['false', false]",
+      "after": "it.each([\n  ['未配置', undefined],\n  ['false', false],\n] as const)(\n  '[AC-B1-06zg#14] convert.enabled.taobao %s → 50301（同 open），先于授权：未绑定也不签发 state',\n  async (_label, value) => {\n    const f = await setup(database());\n    await f.bind('unbound');\n    if (value === undefined) f.config.delete('convert.enabled.taobao');\n    else f.config.set('convert.enabled.taobao', value);\n    const result = await compose(f)();\n    if (value === undefined) {\n      await refusal(result, f, 30101);\n      const sessions = await f.sessions();\n      expect(sessions).toMatchObject([{ state: expect.stringMatching(/\\S/) }]);\n      expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });\n      untouched(f);\n      return;\n    }\n    await refusal(result, f, 50301, 503);\n    await noAuthState(result, f);\n    untouched(f);\n    expect(f.resolve).not.toHaveBeenCalled();\n  },\n);\n// .each row 2 of 2: ['false', false]",
+      "mutation": [
+        {
+          "mutant": "mutant: a stored false is also taken as on (one line of linking/application/convert-paused.ts), a local probe commit 36e6a6436, never pushed; verify-container --tests on the test machine (B1-06zzpb/tests/1, tree 35551c325d5f6dc89e0104f72c7e55271069be78, 40 of 207 tests red, no load error): 1 test(s) of this block red ([AC-B1-06zg#14] convert.enabled.taobao false → 50301（同 open），先于授权：未绑定也). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/content/config/delivery.int.test.ts",
+      "test": "[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it('[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约', async () => {\n  const h = await signingHarness(db, database.urlFor('couli_app'), redis.url);\n  onTestFinished(() => h.close());\n  const id = await configured(h, { 'invite.required': true });\n  const data = await success(h.app, id);\n  expect(verified(data.bridge_origins, h.signing.publicKey, 'fixture-config-key')).toMatchObject({\n    app_id: id,\n    env: 'test',\n    origins: ['https://h5.example.test'],\n  });\n  // platform_icons belongs to F1-02d: absent before it, {} once delivered (no published mark here).\n  expect([undefined, {}]).toContainEqual(data.platform_icons);\n  // F1-02h keys: absent before it, the 04 §10.1 default once delivered.\n  expect([undefined, 604_800]).toContainEqual(data.lkg_max_age_sec);\n  expect([undefined, []]).toContainEqual(data.bridge_disabled_methods);\n  expect([undefined, []]).toContainEqual(data.features.rank_platforms);\n  expect(\n    data.config_version === undefined || /^[0-9A-Za-z._:-]{1,64}$/.test(data.config_version),\n  ).toBe(true);\n  // F1-02zzw: 收紧为单态（F1-02zzq 已合并） (04 l.973 nickname, BR-ID-39: 1–16 字符、每月 3 次).\n  // The key must be present and exactly this object; absence or any other value (null, missing /\n  // extra field, other numbers) fails. Masked below only for the exact comparison.\n  expect(Object.hasOwn(data, 'nickname'), 'nickname present').toBe(true);\n  expect(data.nickname, 'nickname').toStrictEqual({ min_len: 1, max_len: 16, monthly_limit: 3 });\n  expect({\n    ...data,\n    invite: inviteOf(data.invite), // F1-02zm\n    nickname: undefined, // F1-02zzt, F1-02zzw: asserted above\n    platform_icons: undefined,\n    lkg_max_age_sec: undefined,\n    config_version: undefined,\n    bridge_disabled_methods: undefined,\n    features: { ...data.features, rank_platforms: undefined },\n  }).toEqual({\n    dict_version: '0',\n    h5_base_url: REQUIRED['h5_base_url'],\n    h5_release: { version: 'stable-v1' },\n    share_domains: [],\n    features: {\n      flags: {\n        'external_page.union_host_block': true,\n        'earnings.dashboard.visible': true,\n        product_feedback: true,\n        jd_plus_note: true,\n      },\n      platform_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'not_launched'])),\n      search_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'off'])),\n    },\n    texts: {},\n    legal: {\n      privacy: { version: 7, min_version: 3 },\n      agreement: { version: 5 },\n      ai_third_party: { version: 1 },\n    },\n    invite: { required: false, backfill_hours: 168, bind_phone_guide: true, before_buy_tip: true },\n    agent: {\n      enabled: false,\n      whitelist_only: true,\n      filing_text: '',\n      examples: [],\n      guest_daily_quota: 3,\n      require_phone: false,\n    },\n    kf: REQUIRED['kf'],\n    jump_tip: {},\n    clipboard: {},\n    bridge_origins: data.bridge_origins,\n    auth_tips: {},\n    compliance: {},\n    display: {},\n    external_page: { nav_host_sample_bp: 1000 },\n    link_patterns: getLinkPatterns(),\n    external_hosts: [],\n    app_update: { recheck_interval_sec: 1800 },\n    help_links: {},\n    claim: { window_days: null },\n  });\n});",
+      "after": "it('[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约', async () => {\n  const h = await signingHarness(db, database.urlFor('couli_app'), redis.url);\n  onTestFinished(() => h.close());\n  const id = await configured(h, { 'invite.required': true });\n  const data = await success(h.app, id);\n  expect(verified(data.bridge_origins, h.signing.publicKey, 'fixture-config-key')).toMatchObject({\n    app_id: id,\n    env: 'test',\n    origins: ['https://h5.example.test'],\n  });\n  // platform_icons belongs to F1-02d: absent before it, {} once delivered (no published mark here).\n  expect([undefined, {}]).toContainEqual(data.platform_icons);\n  // F1-02h keys: absent before it, the 04 §10.1 default once delivered.\n  expect([undefined, 604_800]).toContainEqual(data.lkg_max_age_sec);\n  expect([undefined, []]).toContainEqual(data.bridge_disabled_methods);\n  expect([undefined, []]).toContainEqual(data.features.rank_platforms);\n  expect(\n    data.config_version === undefined || /^[0-9A-Za-z._:-]{1,64}$/.test(data.config_version),\n  ).toBe(true);\n  // F1-02zzw: 收紧为单态（F1-02zzq 已合并） (04 l.973 nickname, BR-ID-39: 1–16 字符、每月 3 次).\n  // The key must be present and exactly this object; absence or any other value (null, missing /\n  // extra field, other numbers) fails. Masked below only for the exact comparison.\n  expect(Object.hasOwn(data, 'nickname'), 'nickname present').toBe(true);\n  expect(data.nickname, 'nickname').toStrictEqual({ min_len: 1, max_len: 16, monthly_limit: 3 });\n  expect({\n    ...data,\n    invite: inviteOf(data.invite), // F1-02zm\n    nickname: undefined, // F1-02zzt, F1-02zzw: asserted above\n    platform_icons: undefined,\n    lkg_max_age_sec: undefined,\n    config_version: undefined,\n    bridge_disabled_methods: undefined,\n    features: { ...data.features, rank_platforms: undefined },\n  }).toEqual({\n    dict_version: '0',\n    h5_base_url: REQUIRED['h5_base_url'],\n    h5_release: { version: 'stable-v1' },\n    share_domains: [],\n    features: {\n      flags: {\n        'external_page.union_host_block': true,\n        'earnings.dashboard.visible': true,\n        product_feedback: true,\n        jd_plus_note: true,\n      },\n      platform_status: Object.fromEntries(\n        PLATFORMS.map((p) => [p, ['taobao', 'jd', 'pdd'].includes(p) ? 'on' : 'not_launched']),\n      ),\n      search_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'off'])),\n    },\n    texts: {},\n    legal: {\n      privacy: { version: 7, min_version: 3 },\n      agreement: { version: 5 },\n      ai_third_party: { version: 1 },\n    },\n    invite: { required: false, backfill_hours: 168, bind_phone_guide: true, before_buy_tip: true },\n    agent: {\n      enabled: false,\n      whitelist_only: true,\n      filing_text: '',\n      examples: [],\n      guest_daily_quota: 3,\n      require_phone: false,\n    },\n    kf: REQUIRED['kf'],\n    jump_tip: {},\n    clipboard: {},\n    bridge_origins: data.bridge_origins,\n    auth_tips: {},\n    compliance: {},\n    display: {},\n    external_page: { nav_host_sample_bp: 1000 },\n    link_patterns: getLinkPatterns(),\n    external_hosts: [],\n    app_update: { recheck_interval_sec: 1800 },\n    help_links: {},\n    claim: { window_days: null },\n  });\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: the changed tests on the implementation before this change (content/domain and linking put back to the merge base), a local probe commit 4312769ce, never pushed; verify-container --tests on the test machine (B1-06zzpa/tests/1, tree e14e3ebb43195e735f40ab6021dd6fd97c897710, 10 of 207 tests red, no load error): 1 test(s) of this block red ([AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/content/config/delivery.int.test.ts",
+      "test": "[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before": "it('[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效', async () => {\n  const cases: { enabled?: Json; reason?: Json; expected: string }[] = [\n    { enabled: true, reason: 'maintenance', expected: 'on' },\n    { enabled: 'on', reason: 'maintenance', expected: 'on' },\n    { enabled: false, reason: 'maintenance', expected: 'maintenance' },\n    { enabled: false, expected: 'not_launched' },\n    { enabled: false, reason: 'unknown', expected: 'not_launched' },\n    { enabled: 1, reason: 'maintenance', expected: 'maintenance' },\n    { enabled: 'true', expected: 'not_launched' },\n    { expected: 'not_launched' },\n  ];\n  for (let rotation = 0; rotation < cases.length; rotation += 1) {\n    const values: Values = {};\n    const expected: Record<string, string> = {};\n    PLATFORMS.forEach((platform, i) => {\n      const sample = cases[(i + rotation) % cases.length]!;\n      if (sample.enabled !== undefined) values[`convert.enabled.${platform}`] = sample.enabled;\n      if (sample.reason !== undefined) values[`convert.off_reason.${platform}`] = sample.reason;\n      expected[platform] = sample.expected;\n    });\n    const id = await configured(h, values);\n    expect((await success(h.app, id)).features.platform_status).toEqual(expected);\n  }\n});",
+      "after": "it('[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效', async () => {\n  const cases: { enabled?: Json; reason?: Json; expected: string }[] = [\n    { enabled: true, reason: 'maintenance', expected: 'on' },\n    { enabled: 'on', reason: 'maintenance', expected: 'on' },\n    { enabled: false, reason: 'maintenance', expected: 'maintenance' },\n    { enabled: false, expected: 'not_launched' },\n    { enabled: false, reason: 'unknown', expected: 'not_launched' },\n    { enabled: 1, reason: 'maintenance', expected: 'maintenance' },\n    { enabled: 'true', expected: 'not_launched' },\n    { expected: 'not_launched' },\n  ];\n  for (let rotation = 0; rotation < cases.length; rotation += 1) {\n    const values: Values = {};\n    const expected: Record<string, string> = {};\n    PLATFORMS.forEach((platform, i) => {\n      const sample = cases[(i + rotation) % cases.length]!;\n      if (sample.enabled !== undefined) values[`convert.enabled.${platform}`] = sample.enabled;\n      if (sample.reason !== undefined) values[`convert.off_reason.${platform}`] = sample.reason;\n      expected[platform] =\n        sample.enabled === undefined && ['taobao', 'jd', 'pdd'].includes(platform)\n          ? 'on'\n          : sample.expected;\n    });\n    const id = await configured(h, values);\n    expect((await success(h.app, id)).features.platform_status).toEqual(expected);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: the changed tests on the implementation before this change (content/domain and linking put back to the merge base), a local probe commit 4312769ce, never pushed; verify-container --tests on the test machine (B1-06zzpa/tests/1, tree e14e3ebb43195e735f40ab6021dd6fd97c897710, 10 of 207 tests red, no load error): 1 test(s) of this block red ([AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效). Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/content/kill-switches-unset/list.int.test.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before_sha256": "b972a8c159c16f37f7650ff2ffe3b23ac6c3e41082a3ec010c9315e5d16e89a0",
+      "after_sha256": "4723d11f184a9a80a2fb1381ef30086c33c3d41139a1da76a407658303d6c349",
+      "reverse_red": [
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录"
+      ],
+      "note": "Reverse check on the test machine (verify-container --tests, B1-06zzpc/tests/1, tree 3f0b48e25bd9eae455cedec99f0d217394eafb36): a local probe commit af4710782, never pushed, = the implementation with the two support files (kill-switches-unset/list.int.test.ts and switch-read/kit.ts) put back to the merge base; 10 of 525 tests fail, no load error. Listed here: the ones that read this file's expectations. Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head."
+    },
+    {
+      "file": "test/spec/content/switch-read/kit.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-PROD-10"],
+      "before_sha256": "a9321a898e7915f91ce7a6585b6c2f8ec66a1f07118cc6eb68c1dbde10897389",
+      "after_sha256": "89a9547a0b9edb5a9d9d37eb5a267667d4c3b36169d6971b7e87d6ed0c99b8cd",
+      "reverse_red": [
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#1] §9.2 #1 只持 switch.all 即可读列表：不要求二次验证令牌，带无效令牌也忽略，所带有效令牌不被核销",
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#1] §9.2 #1 只持 switch.pay 即可读列表：不要求二次验证令牌，带无效令牌也忽略，所带有效令牌不被核销",
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#1] §9.2 #1 只持 switch.payout 即可读列表：不要求二次验证令牌，带无效令牌也忽略，所带有效令牌不被核销",
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#2] §9.2 #1 无 switch.* 任一点返回 10403（含只持其他权限点），未登录 10001；勾选后即可读",
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#3] §9.2 #1 未写过的开关：注册表每个字面键各一行、按注册表顺序，version 0、value null、无修改人，默认值与类型等取自注册表",
+        "test/spec/content/kill-switches/list.int.test.ts > [AC-F1-10d#4] §9.2 #1 当前值取自 config_items：已写过的开关与模式键的具体键列出值、版本、时间；按占位值的默认值；非开关键与不合模式的键不列出",
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：convert.enabled.pdd 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：convert.enabled.taobao 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/switch-read/registry.test.ts > [AC-F1-10b#3] 04 §10.2 默认列（on / off 不定记 null）：convert.enabled.<platform>"
+      ],
+      "note": "Reverse check on the test machine (verify-container --tests, B1-06zzpc/tests/1, tree 3f0b48e25bd9eae455cedec99f0d217394eafb36): a local probe commit af4710782, never pushed, = the implementation with the two support files (kill-switches-unset/list.int.test.ts and switch-read/kit.ts) put back to the merge base; 10 of 525 tests fail, no load error. Listed here: the ones that read this file's expectations. Run on commit e63194811, before the branch was re-attached to main and before the shop entry got its production path check; the changed test files and the switch code are the same at the head."
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex in new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-27); implementation by a Claude subagent. Round 1: fail, one S1 (the Taobao shop entry skips the production limit to verified jump paths once conversion is on by default), fixed with a new rule test, [AC-B1-06zz#11]. Round 2: closed, pass, no finding. Out of scope in both rounds: the B1-07e ledger line in the diff, which belongs to the ledger PR #1429 and is not part of this one. app_id checked; rounding, signs, idempotency, concurrency, partial refunds and clock do not apply. It read code only and ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (gpt-6.3-astra), blind to the implementation. Reviewed by independent Claude subagents that wrote neither side, read only. Round 1: pass, no S0 or S1, two S2; all nine modify_existing entries, the six red_exempt and the one red_exempt_outside confirmed. Round 2, only the added [AC-B1-06zz#11]: pass, no S0 or S1, three S2 left open: no positive production case until a Taobao path can be registered, only ios and h5 are run, and the whitelist of BR-ATTR-27 ③ is not implemented anywhere in linking (production is closed for those users too)."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7ad49424213f147d8644e75e0e3eafb1f3759b3c",
+    "specs": "d2816ef2009c992fb299c6b590cca2f2509d1fb2"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
