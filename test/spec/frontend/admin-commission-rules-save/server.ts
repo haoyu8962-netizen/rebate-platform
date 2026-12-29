@@ -23,11 +23,14 @@ type Draft = Schema<'AdminCommissionRuleDraftRequest'>;
 type Stage = 'draft' | 'validation' | 'trials';
 interface Options {
   pending?: boolean;
+  seedOnly?: boolean;
+  revokeFailure?: 'already_effective' | '断网时已生效' | '断网时仍未生效';
   failure?: { stage: Stage; kind: '50001' | '断网' };
   deleteFails?: boolean;
   competingSave?: 'trials' | 'publish';
   staleTrial?: 'trial_expired' | 'trial_sample_changed';
   lostReply?: '已发布' | '未发布' | '无法核实';
+  replyKind?: '断网' | '502' | '50001' | '200 正文损坏';
   holdPublish?: Promise<void>;
 }
 
@@ -87,13 +90,26 @@ function disconnected(): never {
   throw new Error('网络断开');
 }
 
+function brokenReply(kind: Options['replyKind']) {
+  if (kind === '502') return new Response('<html>Bad Gateway</html>', { status: 502 });
+  if (kind === '50001') return error(500, 50001);
+  if (kind === '200 正文损坏') return new Response('{"code":0,"data":', { status: 200 });
+  return disconnected();
+}
+
 export function rulesServer(options: Options = {}) {
   // 沿用原夹具的权限、列表、筛选和分页。列表只放头，详情保存实际提交的整份内容。
   const server = createServer([]);
   const details = new Map<string, Detail>();
   const submissions = new Map<string, Draft>();
   const trials = new Map<string, string>();
-  const published = () => [...details.values()].filter((item) => item.status === 'published');
+  let activation: { item: Detail; at: number } | undefined;
+  let second = 0;
+  let lostReply = options.lostReply;
+  function published() {
+    updateEffect();
+    return [...details.values()].filter((item) => item.status === 'published');
+  }
   const current = () => published().find((item) => item.in_effect)!;
   const drafts = () => [...details.values()].filter((item) => item.status === 'draft');
   let next = 5;
@@ -110,26 +126,72 @@ export function rulesServer(options: Options = {}) {
     return header;
   }
 
-  put(initial(v1, 3210, 876));
-  put(initial(v2, 2278, 500));
-  if (options.pending) {
-    put(initial({ ...v3, effective_from: '2026-04-01T17:08:09+08:00' }, 4111, 601));
+  if (options.seedOnly) {
+    put({
+      ...v1,
+      in_effect: true,
+      rules: V4_RULES.map((row) => ({ ...row, r_indirect_bp: 0 })),
+      reserves: reserves.map(({ platform }) => ({ platform, reserve_bp: 0 })),
+    });
+  } else {
+    put(initial(v1, 3210, 876));
+    put(initial(v2, 2278, 500));
+    if (options.pending) {
+      const effective_from =
+        options.revokeFailure && options.revokeFailure !== '断网时仍未生效'
+          ? '2026-03-24T00:00:01+08:00'
+          : '2026-04-01T17:08:09+08:00';
+      put(initial({ ...v3, effective_from }, 4111, 601));
+    }
+    // 保留一份无关草稿，防止把最新草稿当作基准，或在失败时误删。
+    const base = options.pending ? v3 : v2;
+    put(initial({ ...v4, base_version_id: base.rule_version_id }, 6100, 999));
   }
-  // 保留一份无关草稿，防止把最新草稿当作基准，或在失败时误删。
-  const base = options.pending ? v3 : v2;
-  put(initial({ ...v4, base_version_id: base.rule_version_id }, 6100, 999));
 
   function activate(item: Detail) {
-    put({ ...current(), in_effect: false });
-    const at = published().length === 2 ? NOW : '2026-03-24T00:00:01+08:00';
-    return put({
+    const previous = [...details.values()].find((row) => row.in_effect)!;
+    put({ ...previous, in_effect: false });
+    put({ ...item, in_effect: true });
+  }
+
+  // 模拟在每秒的第 100 毫秒发布。到下一个整秒，列表头和详情一起切换。
+  function updateEffect() {
+    if (activation && Date.now() >= activation.at) {
+      activate(activation.item);
+      activation = undefined;
+    }
+  }
+
+  function timestamp(fraction = '') {
+    return '2026-03-24T00:00:' + String(second).padStart(2, '0') + fraction + '+08:00';
+  }
+
+  function publish(item: Detail) {
+    const published_at = timestamp('.100');
+    second++;
+    const pending: Detail = {
       ...item,
       status: 'published',
-      effective_from: at,
-      published_at: at,
+      effective_from: timestamp(),
+      published_at,
       publisher_id: item.drafter_id,
-      in_effect: true,
+      in_effect: false,
+    };
+    activation = { item: pending, at: Date.now() + 900 };
+    return put(pending);
+  }
+
+  function saveByOther() {
+    competed = true;
+    const other = version(next++, {
+      base_version_id: v2.rule_version_id,
+      created_at: NOW,
+      published_at: NOW,
+      effective_from: NOW,
     });
+    activate(initial(other, 4321, 757));
+    second++;
+    return other.rule_version_id;
   }
 
   function failure(stage: Stage) {
@@ -145,7 +207,7 @@ export function rulesServer(options: Options = {}) {
       ...body,
       status: 'draft',
       note: body.note ?? null,
-      created_at: NOW,
+      created_at: timestamp(),
       published_at: null,
       publisher_id: null,
     };
@@ -167,14 +229,11 @@ export function rulesServer(options: Options = {}) {
         : [];
       return ok({ valid: !exceeded, problems });
     }
-    if (exceeded || published().some((row) => row.rule_version_id === v3.rule_version_id)) {
+    const future = details.get(v3.rule_version_id);
+    if (exceeded || activation || (future?.status === 'published' && !future.in_effect)) {
       return error(400, 20001, { reason: 'commission_rule_invalid', fields: ['rules'] });
     }
-    if (step === options.competingSave && !competed) {
-      competed = true;
-      const other = version(next++, { base_version_id: v2.rule_version_id, created_at: NOW });
-      activate(initial(other, 4321, 757));
-    }
+    if (step === options.competingSave && !competed) saveByOther();
     if (item.base_version_id !== current().rule_version_id) {
       return error(409, 20902, {
         resource: 'commission_rule_version',
@@ -202,12 +261,14 @@ export function rulesServer(options: Options = {}) {
         reason: options.staleTrial,
       });
     }
-    if (options.lostReply === '未发布') return disconnected();
+    const outcome = lostReply;
+    lostReply = undefined;
+    if (outcome === '未发布') return brokenReply(options.replyKind);
     acceptedTrial = trialId;
-    const header = activate(item);
-    if (options.lostReply) {
-      offline = options.lostReply === '无法核实';
-      return disconnected();
+    const header = publish(item);
+    if (outcome) {
+      offline = outcome === '无法核实';
+      return brokenReply(options.replyKind);
     }
     return ok(header);
   }
@@ -217,6 +278,7 @@ export function rulesServer(options: Options = {}) {
     const { method, headers } = request;
     const { pathname: path, searchParams: query } = new URL(request.url);
     if (!path.startsWith(LIST)) return server.fetch(request);
+    updateEffect();
     if (!offline && method === 'GET' && path === LIST) return server.fetch(request);
     const body = request.body === null ? null : await request.text();
     const log = { method, path, query, headers, body };
@@ -235,8 +297,20 @@ export function rulesServer(options: Options = {}) {
       return ok({ rule_version_id: item.rule_version_id, deleted_at: NOW });
     }
     if (step === 'revoke' && method === 'POST') {
-      if (item.status !== 'published' || Date.parse(item.effective_from!) <= Date.parse(NOW)) {
+      if (
+        item.status !== 'published' ||
+        item.in_effect ||
+        Date.parse(item.effective_from!) <= Date.parse(NOW)
+      ) {
         return conflict('already_effective');
+      }
+      if (options.revokeFailure === '断网时仍未生效') return disconnected();
+      if (options.revokeFailure) {
+        second++;
+        activate(item);
+        return options.revokeFailure === 'already_effective'
+          ? conflict('already_effective')
+          : disconnected();
       }
       return ok(put({ ...item, ...revoked(item) }));
     }
@@ -254,6 +328,7 @@ export function rulesServer(options: Options = {}) {
     ...server,
     fetch,
     submissions,
+    saveByOther,
     published,
     current,
     drafts,

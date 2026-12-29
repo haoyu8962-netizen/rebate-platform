@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { v3 } from '../admin-commission-rules/fixtures.ts';
+import { LIST, detailPath, error, v2, v3 } from '../admin-commission-rules/fixtures.ts';
 import {
   B,
   FLOW_TIMEOUT,
@@ -14,8 +14,8 @@ import {
   main,
   mount,
 } from '../admin-commission-rules/helpers.ts';
-import { blocked, field, fill, open, records, saved, submit } from './page.ts';
-import { rulesServer } from './server.ts';
+import { RESERVE, blocked, editable, field, fill, open, records, saved, submit } from './page.ts';
+import { rulesServer, type RulesServer } from './server.ts';
 
 // 对照夹具逐格列出百分数，顺序与详情响应相反。
 const ratios = [
@@ -39,12 +39,6 @@ const ratios = [
   ['拼多多 分享 L3', '25.08', '11.20', '4.26'],
 ] as const;
 
-function editable(name: string, value: string) {
-  const input = field(name);
-  expect(input.value, name).toBe(value);
-  expect(disabled(input) || input.readOnly, name).toBe(false);
-}
-
 it(
   '[AC-F1-08czn-001#1] 直接编辑现行的三项预留和十八组比例，不再手动发布或定时',
   async () => {
@@ -66,20 +60,59 @@ it(
   FLOW_TIMEOUT,
 );
 
+it.each([
+  ['列表', LIST],
+  ['详情', detailPath(v2)],
+] as const)(
+  '[AC-F1-08czn-001#2] %s没读到可重新加载，10403 则整页拒绝',
+  async (_, path) => {
+    const server = rulesServer();
+    let failure: (() => Response) | undefined = () => error(500, 50001);
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (failure && request.method === 'GET' && new URL(request.url).pathname === path) {
+        return failure();
+      }
+      return server.fetch(request);
+    };
+    const view = await mount({ ...server, fetch });
+    expect(copy()).toMatch(/(没[有能]?|未能?|无法)(读|加载)|读取失败|加载失败/);
+    failure = undefined;
+    await click(action(main(), '重新加载'));
+    expect(field().value).toBe('22.78');
+    expect(field(RESERVE).value).toBe('5.00');
+    view.unmount();
+
+    failure = () => error(403, 10403, { reason: 'admin_permission_denied' });
+    await mount({ ...server, fetch });
+    expect(copy()).toMatch(/没有.*权限|无权/);
+    expect(main().querySelector('input')).toBeNull();
+    expect(actions(main(), /^(保存|查看|撤销)$/)).toEqual([]);
+    expect(copy()).not.toMatch(/修改记录|22\.78%/);
+  },
+  FLOW_TIMEOUT,
+);
+
+async function confirmRevoke(server: RulesServer) {
+  const revoke = actions(main(), '撤销');
+  expect(revoke.length).toBeGreaterThan(0);
+  await click(revoke[0]!);
+  const confirmation = await waitFor(() => dialog('撤销'));
+  expect(server.details.get(v3.rule_version_id)?.status).toBe('published');
+  await click(action(confirmation, '撤销'));
+}
+
 it(
   '[AC-F1-08czn-013#1] 未来版本显示北京时间到秒，确认撤销后才能保存',
   async () => {
     const server = await open(rulesServer({ pending: true }));
+    expect(field().value).toBe('22.78');
+    expect(field(RESERVE).value).toBe('5.00');
     expect(copy()).toMatch(/2026[-年/]0?4[-月/]0?1日?T?17:08:09/);
     await fill('34.56');
     await blocked(server);
     expect(server.writes()).toEqual([]);
-    const revoke = actions(main(), '撤销');
-    expect(revoke.length).toBeGreaterThan(0);
-    await click(revoke[0]!);
-    const confirmation = await waitFor(() => dialog('撤销'));
-    expect(server.details.get(v3.rule_version_id)?.status).toBe('published');
-    await click(action(confirmation, '撤销'));
+    await confirmRevoke(server);
     await waitFor(() => {
       expect(server.details.get(v3.rule_version_id)?.status).toBe('revoked');
       expect(actions(main(), '撤销')).toEqual([]);
@@ -88,6 +121,33 @@ it(
     await fill('34.56');
     await submit();
     await saved(server);
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each(['already_effective', '断网时已生效', '断网时仍未生效'] as const)(
+  '[AC-F1-08czn-013#2] 撤销遇到 %s，按实际生效状态显示比例，不误报已撤销',
+  async (revokeFailure) => {
+    const server = await open(rulesServer({ pending: true, revokeFailure }));
+    expect(field().value).toBe('22.78');
+    expect(field(RESERVE).value).toBe('5.00');
+    await confirmRevoke(server);
+    const pending = revokeFailure === '断网时仍未生效';
+    await waitFor(() => {
+      expect(server.current().rule_version_id).toBe((pending ? v2 : v3).rule_version_id);
+      expect(field().value).toBe(pending ? '22.78' : '41.11');
+      expect(field(RESERVE).value).toBe(pending ? '5.00' : '6.01');
+      expect(records('还没到时间')).toHaveLength(pending ? 1 : 0);
+      expect(records('正在用')).toHaveLength(1);
+    });
+    expect(server.details.get(v3.rule_version_id)?.status).toBe('published');
+    expect(copy(document.body)).not.toMatch(/已(经)?撤销|撤销成功/);
+    if (pending) {
+      expect(actions(main(), '撤销').length).toBeGreaterThan(0);
+      await blocked(server);
+    } else {
+      expect(actions(main(), '撤销')).toEqual([]);
+    }
   },
   FLOW_TIMEOUT,
 );
@@ -119,6 +179,7 @@ it(
     await mount(server, { account: B });
     expect(copy()).toContain('修改记录');
     readOnly('22.78', '5.00');
+    expect(copy()).not.toMatch(/41\.11%|6\.01%/);
     for (const state of ['正在用', '以前用的', '还没到时间'] as const) {
       expect(records(state)).toHaveLength(1);
     }

@@ -24,6 +24,12 @@ export function field(name = OWN) {
   return input!;
 }
 
+export function editable(name: string, value: string) {
+  const input = field(name);
+  expect(input.value, name).toBe(value);
+  expect(disabled(input) || input.readOnly, name).toBe(false);
+}
+
 export function saveButton() {
   return action(main(), '保存');
 }
@@ -67,7 +73,12 @@ export async function saved(server: RulesServer, own = 3456) {
     const text = copy(document.body);
     expect(text).toContain('已保存');
     expect(text).toContain('已经生效');
-    expect(server.current().rules.find(target)?.r_own_bp).toBe(own);
+    const current = server.current();
+    expect(server.submissions.has(current.rule_version_id)).toBe(true);
+    expect(current.rules.find(target)?.r_own_bp).toBe(own);
+    expect(records('正在用')).toHaveLength(1);
+    expect(records('还没到时间')).toHaveLength(0);
+    expect(records('以前用的')).toHaveLength(server.published().length - 1);
     expect(disabled(saveButton())).toBe(true);
   });
   expectPlainWrites(server);

@@ -16,10 +16,13 @@ import {
   blocked,
   changeAndSave,
   cleaned,
+  editable,
   expectPlainWrites,
   field,
   fill,
   notSaved,
+  open,
+  records,
   saved,
   submit,
 } from './page.ts';
@@ -67,11 +70,13 @@ it(
   FLOW_TIMEOUT,
 );
 
-it.each(['trials', 'publish'] as const)(
+it.each(['点击保存前', 'trials', 'publish'] as const)(
   '[AC-F1-08czn-008#1] %s 发现别人已经保存，不覆盖，重新加载后基于对方的版本修改',
   async (competingSave) => {
-    const server = rulesServer({ competingSave });
-    await changeAndSave(server);
+    const server = await open(rulesServer(competingSave === '点击保存前' ? {} : { competingSave }));
+    await fill('34.56');
+    const otherId = competingSave === '点击保存前' ? server.saveByOther() : undefined;
+    await submit();
     await waitFor(() => {
       const text = copy(document.body);
       expect(text).toContain('没有保存');
@@ -81,7 +86,9 @@ it.each(['trials', 'publish'] as const)(
     await cleaned(server);
     await lockedUntilReload(server);
     const other = server.current();
+    if (otherId) expect(other.rule_version_id).toBe(otherId);
     expect(other.rules.find(target)?.r_own_bp).toBe(4321);
+    expect(other.reserves).toContainEqual({ platform: 'jd', reserve_bp: 757 });
     expect(server.published()).toHaveLength(3);
     await click(action(main(), '重新加载'));
     await waitFor(() => expect(field().value).toBe('43.21'));
@@ -152,28 +159,44 @@ it(
   FLOW_TIMEOUT,
 );
 
-it(
-  '[AC-F1-08czn-012#1] 发布成功但回应丢失，核实后显示保存成功和新比例，不重发',
-  async () => {
-    const server = rulesServer({ lostReply: '已发布' });
+const replyKinds = ['断网', '502', '50001', '200 正文损坏'] as const;
+
+it.each(replyKinds)(
+  '[AC-F1-08czn-012#1] 发布成功但遇到 %s，核实后显示保存成功和新比例，不重发',
+  async (replyKind) => {
+    const server = rulesServer({ lostReply: '已发布', replyKind });
     await changeAndSave(server);
     await saved(server);
-    expect(field().value).toBe('34.56');
+    editable(OWN, '34.56');
     expect(copy(document.body)).not.toContain('没有保存');
     expect(server.publishes()).toHaveLength(1);
     expect(server.published()).toHaveLength(3);
+    if (replyKind === '断网') {
+      const first = server.current();
+      await fill('30.01');
+      await submit();
+      await saved(server, 3001);
+      editable(OWN, '30.01');
+      expect(server.current().base_version_id).toBe(first.rule_version_id);
+      expect(server.publishes()).toHaveLength(2);
+    }
+    await click(records('正在用')[0]!);
+    const expected = replyKind === '断网' ? /30\.01\s*%/ : /34\.56\s*%/;
+    await waitFor(() => expect(main().textContent).toMatch(expected));
   },
   FLOW_TIMEOUT,
 );
 
-it(
-  '[AC-F1-08czn-012#2] 回应丢失且实际未发布，告知没有保存，清理草稿，不重发',
-  async () => {
-    const server = rulesServer({ lostReply: '未发布' });
+it.each(replyKinds)(
+  '[AC-F1-08czn-012#2] 遇到 %s 且实际未发布，告知没有保存，清理草稿，不重发',
+  async (replyKind) => {
+    const server = rulesServer({ lostReply: '未发布', replyKind });
     await changeAndSave(server);
     await notSaved();
     await cleaned(server);
     expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+    expect(server.current().rules.find(target)?.r_own_bp).toBe(2278);
+    expect(server.published()).toHaveLength(2);
     expect(server.publishes()).toHaveLength(1);
     expectPlainWrites(server);
   },
