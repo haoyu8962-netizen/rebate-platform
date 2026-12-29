@@ -5,7 +5,10 @@
 // value takes content's switch registry default for that key (04 §10.2: not_launched); linking
 // keeps no default of its own. Every other 50301 (no slot, attr_code, union account, jump path,
 // a Pinduoduo site authorization expired) keeps its own data and never comes through here.
+// B1-06zz (BR-PROD-10 细则「转链开关的默认值」): the switch itself is read here too, once for every
+// entry point (open, convert, venue, shares, shop entry).
 import { switchSpecOf } from '../../content/index.ts';
+import { isSwitchOn } from '../domain/rules.ts';
 import type { LinkingConfigReader } from '../ports.ts';
 
 export type ConvertOffReason = 'maintenance' | 'not_launched';
@@ -14,6 +17,26 @@ export type ConvertOffReason = 'maintenance' | 'not_launched';
 export interface ConvertPausedData {
   readonly platform: string;
   readonly reason: ConvertOffReason;
+}
+
+/**
+ * Whether convert.enabled.<platform> is on for the app. Only an app without a row takes the
+ * default of content's switch registry; a stored value always wins, and anything but true / 'on'
+ * is off. A failed read rejects: it is never taken as on.
+ */
+export async function convertEnabled(
+  config: LinkingConfigReader,
+  appId: string,
+  platform: string,
+): Promise<boolean> {
+  const key = `convert.enabled.${platform}`;
+  const stored = await config.configValue(appId, key);
+  if (stored !== null) return isSwitchOn(stored.value);
+  const spec = switchSpecOf(key);
+  if (spec === null) return false;
+  return Object.hasOwn(spec.defaultOverrides, platform)
+    ? spec.defaultOverrides[platform] === true
+    : spec.defaultValue === true;
 }
 
 /** The configuration key of a platform's off reason (04 §10.2). */

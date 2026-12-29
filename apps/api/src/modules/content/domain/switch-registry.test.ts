@@ -178,7 +178,7 @@ it('[AC-F1-10kd-UNIT#3] 库里已有的键去重并与名单键一起按键名�
     expect(keys).not.toContain(foreign);
 });
 
-it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认仍只有打款渠道三项，平台类无逐值默认', () => {
+it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认只有打款渠道三项与转链开关的淘宝、京东、拼多多（B1-06zz）', () => {
   for (const spec of switchRegistry()) {
     if (spec.pattern === 'payout.channel_enabled.<channel>')
       expect({ ...spec.defaultOverrides }).toStrictEqual({
@@ -186,6 +186,8 @@ it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认仍只�
         bank_card: false,
         wechat: false,
       });
+    else if (spec.pattern === 'convert.enabled.<platform>')
+      expect({ ...spec.defaultOverrides }).toStrictEqual({ taobao: true, jd: true, pdd: true });
     else expect({ ...spec.defaultOverrides }, spec.pattern).toStrictEqual({});
   }
 });

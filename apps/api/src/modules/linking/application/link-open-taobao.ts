@@ -43,13 +43,9 @@
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
 import { UnionIdentity, type RegisteredPlatform, type UnionPidRow } from '../../union/index.ts';
+import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import {
-  CONVERT_CACHE_TTL_SEC,
-  MAX_CONVERT_CACHE_TTL_SEC,
-  intSetting,
-  isSwitchOn,
-} from '../domain/rules.ts';
-import {
+  convertEnabled,
   convertOffReasonKey,
   convertPausedData,
   type ConvertPausedData,
@@ -464,8 +460,7 @@ function createTaobaoConversion(
   }
 
   async function admit(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']) {
-    const value = await config.configValue(owner.link.app_id, SWITCH);
-    if (!isSwitchOn(value?.value)) {
+    if (!(await convertEnabled(config, owner.link.app_id, PLATFORM))) {
       throw paused(
         'linking: taobao conversion switched off',
         await convertPausedData(config, owner.link.app_id, PLATFORM),

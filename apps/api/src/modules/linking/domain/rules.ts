@@ -78,7 +78,11 @@ export const PREFETCH_SWITCH_KEY = 'convert.taobao_prefetch.enabled';
 /** B1-06zd (D10-510): prefetch jobs of one App per minute; over it a link is skipped. */
 export const PREFETCH_RATE_KEY = 'convert.taobao_prefetch.rate_per_min';
 
-/** A boolean switch is on for JSON true or the string 'on'; anything else (absent too) is off. */
+/**
+ * A boolean switch is on for JSON true or the string 'on'; anything else (absent too) is off.
+ * convert.enabled.<platform> has a default of its own when absent: read it with convertEnabled
+ * (application/convert-paused.ts).
+ */
 export function isSwitchOn(value: unknown): boolean {
   return value === true || value === 'on';
 }
