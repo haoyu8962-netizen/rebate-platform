@@ -16,7 +16,8 @@ import {
   INDIRECT,
   OWN,
   RESERVE,
-  blocked,
+  noWrites,
+  pauseTyping,
   changeAndSave,
   cleaned,
   editable,
@@ -24,9 +25,10 @@ import {
   fill,
   open,
   records,
-  saveButton,
+  change,
+  blur,
+  fillPair,
   saved,
-  submit,
   toggle,
 } from './page.ts';
 import { reserves, rulesServer, target, type RulesServer } from './server.ts';
@@ -44,7 +46,6 @@ it(
     const server = await open();
     const count = actions(main(), '查看').length;
     await fill('34.56');
-    await submit();
     await saved(server);
     const active = server.current();
     expect(server.published()).toHaveLength(3);
@@ -77,10 +78,9 @@ it(
   async () => {
     const server = await open();
     const direct = '京东 自购 L2 直推 比例，百分比';
-    await fill('19.99', direct);
-    await fill('1.15', INDIRECT);
-    await submit();
+    await fillPair('19.99', '1.15', INDIRECT, direct);
     await saved(server, 2278);
+    expect(server.submissions.size).toBe(1);
     const rules = V4_RULES.map((row) => {
       if (target(row)) return { ...row, r_direct_bp: 1999 };
       if (row.platform === 'pdd' && row.order_type === 'share' && row.level === 'L3') {
@@ -105,10 +105,9 @@ it(
   '[AC-F1-08czn-002#3] 手填本人 19.99 和预留 1.15 精确送出 1999 和 115',
   async () => {
     const server = await open();
-    await fill('19.99');
-    await fill('1.15', RESERVE);
-    await submit();
+    await fillPair('19.99', '1.15', RESERVE);
     await saved(server, 1999);
+    expect(server.submissions.size).toBe(1);
     for (const data of submittedAndActive(server)) {
       expect(data.rules.find(target)?.r_own_bp).toBe(1999);
       expect(data.reserves).toContainEqual({ platform: 'jd', reserve_bp: 115 });
@@ -126,7 +125,6 @@ it(
     const first = server.current();
     editable(OWN, '34.56');
     await fill('6.07', RESERVE);
-    await submit();
     await waitFor(() => expect(server.current().base_version_id).toBe(first.rule_version_id));
     await saved(server);
     expect(server.current().reserves).toContainEqual({ platform: 'jd', reserve_bp: 607 });
@@ -136,8 +134,8 @@ it(
       platform: 'jd',
       reserve_bp: 500,
     });
+    await fill('', RESERVE);
     await fill('32.00');
-    expect(disabled(saveButton())).toBe(false);
     await click(action(main(), '撤回改动'));
     await click(records('正在用')[0]!);
     await waitFor(() => expect(main().textContent).toMatch(/6\.07\s*%/));
@@ -149,17 +147,17 @@ it(
   '[AC-F1-08czn-004#1] 未修改、改回原值及撤回改动后都不可保存',
   async () => {
     const server = await open();
-    await blocked(server);
-    await fill('34.56');
-    expect(disabled(saveButton())).toBe(false);
+    await noWrites(server);
+    await change('34.56');
+    expect(field().value).toBe('34.56');
     await fill('22.78');
-    await blocked(server);
-    await fill('34.56');
+    await noWrites(server);
+    await fill('');
     await fill('0.01', RESERVE);
     await click(action(main(), '撤回改动'));
     expect(field().value).toBe('22.78');
     expect(field(RESERVE).value).toBe('5.00');
-    await blocked(server);
+    await noWrites(server);
     expect(server.writes()).toEqual([]);
   },
   FLOW_TIMEOUT,
@@ -169,13 +167,13 @@ it.each(['-0.01', '100.01', '1.234', 'abc', ''])(
   '[AC-F1-08czn-004#2] 比例或预留填入「%s」时，其他格有合法改动也不写入',
   async (value) => {
     const server = await open();
-    await fill('34.56');
     await fill(value, RESERVE);
-    await blocked(server);
-    await fill('6.07', RESERVE);
-    expect(disabled(saveButton())).toBe(false);
+    await fill('34.56');
+    if (value === '1.234') await pauseTyping();
+    await noWrites(server);
     await fill(value);
-    await blocked(server);
+    await fill('6.07', RESERVE);
+    await noWrites(server);
     expect(server.writes()).toEqual([]);
   },
   FLOW_TIMEOUT,
@@ -189,7 +187,6 @@ it.each([
   async (value, expected) => {
     const server = await open();
     await fill(value, RESERVE);
-    await submit();
     await saved(server, 2278);
     for (const data of submittedAndActive(server)) {
       expect(data.reserves).toContainEqual({ platform: 'jd', reserve_bp: expected });
@@ -202,12 +199,14 @@ it(
   '[AC-F1-08czn-005#1] 重新开启间推保留输入，关闭后保存的十八项间推全是零',
   async () => {
     const server = await open();
+    await fill('');
     await fill('5.67', INDIRECT);
     await click(toggle());
     await click(toggle());
     expect(field(INDIRECT).value).toBe('5.67');
     await click(toggle());
-    await submit();
+    await noWrites(server);
+    await fill('22.78');
     await saved(server, 2278);
     expect(server.current().indirect_enabled).toBe(false);
     const rows = V4_RULES.map((row) => ({ ...row, r_indirect_bp: 0 }));
@@ -234,7 +233,6 @@ it(
       }
     }
     await fill('34.56');
-    await submit();
     await saved(server);
     const rules = V4_RULES.map((row) => ({
       ...row,
@@ -255,21 +253,22 @@ it(
 );
 
 it(
-  '[AC-F1-08czn-006#1] 同一刻连点和等待发布时再点只保存一次',
+  '[AC-F1-08czn-006#1] 同一格回车后立刻离开、在途时再离开，只保存一次',
   async () => {
     const gate = Promise.withResolvers<void>();
     const server = await open(rulesServer({ holdPublish: gate.promise }));
-    await fill('34.56');
-    const button = saveButton();
+    await change('34.56');
+    const input = field();
     try {
       await act(async () => {
-        fireEvent.click(button);
-        fireEvent.click(button);
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+        fireEvent.blur(input);
       });
       await waitFor(() => expect(server.publishes()).toHaveLength(1));
-      const waiting = action(main(), '保存中…');
-      await click(waiting);
-      expect(actions(main(), '保存').filter((node) => !disabled(node))).toEqual([]);
+      expect(copy(document.body)).toContain('保存中');
+      const before = server.writes().length;
+      await blur();
+      await noWrites(server, before);
     } finally {
       await act(async () => gate.resolve());
     }
@@ -302,6 +301,7 @@ it(
   '[AC-F1-08czn-016#2] 未保存先确认，留下保留输入，离开才切换菜单',
   async () => {
     const server = await open(rulesServer(), true);
+    await fill('', RESERVE);
     await fill('34.56');
     await click(reports());
     await click(action(await waitFor(() => dialog('留下')), '留下'));
@@ -322,7 +322,6 @@ it(
     const server = await open(rulesServer({ holdPublish: gate.promise }), true);
     await fill('34.56');
     try {
-      await submit();
       await waitFor(() => expect(server.publishes().length).toBeGreaterThan(0));
       await click(reports());
       const prompt = await waitFor(() => dialog('留下'));
