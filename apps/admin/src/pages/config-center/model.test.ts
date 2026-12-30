@@ -1,20 +1,28 @@
-import { expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createElement } from 'react';
+import { expect, it, vi } from 'vitest';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
+import { BatchDrawer } from './BatchDrawer.tsx';
 import {
   CATEGORY_IDS,
   categoryOf,
   changedInput,
   collectBatch,
+  descriptionOf,
   effectTextOf,
+  groupOf,
+  initialInput,
   milliFenLabel,
   nameOf,
   parseInput,
   percentLabel,
+  unchangedInput,
   unitOf,
   valueLabel,
   type ConfigRow,
   type FieldValue,
 } from './model.ts';
+import { detailsOf } from './write.ts';
 
 function row(key: string, patch: Partial<ConfigRow> = {}): ConfigRow {
   return {
@@ -70,10 +78,12 @@ it('[F1-06zg] a batch never sends an untouched never-written switch shown off', 
 });
 
 it('[F1-06zg] a batch skips a control turned back to its starting value', () => {
-  const result = collect({ [NEVER_WRITTEN.key]: false, [COUNT.key]: '300' }, [
-    NEVER_WRITTEN.key,
-    COUNT.key,
-  ]);
+  const written = row('earnings.dashboard.enabled', { value: false, value_type: 'boolean' });
+  const result = collectBatch(
+    [written, COUNT],
+    { [written.key]: false, [COUNT.key]: '300' },
+    () => true,
+  );
   expect(result).toEqual({ ok: true, entries: [{ row: COUNT, value: 300 }] });
 });
 
@@ -257,4 +267,165 @@ it('[AC-ADMUI-SY3-UNIT#1] a batch row counts as changed only for a new or a refu
   expect(changedInput(option, undefined)).toBe(false);
   expect(changedInput(option, 'a')).toBe(false);
   expect(changedInput(option, 'b')).toBe(true);
+});
+
+it('[AC-F1-02zzzj#u7] the six client items sit in 分享与展示, each with a name and a description', () => {
+  const names = {
+    kf: '客服链接',
+    help_links: '帮助文章入口',
+    'ui.grayscale': '首页置灰',
+    'clipboard.enabled.taobao': '剪贴板识别（淘宝）',
+    'clipboard.enabled.jd': '剪贴板识别（京东）',
+    'clipboard.enabled.pdd': '剪贴板识别（拼多多）',
+  };
+  for (const [key, name] of Object.entries(names)) {
+    expect(groupOf(row(key)), key).toBe('other');
+    expect(categoryOf(key), key).toBe('share');
+    expect(nameOf(key), key).toBe(name);
+    expect(descriptionOf(key), key).not.toBeNull();
+  }
+  // Only the exact keys and prefixes: a look-alike stays unsorted.
+  for (const key of ['kf_x', 'help_links.x', 'uix.y', 'clipboards.x'])
+    expect(categoryOf(key), key).toBe('uncategorized');
+});
+
+const CLIPBOARD_KEYS = ['taobao', 'jd', 'pdd'].map((platform) => `clipboard.enabled.${platform}`);
+
+it('[AC-F1-02zzzj#u8] BR-ID-16: the clipboard switches are described for all three clients and both tasks, as not stopping the read', () => {
+  for (const key of CLIPBOARD_KEYS) {
+    const text = descriptionOf(key);
+    expect(text, key).toContain('自动识别和手动粘贴都一样，iOS、Android、鸿蒙均适用');
+    expect(text, key).toContain('不会停止读取剪贴板');
+    expect(text, key).not.toMatch(/只对|目前不/);
+  }
+});
+
+it('[AC-F1-02zzzj#u9] the four switches say an unset one follows the base configuration first, then the default', () => {
+  const defaults = [
+    ['ui.grayscale', '关闭'],
+    ...CLIPBOARD_KEYS.map((key) => [key, '开启'] as const),
+  ] as const;
+  for (const [key, byDefault] of defaults) {
+    const text = descriptionOf(key);
+    expect(text, key).toContain(
+      `未单独设置时沿用基础配置；基础配置里也没有这个键时，默认${byDefault}。`,
+    );
+    expect(text, key).not.toContain('未设置 =');
+  }
+});
+
+it('[AC-F1-02zzzj#u10] an unset one of the four switches reads 沿用基础配置, in the change summary too; a set one reads as before', () => {
+  for (const key of ['ui.grayscale', ...CLIPBOARD_KEYS]) {
+    const unset = row(key, { value: null, value_type: 'boolean', version: 0 });
+    expect(valueLabel(unset, null), key).toBe('沿用基础配置');
+    expect(valueLabel(unset, true), key).toBe('开启');
+    expect(valueLabel(unset, false), key).toBe('关闭');
+    const edit = { kind: 'edit', row: unset, value: false, reason: 'r' } as const;
+    expect(detailsOf(edit), key).toEqual([`${key}：沿用基础配置 → 关闭`]);
+  }
+});
+
+it('[AC-F1-02zzzj#u11] any other unset item still reads 使用内置默认值', () => {
+  for (const key of [
+    'earnings.dashboard.enabled',
+    'withdraw.payee_daily_count',
+    'kf',
+    'help_links',
+    'clipboard.enabled.other',
+  ])
+    expect(valueLabel(row(key, { value: null, version: 0 }), null), key).toBe('使用内置默认值');
+});
+
+it('[AC-F1-02zzzj#u12] a batch sends a never-written switch as the operator left it, off included; not clicked, it is not sent', () => {
+  const start = initialInput(NEVER_WRITTEN);
+  expect(changedInput(NEVER_WRITTEN, start)).toBe(false);
+  expect(collect({ [NEVER_WRITTEN.key]: start }, [])).toEqual({ ok: true, entries: [] });
+  for (const value of [true, false]) {
+    expect(changedInput(NEVER_WRITTEN, value)).toBe(true);
+    expect(collect({ [NEVER_WRITTEN.key]: value }, [NEVER_WRITTEN.key])).toEqual({
+      ok: true,
+      entries: [{ row: NEVER_WRITTEN, value }],
+    });
+  }
+  // A written switch turned back to its value is still no change.
+  for (const value of [true, false]) {
+    const written = row('x', { value, value_type: 'boolean' });
+    expect(changedInput(written, value)).toBe(false);
+    expect(changedInput(written, !value)).toBe(true);
+  }
+});
+
+it('[AC-F1-02zzzj#u13] the single drawer keeps its never-written switch: saved as off when not clicked, not unsaved input when back to off', () => {
+  expect(parseInput(NEVER_WRITTEN, initialInput(NEVER_WRITTEN))).toEqual({
+    ok: true,
+    value: false,
+  });
+  expect(unchangedInput(NEVER_WRITTEN, initialInput(NEVER_WRITTEN))).toBe(true);
+  expect(unchangedInput(NEVER_WRITTEN, false)).toBe(true);
+  expect(unchangedInput(NEVER_WRITTEN, true)).toBe(false);
+});
+
+it('[AC-F1-02zzzj#u14] batch drawer: a never-written clipboard switch clicked on and off is counted, marked and sent as off', async () => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  try {
+    const unset = CLIPBOARD_KEYS.map((key) =>
+      row(key, { value: null, value_type: 'boolean', version: 0 }),
+    );
+    const onSave = vi.fn();
+    await act(async () => {
+      render(
+        createElement(BatchDrawer, {
+          group: 'other',
+          rows: unset,
+          busy: false,
+          notice: null,
+          onClose: () => {},
+          onSave,
+        }),
+      );
+    });
+    const drawer = within(screen.getByRole('dialog'));
+    const toggle = drawer.getByRole('switch', { name: /clipboard\.enabled\.jd/ });
+    const click = () =>
+      act(async () => {
+        fireEvent.click(toggle);
+      });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(drawer.getAllByText(t.baseFlagUnset)).toHaveLength(3);
+    expect(drawer.getByText(t.batchDrawer.changedCount(0))).toBeTruthy();
+    await click();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await click();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(drawer.getByText(t.batchDrawer.changedCount(1))).toBeTruthy();
+    expect(drawer.getByText('沿用基础配置 → 关闭')).toBeTruthy();
+    await act(async () => {
+      fireEvent.change(drawer.getByRole('textbox', { name: new RegExp(t.drawer.reason) }), {
+        target: { value: 'example' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(drawer.getByRole('button', { name: /保\s*存/ }));
+    });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      'config.general',
+      [{ row: unset[1], value: false }],
+      'example',
+    );
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+}, 60_000);
+
+it('[AC-F1-02zzzj#u15] the kf description says the address must be https and carry no user name or password', () => {
+  expect(descriptionOf('kf')).toContain('必须以 https:// 开头，地址里不能带账号密码。');
 });

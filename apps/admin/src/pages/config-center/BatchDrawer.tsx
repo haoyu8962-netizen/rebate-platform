@@ -30,7 +30,6 @@ import {
   nameOf,
   needsStepUp,
   parseInput,
-  unchangedInput,
   valueLabel,
   type ConfigPermission,
   type ConfigRow,
@@ -102,9 +101,18 @@ export function BatchDrawer({
   const stepUp = permission !== undefined && needsStepUp(permission) && !waived;
   const values = Form.useWatch('values', { form, preserve: true }) as
     FormValues['values'] | undefined;
-  const changed = new Set(
-    rows.filter((row) => changedInput(row, values?.[row.key])).map((row) => row.key),
-  );
+  /**
+   * Items whose control the operator last left at something other than the value then in effect.
+   * Kept here: the form forgets it (isFieldTouched) when a row of another range unmounts. An item
+   * not in it, one set back included, is never sent: after a re-read its control still holds a value
+   * from before.
+   */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const changedOf = (
+    keys: ReadonlySet<string>,
+    input: Readonly<Record<string, FieldValue>> | undefined,
+  ) => rows.filter((row) => keys.has(row.key) && changedInput(row, input?.[row.key]));
+  const changed = new Set(changedOf(touched, values).map((row) => row.key));
   const changedIn = (point: ConfigPermission) =>
     rows.filter((row) => row.permission === point && changed.has(row.key)).length;
   const count = permission === undefined ? 0 : changedIn(permission);
@@ -118,9 +126,7 @@ export function BatchDrawer({
     if (busy || permission === undefined) return;
     form.validateFields().then(
       (submitted) => {
-        const collected = collectBatch(listed, submitted.values, (key) =>
-          form.isFieldTouched(['values', key]),
-        );
+        const collected = collectBatch(listed, submitted.values, (key) => touched.has(key));
         if (!collected.ok) return;
         setEmpty(collected.entries.length === 0);
         if (collected.entries.length === 0) return;
@@ -261,13 +267,15 @@ export function BatchDrawer({
         <Form<FormValues>
           form={form}
           name={FORM}
-          onValuesChange={() => {
+          onValuesChange={(edit: { readonly values?: FormValues['values'] }) => {
+            const edited = Object.keys(edit.values ?? {});
+            const keys = new Set([...touched, ...edited]);
             // Rows of another range are not mounted; their input is still kept.
             const input = form.getFieldsValue(true) as FormValues;
-            onInput(
-              input.reason !== '' ||
-                rows.some((row) => !unchangedInput(row, input.values[row.key])),
-            );
+            const differing = new Set(changedOf(keys, input.values).map((row) => row.key));
+            for (const key of edited) if (!differing.has(key)) keys.delete(key);
+            setTouched(keys);
+            onInput(input.reason !== '' || differing.size > 0);
           }}
           layout="vertical"
           requiredMark={false}

@@ -83,6 +83,15 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
     updated_by: null,
     updated_at: null,
   }));
+  // F1-02zzzj (BR-ID-16): the six operations items, config.general, never seeded.
+  const opsTypes = new Map([
+    ['kf', 'object'],
+    ['help_links', 'object'],
+    ['ui.grayscale', 'boolean'],
+    ['clipboard.enabled.taobao', 'boolean'],
+    ['clipboard.enabled.jd', 'boolean'],
+    ['clipboard.enabled.pdd', 'boolean'],
+  ]);
   expect(items.map(normalized)).toStrictEqual([
     ...configRegistry()
       .filter((spec) => !calendarKeys.includes(spec.key))
@@ -95,6 +104,20 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
             value_type: 'boolean',
             options: null,
             permission: 'config.business',
+            admin_editable: true,
+            version: 0,
+            updated_by: null,
+            updated_at: null,
+          };
+        }
+        const opsType = opsTypes.get(spec.key);
+        if (opsType !== undefined) {
+          return {
+            key: spec.key,
+            value: null,
+            value_type: opsType,
+            options: null,
+            permission: 'config.general',
             admin_editable: true,
             version: 0,
             updated_by: null,
@@ -171,6 +194,8 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
     { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
+    // F1-02zzzj (BR-ID-16): + the six operations items, in this order.
+    ...[...opsTypes.keys()].map((key) => ({ key })),
     ...AGENT_A10.flatMap((entry) =>
       entry.key === 'agent.budget.reserve_mfen_per_run'
         ? [entry, { ...entry, key: 'agent.models' }]

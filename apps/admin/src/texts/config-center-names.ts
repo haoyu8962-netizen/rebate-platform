@@ -116,6 +116,9 @@ export const configItemNames: Readonly<Record<string, string>> = {
   'earnings.dashboard.referral_visible': '收益看板邀请栏',
   'app_update.recheck_interval_sec': 'App 更新复查间隔',
   'me.default_avatar_url': '默认头像地址',
+  kf: '客服链接',
+  help_links: '帮助文章入口',
+  'ui.grayscale': '首页置灰',
   // 账号、设备与协议（BR-ID、BR-WDR-31）
   'auth.oauth_attempt_ttl_sec': '第三方授权尝试有效期',
   'push.token_conflict_window_hours': '推送令牌冲突窗口',
@@ -185,6 +188,7 @@ export const configGroupedNames: Readonly<Record<string, string>> = {
   'union.*.subsidy_itemized': '补贴佣金单列',
   'union.*.service_fee_bp': '联盟服务费率兜底',
   'union.taobao.auth_methods.*': '淘宝授权方式',
+  'clipboard.enabled.*': '剪贴板识别',
   'agent.guest_login_to_view.*': 'AI 游客登录查看返利',
   'calendar.cn_holidays.*': '法定放假日',
   'calendar.cn_makeup_workdays.*': '调休上班日',

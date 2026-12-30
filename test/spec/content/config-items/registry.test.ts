@@ -161,6 +161,15 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
     `calendar.cn_holidays.${year}`,
     `calendar.cn_makeup_workdays.${year}`,
   ]);
+  // F1-02zzzj (BR-ID-16): the six operations items, never seeded (unset = the public config's own rule).
+  const opsKeys = [
+    'kf',
+    'help_links',
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
+  ];
   const keys = configRegistry().map((spec) => spec.key);
   expect(new Set(keys).size).toBe(keys.length);
   const seeds = [...seedRows().keys()];
@@ -199,6 +208,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         'union.jd.settle_by_pay_month.enabled',
         ...AUTO_CORRECT_UNSEEDED,
         ...DEFAULT_WORD_UNSEEDED,
+        ...opsKeys,
         ...AGENT_A10_UNSEEDED,
         'agent.models',
         ...calendarKeys,
@@ -228,6 +238,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
     'union.jd.settle_by_pay_month.enabled',
     ...AUTO_CORRECT_UNSEEDED,
     ...DEFAULT_WORD_UNSEEDED,
+    ...opsKeys,
     ...AGENT_A10_UNSEEDED,
     'agent.models',
     ...calendarKeys,
@@ -279,6 +290,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         { key: 'union.jd.settle_by_pay_month.enabled' },
         ...AUTO_CORRECT,
         ...DEFAULT_WORD,
+        ...opsKeys.map((key) => ({ key })),
         ...AGENT_A10.flatMap((entry) =>
           entry.key === 'agent.budget.reserve_mfen_per_run'
             ? [entry, { ...entry, key: 'agent.models' }]
@@ -319,6 +331,7 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
   // B1-05s: nor POOL_UNSEEDED; B1-06ze: nor PROMO_LINK_UNSEEDED; B1-04zq: nor
   // ORDER_RESCAN_UNSEEDED; B2-04zo: nor ADVANCE_ALERT_UNSEEDED.
   // B2-19a (D10-3885): nor union.jd.settle_by_pay_month.enabled (the last 1).
+  // F1-02zzzj: nor the six operations items kf … clipboard.enabled.pdd (the 6).
   expect(checked).toBe(
     configRegistry().length -
       1 -
@@ -343,6 +356,7 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
       SERVICE_FEE_BP_UNSEEDED.length -
       AUTO_CORRECT_UNSEEDED.length -
       DEFAULT_WORD_UNSEEDED.length -
+      6 -
       AGENT_A10_UNSEEDED.length -
       10 -
       1 -
@@ -507,6 +521,13 @@ it('[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加
     { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
+    // F1-02zzzj (BR-ID-16): then the six operations items.
+    { key: 'kf' },
+    { key: 'help_links' },
+    { key: 'ui.grayscale' },
+    { key: 'clipboard.enabled.taobao' },
+    { key: 'clipboard.enabled.jd' },
+    { key: 'clipboard.enabled.pdd' },
     ...AGENT_A10.flatMap((entry) =>
       entry.key === 'agent.budget.reserve_mfen_per_run'
         ? [entry, { ...entry, key: 'agent.models' }]
@@ -594,6 +615,13 @@ it('[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登
     { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
+    // F1-02zzzj (BR-ID-16): then the six operations items.
+    { key: 'kf' },
+    { key: 'help_links' },
+    { key: 'ui.grayscale' },
+    { key: 'clipboard.enabled.taobao' },
+    { key: 'clipboard.enabled.jd' },
+    { key: 'clipboard.enabled.pdd' },
     ...AGENT_A10.flatMap((entry) =>
       entry.key === 'agent.budget.reserve_mfen_per_run'
         ? [entry, { ...entry, key: 'agent.models' }]
@@ -690,6 +718,13 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
       { key: 'union.jd.settle_by_pay_month.enabled' },
       ...AUTO_CORRECT,
       ...DEFAULT_WORD,
+      // F1-02zzzj (BR-ID-16): then the six operations items.
+      { key: 'kf' },
+      { key: 'help_links' },
+      { key: 'ui.grayscale' },
+      { key: 'clipboard.enabled.taobao' },
+      { key: 'clipboard.enabled.jd' },
+      { key: 'clipboard.enabled.pdd' },
       ...AGENT_A10.flatMap((entry) =>
         entry.key === 'agent.budget.reserve_mfen_per_run'
           ? [entry, { ...entry, key: 'agent.models' }]
@@ -735,6 +770,22 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
     },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
+    // F1-02zzzj (BR-ID-16): the six operations items, all config.general.
+    ...(
+      [
+        ['kf', 'object'],
+        ['help_links', 'object'],
+        ['ui.grayscale', 'boolean'],
+        ['clipboard.enabled.taobao', 'boolean'],
+        ['clipboard.enabled.jd', 'boolean'],
+        ['clipboard.enabled.pdd', 'boolean'],
+      ] as const
+    ).map(([opsKey, valueType]) => ({
+      key: opsKey,
+      valueType,
+      permission: 'config.general',
+      adminEditable: true,
+    })),
   ]) {
     const payoutSpec = registered(entry.key);
     expect({
