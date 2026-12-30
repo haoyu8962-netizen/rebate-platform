@@ -30,4 +30,5 @@ accept:
   - 'test/spec/commission/admin-rules-publisher-name/**'
   - 'test/spec/frontend/admin-commission-rules/**'
   - 'test/spec/frontend/admin-commission-rules-publisher/**'
-status: todo
+status: done
+pr: 1454
