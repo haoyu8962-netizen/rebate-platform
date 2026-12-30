@@ -1,8 +1,8 @@
 // B1-36: the page save / publish rules contracts/home-schema.json cannot express (BR-TEXT-28～30;
 // contract adminCreatePageConfigVersion), as data.fields paths. On every page: start before end, an
 // entry's range inside its section's range (a static notice_bar's entries are its props.items),
-// badge texts free of banned words and not a number. On me and search also every jump target: a route of contracts/routes.json open from inside the App, with params that
-// route takes, WebPage only to a whitelisted origin; and an icon address that is the media address
+// badge texts free of banned words and not a number. On me and search also every jump target: a
+// route of contracts/routes.json open from inside the App, with params that route takes, WebPage only to a whitelisted origin; and an icon address that is the media address
 // of its digest. ExternalPage and the core entries are refused by the schema ($defs/in_app_target).
 // Pure: the caller supplies the tables. Wrong shapes are left to the schema.
 import { entriesHolder, momentOf } from './time-window.ts';
@@ -56,10 +56,13 @@ function rangeFields(owner: Plain, path: string, outer: Range): string[] {
   return fields;
 }
 
-/** Number badges come only from business data (BR-TEXT-29): 「9」「９９」「①」「9+」 are refused. */
+/**
+ * Number badges come only from business data (BR-TEXT-29): 「9」「９９」「①」「❾」「9+」 are refused.
+ * \p{No} covers the circled and dingbat digits that NFKC leaves as they are.
+ */
 function isNumberText(text: string): boolean {
   const plain = text.normalize('NFKC').replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, '');
-  return /^\p{Nd}+\+?$/u.test(plain);
+  return /^[\p{Nd}\p{No}]+\+?$/u.test(plain);
 }
 
 function badgeFields(badge: unknown, path: string, rules: SlotRules): string[] {

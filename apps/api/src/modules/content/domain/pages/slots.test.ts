@@ -41,7 +41,7 @@ it('[AC-B1-36#u7] 徽标文字含禁用词定位 badge.text', () => {
   expect(slotFields(page({}, { badge: { kind: 'text', text: '新' } }), RULES)).toEqual([]);
 });
 
-it.each(['9', '99', '９９', '٣', '①', '9+', '9\u200b', '1\u20e3'])(
+it.each(['9', '99', '９９', '٣', '①', '❾', '➈', '⓿', '9+', '9\u200b', '1\u20e3'])(
   '[AC-B1-36#u26] 数字徽标不可配：文字「%s」定位 badge.text',
   (text) => {
     expect(slotFields(page({}, { badge: { kind: 'text', text } }), RULES)).toEqual([
