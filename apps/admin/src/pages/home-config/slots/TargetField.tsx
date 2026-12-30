@@ -14,6 +14,13 @@ const OTHER = '*';
 /** Platforms with products to open now. */
 const PLATFORMS = ['taobao', 'jd', 'pdd'] as const;
 
+/** What the field says about a typed route and about a value it has no input for. */
+export interface TargetHints {
+  readonly route: string;
+  readonly raw: string;
+}
+const SLOT_HINTS: TargetHints = { route: t.routeHint, raw: homeConfigTexts.slots.raw };
+
 export interface TargetFieldProps {
   /** The target as stored; undefined for none. */
   readonly value: Json | undefined;
@@ -24,6 +31,8 @@ export interface TargetFieldProps {
   readonly disabled?: boolean | undefined;
   /** By path in the target: '', `route`, `params`, `params.<name>`. */
   readonly errors?: Errors | undefined;
+  /** For a place without the JSON editor and the rules of the slots. */
+  readonly hints?: TargetHints;
 }
 
 export function TargetField({
@@ -33,6 +42,7 @@ export function TargetField({
   allowExternal,
   disabled = false,
   errors = {},
+  hints = SLOT_HINTS,
 }: TargetFieldProps): ReactElement {
   const route = value?.['route'];
   const known = paramsOf(route, allowExternal);
@@ -82,7 +92,7 @@ export function TargetField({
       </Field>
       {typed ? (
         <>
-          <Field label={t.route} error={ownError} hint={t.routeHint}>
+          <Field label={t.route} error={ownError} hint={hints.route}>
             {(id, describedBy) => (
               <Input
                 {...inputProps(id, describedBy)}
@@ -98,7 +108,7 @@ export function TargetField({
             )}
           </Field>
           {params === undefined ? null : (
-            <Field label={t.params}>{() => <RawValue value={params} />}</Field>
+            <Field label={t.params}>{() => <RawValue value={params} hint={hints.raw} />}</Field>
           )}
         </>
       ) : null}
@@ -110,12 +120,13 @@ export function TargetField({
           value={given[key]}
           error={errorAt(errors, `params.${key}`)}
           disabled={disabled}
+          rawHint={hints.raw}
           onChange={(next) => setParam(key, next)}
         />
       ))}
       {(typed ? [] : others).map((key) => (
         <Field key={key} label={key} error={errorAt(errors, `params.${key}`)}>
-          {() => <RawValue value={given[key]} />}
+          {() => <RawValue value={given[key]} hint={hints.raw} />}
         </Field>
       ))}
     </Flex>
@@ -128,6 +139,7 @@ function ParamField({
   value,
   error,
   disabled,
+  rawHint,
   onChange,
 }: {
   readonly name: string;
@@ -135,11 +147,13 @@ function ParamField({
   readonly value: unknown;
   readonly error: string | undefined;
   readonly disabled: boolean;
+  readonly rawHint: string;
   readonly onChange: (value: string | undefined) => void;
 }): ReactElement {
   const label = t.names[name] ?? name;
   const control = (id: string, describedBy: string | undefined) => {
-    if (value !== undefined && typeof value !== 'string') return <RawValue value={value} />;
+    if (value !== undefined && typeof value !== 'string')
+      return <RawValue value={value} hint={rawHint} />;
     // No maxLength: it counts UTF-16 units and would cut what the check in code points accepts.
     const shared = { ...inputProps(id, describedBy), disabled };
     if (name !== 'platform')

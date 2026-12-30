@@ -4,16 +4,17 @@
 // by the server; only the contract's shape limits are checked here.
 import type { Schema } from '@couli/contracts-ts';
 import { codePointLength } from '../../../text-length.ts';
+import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { searchWordsTexts as t } from '../../../texts/search.ts';
+import type { Json } from '../slots/convert.ts';
+import { targetProblems } from '../slots/target.ts';
 
 export type SearchSettings = Schema<'AdminSearchSettings'>;
-export type RouteTarget = Schema<'RouteTarget'>;
 
 export const SETTINGS_URL = '/admin/v1/search/settings';
 export const MAX_HOT_WORDS = 10;
 export const MAX_KEYWORD_ROUTES = 50;
 export const MAX_WORD_LENGTH = 20;
-export const EXTERNAL_ROUTE = 'ExternalPage';
 
 /** Error text by `<row key>.<field>`. */
 export type FieldErrors = Readonly<Record<string, string>>;
@@ -42,8 +43,8 @@ export interface WordRow {
 export interface RouteRow {
   readonly key: string;
   readonly keyword: string;
-  /** undefined while the target field is not filled in properly. */
-  readonly target: RouteTarget | undefined;
+  /** As the target field gives it; undefined for none. */
+  readonly target: Json | undefined;
 }
 
 let rowNumber = 0;
@@ -103,14 +104,19 @@ export const DEFAULT_WORD: CardSpec<string> = {
   describe: ({ default_word: word }) => (word === null ? [] : [word]),
 };
 
-/** Contract AdminSearchKeywordTarget: a web page target takes an https address only. */
-const HTTPS = /^https:\/\/[^\s/?#]+/;
-
-function targetProblem(target: RouteTarget | undefined): string | undefined {
-  if (target === undefined) return t.check.target;
-  if (target.route !== EXTERNAL_ROUTE && target.route !== 'WebPage') return undefined;
-  const url = target.params?.['url'];
-  return typeof url === 'string' && HTTPS.test(url) ? undefined : t.check.url;
+/**
+ * The checks of the slot forms; pages outside the App are allowed here (BR-TEXT-30 适用范围). There
+ * is no JSON editor to send the operator to, so what the field cannot edit is worded differently.
+ */
+function targetErrorsOf(key: string, target: Json | undefined): FieldErrors {
+  return Object.fromEntries(
+    Object.entries(targetProblems(target, { allowExternal: true, required: true })).map(
+      ([path, { reason, text }]) => [
+        `${key}.target.${path}`,
+        reason === 'shape' || reason === 'unknown' ? t.check.param : text,
+      ],
+    ),
+  );
 }
 
 export const KEYWORD_ROUTES: CardSpec<readonly RouteRow[]> = {
@@ -126,8 +132,7 @@ export const KEYWORD_ROUTES: CardSpec<readonly RouteRow[]> = {
     for (const { key, keyword, target } of rows) {
       const word = wordProblem(keyword);
       if (word !== undefined) errors[`${key}.keyword`] = word;
-      const jump = targetProblem(target);
-      if (jump !== undefined) errors[`${key}.target`] = jump;
+      Object.assign(errors, targetErrorsOf(key, target));
     }
     return errors;
   },
@@ -142,7 +147,10 @@ export const KEYWORD_ROUTES: CardSpec<readonly RouteRow[]> = {
   },
   describe: ({ keyword_routes: rows }) =>
     rows.map(({ keyword, target }) =>
-      t.routes.line(keyword, `${target.route} ${JSON.stringify(target.params ?? {})}`),
+      t.routes.line(
+        keyword,
+        `${homeConfigTexts.target.routes[target.route] ?? target.route} ${JSON.stringify(target.params ?? {})}`,
+      ),
     ),
 };
 

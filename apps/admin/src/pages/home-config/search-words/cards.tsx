@@ -6,9 +6,12 @@ import {
   DeleteOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Card, Flex, Input, Typography, theme } from 'antd';
+import { Alert, Button, Card, Flex, Form, Input, Typography, theme } from 'antd';
 import { useId, type ReactElement, type ReactNode } from 'react';
 import { searchWordsTexts as t } from '../../../texts/search.ts';
+import { under } from '../slots/convert.ts';
+import { Field, inputProps } from '../slots/Field.tsx';
+import { TargetField } from '../slots/TargetField.tsx';
 import {
   DEFAULT_WORD_KEY,
   MAX_HOT_WORDS,
@@ -17,7 +20,6 @@ import {
   type RouteRow,
   type WordRow,
 } from './model.ts';
-import { TargetField } from './TargetField.tsx';
 import type { CardNotice, SettingCard } from './useSettingCard.ts';
 
 export function HotWordsCard({
@@ -128,45 +130,57 @@ export function KeywordRoutesCard({
       {rows.length === 0 ? (
         <Typography.Text type="secondary">{t.routes.empty}</Typography.Text>
       ) : null}
-      {rows.map((row, index) => {
-        const problem = errors[`${row.key}.target`];
-        return (
-          <Flex
-            key={row.key}
-            role="group"
-            aria-label={t.routes.row(index + 1)}
-            gap={8}
-            align="flex-start"
-          >
-            <WordInput
-              label={t.routes.keyword}
-              value={row.keyword}
-              error={errors[`${row.key}.keyword`]}
-              disabled={busy}
-              onChange={(keyword) => change(row.key, { keyword })}
-            />
-            <TargetField
-              value={row.target}
-              allowExternal
-              disabled={busy}
-              errors={problem === undefined ? [] : [problem]}
-              onChange={(target) => change(row.key, { target })}
-            />
-            <Button
-              type="text"
-              aria-label={t.routes.remove(index + 1)}
-              icon={<DeleteOutlined aria-hidden />}
-              disabled={busy}
-              onClick={() =>
-                edit(
-                  rows.filter((one) => one.key !== row.key),
-                  row.key,
-                )
-              }
-            />
+      {rows.length === 0 ? null : (
+        <Form layout="vertical" component="div">
+          <Flex vertical gap={12}>
+            {rows.map((row, index) => (
+              <Card
+                key={row.key}
+                size="small"
+                role="group"
+                aria-label={t.routes.row(index + 1)}
+                title={t.routes.row(index + 1)}
+                extra={
+                  <Button
+                    type="text"
+                    aria-label={t.routes.remove(index + 1)}
+                    icon={<DeleteOutlined aria-hidden />}
+                    disabled={busy}
+                    onClick={() =>
+                      edit(
+                        rows.filter((one) => one.key !== row.key),
+                        row.key,
+                      )
+                    }
+                  />
+                }
+              >
+                <Flex vertical gap={12}>
+                  <Field label={t.routes.keyword} required error={errors[`${row.key}.keyword`]}>
+                    {(id, describedBy) => (
+                      <Input
+                        {...inputProps(id, describedBy)}
+                        value={row.keyword}
+                        disabled={busy}
+                        onChange={(event) => change(row.key, { keyword: event.target.value })}
+                      />
+                    )}
+                  </Field>
+                  <TargetField
+                    value={row.target}
+                    required
+                    allowExternal
+                    disabled={busy}
+                    errors={under(errors, `${row.key}.target`)}
+                    hints={t.target}
+                    onChange={(target) => change(row.key, { target })}
+                  />
+                </Flex>
+              </Card>
+            ))}
           </Flex>
-        );
-      })}
+        </Form>
+      )}
       <AddButton
         label={t.routes.add}
         disabled={busy || rows.length >= MAX_KEYWORD_ROUTES}

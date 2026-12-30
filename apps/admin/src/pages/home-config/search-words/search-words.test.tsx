@@ -1,13 +1,16 @@
 // The three cards of the hot words view: saved one by one, each with its own version; a conflict
 // or an unknown result keeps the input and is never resent; a refused path is marked at its row.
+import { bridge } from '@couli/contracts-ts';
 import { Refine } from '@refinedev/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PlannedOperationsContext } from '../../../components/planned/index.ts';
 import { createDataProvider } from '../../../providers/data/index.ts';
+import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { searchWordsTexts as t } from '../../../texts/search.ts';
 import { plannedTexts } from '../../../texts/shell.ts';
+import { TARGET_ROUTES } from '../slots/target.ts';
 import { SearchWordsView } from './index.ts';
 import {
   HOT_WORDS,
@@ -19,6 +22,7 @@ import {
 
 vi.setConfig({ testTimeout: 60_000 });
 
+const target = homeConfigTexts.target;
 const URL_OF_PAGE = 'https://example.test/a';
 const SETTINGS: SearchSettings = {
   hot_words: [{ text: 'alpha' }, { text: 'beta' }],
@@ -104,6 +108,7 @@ const type = (element: HTMLElement, value: string) =>
   act(async () => {
     fireEvent.change(element, { target: { value } });
   });
+const rowOf = (n: number) => within(screen.getByRole('group', { name: t.routes.row(n) }));
 const press = (name: string) =>
   act(async () => {
     fireEvent.click(button(name));
@@ -243,25 +248,18 @@ it('[AC-F1-17a#7] 20001 的路径标到对应行，同时保留原始路径；�
   expect(keyOf('keyword_routes.7.target')).toBeUndefined();
 });
 
-it('[AC-F1-17a#8] 关键词直达：改外部网页地址时其余参数保留；地址不是 https 或参数不是对象时不发请求', async () => {
+it('[AC-F1-17a#8] 关键词直达：改外部网页地址时其余参数保留；地址不是 https 时标在网址那一格，不发请求', async () => {
   await open();
-  const row = within(screen.getByRole('group', { name: t.routes.row(2) }));
-  const url = row.getByLabelText(t.target.url);
+  const url = rowOf(2).getByLabelText(target.names['url']!);
   await type(url, 'example.test');
   await press(t.routes.save);
-  expect(row.getByText(t.check.url)).toBeTruthy();
+  expect(rowOf(2).getByText(target.errors.url)).toBeTruthy();
+  expect(url.getAttribute('aria-invalid')).toBe('true');
+  expect(writes()).toHaveLength(0);
 
   const next = `${URL_OF_PAGE}/b`;
   await type(url, next);
-  const params = within(screen.getByRole('group', { name: t.routes.row(1) })).getByLabelText(
-    t.target.params,
-  );
-  await type(params, '[');
-  await press(t.routes.save);
-  expect(screen.getByText(t.target.paramsInvalid)).toBeTruthy();
-  expect(writes()).toHaveLength(0);
-
-  await type(params, '{}');
+  await waitFor(() => expect(rowOf(2).queryByText(target.errors.url)).toBeNull());
   await press(t.routes.save);
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0]!.body).toEqual({
@@ -280,13 +278,16 @@ it('[AC-F1-17a#9] 接口还没上线时显示通用占位，不发请求', async
   expect(calls).toEqual([]);
 });
 
-it('[AC-F1-17a#10] 跳转目标的下拉不列非页面和各端都没上线的路由；已存的这类值照样显示、可保存', async () => {
-  const stored = { keyword: 'level', target: { route: 'LevelUpgrade', params: {} } };
+it('[AC-F1-17a#10] 跳转目标的下拉只列能从 App 内打开且至少一端已上线的页面，含外部网页；已存的其他页面连同参数照样显示、原样保存', async () => {
+  const stored = { keyword: 'level', target: { route: 'LevelUpgrade', params: { from: 'x' } } };
   online = { ...SETTINGS, keyword_routes: [stored] };
   await open();
-  const row = within(screen.getByRole('group', { name: t.routes.row(1) }));
-  expect(row.getByText('LevelUpgrade')).toBeTruthy();
-  await type(row.getByLabelText(t.routes.keyword), 'grade');
+  expect(rowOf(1).getByLabelText<HTMLInputElement>(target.route).value).toBe('LevelUpgrade');
+  expect(rowOf(1).getByText(JSON.stringify(stored.target.params))).toBeTruthy();
+  // The words of the slots (a JSON editor, refused entries) do not hold here.
+  expect(rowOf(1).getByText(t.target.raw)).toBeTruthy();
+  expect(rowOf(1).getByText(t.target.route)).toBeTruthy();
+  await type(rowOf(1).getByLabelText(t.routes.keyword), 'grade');
   await press(t.routes.save);
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0]!.body).toEqual({
@@ -296,24 +297,25 @@ it('[AC-F1-17a#10] 跳转目标的下拉不列非页面和各端都没上线的�
 
   await waitFor(() => expect(button(t.routes.add).disabled).toBe(false));
   await press(t.routes.add);
-  const added = within(screen.getByRole('group', { name: t.routes.row(2) }));
   await act(async () => {
-    fireEvent.mouseDown(added.getByRole('combobox', { name: t.target.route }));
+    fireEvent.mouseDown(rowOf(2).getByRole('combobox', { name: target.label }));
   });
   const offered = [...document.querySelectorAll('.ant-select-item-option')].map(
     (option) => option.textContent,
   );
-  expect(offered).toEqual(expect.arrayContaining(['Home', 'Search', 'ExternalPage']));
-  for (const name of [
-    'ForceUpdate',
-    'Launch',
-    'InviteLink',
-    'AuthSheet',
-    'JumpTip',
-    'InvitedFriends',
-    'LevelUpgrade',
-  ])
-    expect(offered).not.toContain(name);
+  const names = Object.keys(TARGET_ROUTES);
+  expect(names).toContain('ExternalPage');
+  expect(offered).toEqual([...names.map((name) => target.routes[name]), target.other]);
+  const routes: Readonly<
+    Record<string, { readonly entry: readonly string[]; readonly since: object }>
+  > = bridge.routes;
+  for (const name of names) {
+    expect(routes[name]!.entry, name).toContain('in_app');
+    expect(
+      Object.values(routes[name]!.since).some((version) => version !== null),
+      name,
+    ).toBe(true);
+  }
 });
 
 it('[AC-F1-17a#11] 20001 后一编辑，提示里带行号的位置就清掉，认不出的路径留着；版本冲突的提示不受编辑影响', async () => {
@@ -391,4 +393,54 @@ it('[AC-F1-17a#12] 已存的词带首尾空格：没编辑不算改动，只删�
   await waitFor(() => expect(field(t.defaultWord.label).disabled).toBe(false));
   await type(field(t.defaultWord.label), ' gamma ');
   expect(button(t.defaultWord.save).disabled).toBe(true);
+});
+
+it('[AC-F1-17a#13] 新加一条直达：没选页面、必填参数没填都在本地标出；选页面并填好参数后按填的内容保存', async () => {
+  online = { ...SETTINGS, keyword_routes: [] };
+  await open();
+  await press(t.routes.add);
+  await type(rowOf(1).getByLabelText(t.routes.keyword), 'page');
+  await press(t.routes.save);
+  expect(rowOf(1).getByText(target.errors.required)).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.mouseDown(rowOf(1).getByRole('combobox', { name: target.label }));
+  });
+  await act(async () => {
+    fireEvent.click(
+      [...document.querySelectorAll('.ant-select-item-option')].find(
+        (option) => option.textContent === target.routes['WebPage'],
+      )!,
+    );
+  });
+  await waitFor(() => expect(rowOf(1).queryByText(target.errors.required)).toBeNull());
+  await press(t.routes.save);
+  expect(rowOf(1).getByText(target.errors.param)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+
+  await type(rowOf(1).getByLabelText(target.names['url']!), URL_OF_PAGE);
+  await press(t.routes.save);
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]!.body).toEqual({
+    keyword_routes: [
+      { keyword: 'page', target: { route: 'WebPage', params: { url: URL_OF_PAGE } } },
+    ],
+    expected_version: 1,
+  });
+});
+
+it('[AC-F1-17a#14] 跳转目标被退回（20001）标在对应行的跳转那一格；所选页面没有的参数在本地标出，提示不提 JSON', async () => {
+  await open();
+  await type(rowOf(2).getByLabelText(t.routes.keyword), 'other');
+  onWrite = () => answer({ fields: ['keyword_routes.1.target'] }, 20001, 400);
+  await press(t.routes.save);
+  expect(await rowOf(2).findByText(t.check.refused)).toBeTruthy();
+  const select = (n: number) => rowOf(n).getByRole('combobox', { name: target.label });
+  expect(select(2).getAttribute('aria-invalid')).toBe('true');
+  expect(select(1).getAttribute('aria-invalid')).toBeNull();
+
+  const problems = KEYWORD_ROUTES.check([
+    { key: 'a', keyword: 'x', target: { route: 'Rules', params: { extra: '1' } } },
+  ]);
+  expect(problems).toEqual({ 'a.target.params.extra': t.check.param });
 });

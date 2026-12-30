@@ -29,9 +29,9 @@ export const searchTexts = {
   failed: '网络异常或服务暂不可用，搜索失败，请稍后重试。',
 } as const;
 
-/** 首页配置里的「热词与直达」：热词、搜索框默认词、关键词直达（BR-TEXT-28 批 1）。 */
+/** 首页配置里的「搜索词设置」：热词、搜索框默认词、关键词直达（BR-TEXT-28 批 1）。 */
 export const searchWordsTexts = {
-  title: '热词与直达',
+  title: '搜索词设置',
   back: '返回编辑器',
   separator: '、',
   hotWords: {
@@ -67,20 +67,16 @@ export const searchWordsTexts = {
     remove: (n: number): string => `删除第 ${n} 条直达`,
     line: (keyword: string, target: string): string => `${keyword} → ${target}`,
   },
+  /** 跳转目标控件在这里的说明：没有 JSON 编辑框，固定入口也可以填。 */
   target: {
-    route: '跳转页面',
-    routePlaceholder: '选择页面',
-    params: '页面参数（JSON）',
-    url: '网页地址',
-    urlPlaceholder: '以 https 开头的完整地址',
-    paramsInvalid: '参数须是 JSON 对象，例如 {}',
+    route: '页面代号由开发提供；页面还需要参数的，请先找开发确认',
+    raw: '这里改不了，保存时会原样保留',
   },
   check: {
     required: '请填写，不能只有空格',
     tooLong: (max: number): string => `最多 ${max} 个字`,
     duplicate: (n: number): string => `与第 ${n} 个热词重复`,
-    target: '请选择跳转页面并填好参数',
-    url: '网页地址须以 https 开头',
+    param: '这个参数不对，这里改不了；请换选其他页面，或删掉这条重新添加',
     refused: '这一项没有通过校验，请修改',
   },
   live: {
