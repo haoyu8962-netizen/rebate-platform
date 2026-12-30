@@ -491,8 +491,8 @@
       "open_s0_s1": 0,
       "checklist_complete": true,
       "review_type": "money",
-      "round": 2,
-      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Round 1: fail (1 S1, 2 S2: a batch could be approved after a page of it shifted while being read; the duplicate check of a receipt stopped at the day the dialog was opened; no download of the failed import rows). Round 2 at 935888d79: pass, all three closed, no finding. The branch was then moved onto a newer main; apps/admin of this task is unchanged."
+      "round": 3,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Round 1: fail (1 S1, 2 S2: a batch could be approved after a page of it shifted while being read; the duplicate check of a receipt stopped at the day the dialog was opened; no download of the failed import rows). Round 2 at 935888d79: pass, all three closed. Round 3 at 8d21c776b, for the six display and form remarks (P1, no P0) of the Gemini gate: pass, no finding; the pass of round 2 still holds for the whole implementation."
     }
   ],
   "spec_test_review": {
@@ -518,7 +518,7 @@
           "result": "killed"
         }
       ],
-      "note": "Run in a real Chromium on the test machine on 2026-12-29: red without the implementation (the button is not found), green with it."
+      "note": "Run in a real Chromium on the test machine on 2026-12-29: red without the implementation (the button is not found), green with it. The whole browser suite did not finish there with the implementation: see the pull request."
     }
   ],
   "trees": {
