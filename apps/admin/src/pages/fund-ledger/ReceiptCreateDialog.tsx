@@ -131,12 +131,20 @@ export function ReceiptCreateDialog({
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
   const [attempt, setAttempt] = useState(0);
-  // The recent list is read as of the opening; the date is checked against the day of the submit.
-  const [openedAt] = useState(() => clock.now());
-  const from = recentFrom(draft.day, openedAt);
+  // The recent list is read up to this instant's Beijing day. Past midnight it is read again, so the
+  // day the date is checked against is never later than the last day of the list.
+  const [readAt, setReadAt] = useState(() => clock.now());
+  const from = recentFrom(draft.day, readAt);
+  /** Whether a new Beijing day began since the list was read (which reads it again). */
+  const dayTurned = (): boolean => {
+    const now = clock.now();
+    if (beijingDay(now) === beijingDay(readAt)) return false;
+    setReadAt(now);
+    return true;
+  };
   const recent = useReadAll<UnionReceipt>(
     draft.platform === undefined ? undefined : RECEIPTS_URL,
-    draft.platform === undefined ? {} : recentQuery(draft.platform, from, openedAt),
+    draft.platform === undefined ? {} : recentQuery(draft.platform, from, readAt),
     'receipt_id',
     attempt,
   );
@@ -154,6 +162,7 @@ export function ReceiptCreateDialog({
   const frozen = write.busy || write.unknown;
 
   const edit = (change: Partial<Draft>) => {
+    dayTurned();
     setDraft((previous) => ({ ...previous, ...change }));
     setErrors((previous) =>
       Object.fromEntries(Object.entries(previous).filter(([key]) => !Object.hasOwn(change, key))),
@@ -162,6 +171,8 @@ export function ReceiptCreateDialog({
   const check = () => checkDraft(draft, beijingDay(clock.now()));
   const shown = check();
   const submit = () => {
+    // The list has to cover today before anything is sent; the button waits for it and is pressed again.
+    if (dayTurned() && draft.platform !== undefined) return;
     const checked = check();
     const noDate = mistyped.take().size > 0;
     if (noDate) setDraft((previous) => ({ ...previous, day: '' }));
