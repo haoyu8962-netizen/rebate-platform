@@ -252,6 +252,13 @@ it('[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天�
     'union.jd.settle_by_pay_month.enabled',
     ...AUTO_CORRECT_KEYS,
     ...DEFAULT_WORD_KEYS,
+    // F1-02zzzj (BR-ID-16): then the six operations items.
+    'kf',
+    'help_links',
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
     ...AGENT_A10_KEYS.flatMap((key) =>
       key === 'agent.budget.reserve_mfen_per_run' ? [key, 'agent.models'] : [key],
     ),

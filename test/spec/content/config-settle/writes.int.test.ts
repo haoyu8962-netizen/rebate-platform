@@ -340,6 +340,13 @@ it('[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约�
     'ledger.auto_correct.enabled',
     'ledger.auto_correct.max_accounts',
     'search.default_word',
+    // F1-02zzzj (BR-ID-16): then the six operations items.
+    'kf',
+    'help_links',
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
     'agent.member_daily_quota',
     'agent.guest_daily_quota',
     'agent.guest_ip_daily_quota',
