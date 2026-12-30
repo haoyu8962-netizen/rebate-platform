@@ -250,7 +250,7 @@ export function ImportDialog({
           value={form.kind}
           onChange={(event) =>
             change(
-              { kind: event.target.value as ImportKind },
+              { kind: event.target.value as ImportKind, reasonSub: undefined },
               'kind',
               'time_basis',
               'from',

@@ -48,6 +48,16 @@ export const ADJUST_STATUS = {
   voided_by_clawback: { label: adjustStatusLabel('voided_by_clawback'), color: 'default' },
 } satisfies Record<SettleAdjustmentStatus, { readonly label: string; readonly color: StatusColor }>;
 
+/** The status for a narrow column: a name such as 「已作废（已扣回）」 as its tag and the words in brackets. */
+export function adjustStatusParts(code: SettleAdjustmentStatus): {
+  readonly label: string;
+  readonly detail: string | undefined;
+} {
+  const name = adjustStatusLabel(code);
+  const parts = /^([^（]+)（(.+)）$/.exec(name);
+  return { label: parts?.[1] ?? name, detail: parts?.[2] };
+}
+
 /** What a batch's pending candidates come to (reference amounts, in fen). */
 export interface BatchSummary {
   readonly rows: number;
