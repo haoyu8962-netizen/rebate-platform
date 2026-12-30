@@ -413,6 +413,20 @@ it('[F1-08czn-UNIT#27] 修改记录点查看：那一次的全部比例，只读
   expect(main().querySelector('input')).toBeNull();
 });
 
+it('[F1-08czq-UNIT#3] 修改人显示账号名，查看里也是；名字查不到才显示编号', async () => {
+  const named = detail(1, { publisher_id: 'account-one', publisher_name: '运营小林' });
+  const gone = detail(2, { in_effect: true, publisher_id: 'account-two', publisher_name: null });
+  await mount(createServer([named, gone]));
+  await waitFor(() => expect(textOf(main())).toContain('运营小林'));
+  expect(textOf(main())).not.toContain('account-one');
+  expect(textOf(main())).toContain('account-two');
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]!);
+  });
+  await waitFor(() => expect(textOf(main())).toContain('分佣规则 v1'));
+  expect(textOf(main())).toContain('运营小林');
+});
+
 it('[F1-08czn-UNIT#28] 一版都没有：填全就能保存第一组比例，不带基准', async () => {
   const server = createServer([]);
   await mount(server);

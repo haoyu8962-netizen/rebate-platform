@@ -26,7 +26,9 @@ import {
 import type { SnapshotBeneficiaryResolver } from './application/snapshot.ts';
 import {
   AdminCommissionRulesController,
+  COMMISSION_ADMIN_NAMES,
   COMMISSION_RULE_RUNNER,
+  type CommissionAdminNames,
 } from './http/admin/commission-rules.controller.ts';
 
 export interface CommissionAdminOptions {
@@ -41,6 +43,8 @@ export interface CommissionAdminOptions {
   ) => Promise<unknown>;
   /** The trial's indirect-person resolver on the handle (app.module: B2-03p's resolver). */
   readonly beneficiaries: (db: Kysely<Database>, logger: RootLogger) => SnapshotBeneficiaryResolver;
+  /** The publishers' names (app.module: admin's display name reader). */
+  readonly adminNames: (db: Kysely<Database>) => CommissionAdminNames;
 }
 
 /** Stands in for the runner when the entry has no database: fails closed. */
@@ -82,6 +86,14 @@ export class CommissionAdminModule {
                   configValue: (trx, appId, key) => options.configValue(trx, clock, appId, key),
                   beneficiaries: (trx) => options.beneficiaries(trx, logger),
                 }),
+        },
+        {
+          provide: COMMISSION_ADMIN_NAMES,
+          inject: [{ token: DB, optional: true }],
+          useFactory: (db?: Kysely<Database>): CommissionAdminNames =>
+            db === undefined
+              ? () => Promise.reject(new Error('commission: admin names need the database'))
+              : options.adminNames(db),
         },
       ],
     };

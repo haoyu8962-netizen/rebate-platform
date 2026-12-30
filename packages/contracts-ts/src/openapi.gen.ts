@@ -18355,6 +18355,12 @@ export interface components {
              */
             publisher_id: string | null;
             /**
+             * @description Name of the `publisher_id` account to show (display_name, else the username); null
+             *     when there is no publisher or the account is deleted. Only the list and the detail
+             *     return it; the answers to saving, publishing and revoking leave it out.
+             */
+            publisher_name?: string | null;
+            /**
              * Format: date-time
              * @description When the draft was saved (+08:00); the list is ordered by it, newest first.
              */
@@ -44053,6 +44059,7 @@ export interface operations {
                      *             "indirect_enabled": false,
                      *             "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
                      *             "publisher_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *             "publisher_name": "运营小林",
                      *             "created_at": "2026-11-30T15:00:00+08:00",
                      *             "published_at": "2026-11-30T16:00:00+08:00",
                      *             "revoked_at": null,
