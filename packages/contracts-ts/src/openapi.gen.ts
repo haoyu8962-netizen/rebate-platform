@@ -19208,7 +19208,8 @@ export interface components {
             planned_at: string;
             /**
              * Format: date-time
-             * @description When it was written or accepted; null unless status=success.
+             * @description The stored time it was written or accepted, returned as is: always set for success, null
+             *     for queued and suppressed. A failed row may carry one.
              */
             sent_at: string | null;
             /**

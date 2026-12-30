@@ -52864,7 +52864,9 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When it was written or accepted; null unless status=success.
+          description: |
+            The stored time it was written or accepted, returned as is: always set for success, null
+            for queued and suppressed. A failed row may carry one.
         created_at:
           type: string
           format: date-time

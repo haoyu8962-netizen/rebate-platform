@@ -25,6 +25,7 @@ import {
   tablePreset,
   timeColumn,
 } from '../../components/table-preset/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { messagesTexts } from '../../texts/messages.ts';
@@ -65,6 +66,8 @@ export interface SendLogsTabProps {
   readonly linkUser: boolean;
   /** The page was opened on this tab: its scroll position is this list's. */
   readonly restoreScroll: boolean;
+  /** Clock of the default window, on opening and on 【重置】; the console's own when absent. */
+  readonly clock?: MarkerClock | undefined;
 }
 
 export function SendLogsTab({ canRead, ...rest }: SendLogsTabProps): ReactElement {
@@ -81,6 +84,7 @@ function SendLogList({
   items,
   linkUser,
   restoreScroll,
+  clock = CONSOLE_CLOCK,
 }: Omit<SendLogsTabProps, 'canRead'>): ReactElement {
   const getProvider = useDataProvider();
   const loadingClock = useLoadingClock();
@@ -88,7 +92,7 @@ function SendLogList({
   const ids = { user: useId(), code: useId(), channel: useId(), status: useId() };
   const address = useListAddress(LOG_ADDRESS);
   // The one copy that 「filtered or not」 and the address compare with; 【重置】 renews it.
-  const [defaults, setDefaults] = useState(() => defaultFilters(Date.now()));
+  const [defaults, setDefaults] = useState(() => defaultFilters(clock.now()));
   const [start] = useState(() =>
     startOf(
       address.initial,
@@ -149,7 +153,7 @@ function SendLogList({
   };
   const reset = () => {
     // The page may have stayed open past midnight: the last 7 days end today, not on that day.
-    const next = defaultFilters(Date.now());
+    const next = defaultFilters(clock.now());
     setDefaults(next);
     setDraft(next);
     setWindowError(false);

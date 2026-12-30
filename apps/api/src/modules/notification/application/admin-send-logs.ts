@@ -105,7 +105,11 @@ async function windowRefused(db: Kysely<DB>, from: string, to: string): Promise<
   return rows[0]?.refused === true;
 }
 
-/** One page of the app's send log, newest first. */
+/**
+ * One page of the app's send log, newest first. The page and the total are read in one READ ONLY,
+ * REPEATABLE READ transaction (as identity's admin-user-device-reads.ts): a push concluded in
+ * between changes neither. The total has its own count, so a page past the end still has it.
+ */
 export async function listAdminNotifyLogs(
   db: Kysely<DB>,
   appId: string,
@@ -116,44 +120,51 @@ export async function listAdminNotifyLogs(
   if (await windowRefused(db, from, to)) throw new AdminNotifyLogFieldsError(['from', 'to']);
   const page = query.page ?? DEFAULT_PAGE;
   const pageSize = query.page_size ?? DEFAULT_PAGE_SIZE;
-  let rows = selectItems(db)
-    .where('app_id', '=', appId)
-    .where('created_at', '>=', sql<Date>`${from}::timestamptz`)
-    .where('created_at', '<', sql<Date>`${to}::timestamptz`);
-  let count = db
-    .withSchema('app')
-    .selectFrom('notify_logs')
-    .select(sql<string>`count(*)`.as('total'))
-    .where('app_id', '=', appId)
-    .where('created_at', '>=', sql<Date>`${from}::timestamptz`)
-    .where('created_at', '<', sql<Date>`${to}::timestamptz`);
-  if (userId !== undefined) {
-    rows = rows.where('user_id', '=', userId);
-    count = count.where('user_id', '=', userId);
-  }
-  if (code !== undefined) {
-    rows = rows.where('code', '=', code);
-    count = count.where('code', '=', code);
-  }
-  if (channel !== undefined) {
-    rows = rows.where('channel', '=', channel);
-    count = count.where('channel', '=', channel);
-  }
-  if (status !== undefined) {
-    rows = rows.where('status', '=', status);
-    count = count.where('status', '=', status);
-  }
-  const items = await rows
-    .orderBy('created_at', 'desc')
-    .orderBy('id', 'desc')
-    .limit(pageSize)
-    .offset((page - 1) * pageSize)
-    .execute();
-  const { total } = await count.executeTakeFirstOrThrow();
+  const [items, total] = await db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .setAccessMode('read only')
+    .execute(async (snapshot) => {
+      let rows = selectItems(snapshot)
+        .where('app_id', '=', appId)
+        .where('created_at', '>=', sql<Date>`${from}::timestamptz`)
+        .where('created_at', '<', sql<Date>`${to}::timestamptz`);
+      let count = snapshot
+        .withSchema('app')
+        .selectFrom('notify_logs')
+        .select(sql<string>`count(*)`.as('total'))
+        .where('app_id', '=', appId)
+        .where('created_at', '>=', sql<Date>`${from}::timestamptz`)
+        .where('created_at', '<', sql<Date>`${to}::timestamptz`);
+      if (userId !== undefined) {
+        rows = rows.where('user_id', '=', userId);
+        count = count.where('user_id', '=', userId);
+      }
+      if (code !== undefined) {
+        rows = rows.where('code', '=', code);
+        count = count.where('code', '=', code);
+      }
+      if (channel !== undefined) {
+        rows = rows.where('channel', '=', channel);
+        count = count.where('channel', '=', channel);
+      }
+      if (status !== undefined) {
+        rows = rows.where('status', '=', status);
+        count = count.where('status', '=', status);
+      }
+      const listed = await rows
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .limit(pageSize)
+        .offset((page - 1) * pageSize)
+        .execute();
+      const counted = await count.executeTakeFirstOrThrow();
+      return [listed, Number(counted.total)] as const;
+    });
   return {
     items: items.map(viewOf),
     page,
     page_size: pageSize,
-    total: Number(total),
+    total,
   };
 }

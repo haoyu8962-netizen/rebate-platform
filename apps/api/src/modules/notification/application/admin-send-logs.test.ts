@@ -22,21 +22,26 @@ const ROW = {
   created_at: AT,
 };
 
-function scripted(refused = false) {
-  const queries: { text: string; values: unknown[] }[] = [];
-  const client = {
+function scripted(refused = false, listed: readonly unknown[] = [ROW]) {
+  const queries: { text: string; values: unknown[]; connection: number }[] = [];
+  let connections = 0;
+  const connect = (connection: number) => ({
     release: () => undefined,
     async query(text: string, values: unknown[] = []) {
-      queries.push({ text, values });
+      queries.push({ text, values, connection });
       const rows = /AS refused/.test(text)
         ? [{ refused }]
         : /count\(\*\)/.test(text)
           ? [{ total: '21' }]
-          : [ROW];
+          : listed;
       return { command: 'SELECT', rows, rowCount: rows.length };
     },
+  });
+  const pool = {
+    connect: async () => connect(++connections),
+    end: async () => undefined,
+    options: {},
   };
-  const pool = { connect: async () => client, end: async () => undefined, options: {} };
   const db = new Kysely<DB>({
     dialect: new PostgresDialect({ pool: pool as unknown as PostgresPool }),
   });
@@ -68,7 +73,7 @@ it('[AC-F1-10q-UNIT#6] 列表与计数用同一组条件并限定本应用；只
     status: 'queued',
   });
   const conditions = [APP, WINDOW.from, WINDOW.to, USER, 'WD_FAILED', 'push', 'queued'];
-  const [, list, count] = queries;
+  const [list, count] = queries.filter(({ text }) => text.includes('"app"."notify_logs"'));
   expect(list?.values).toEqual([...conditions, 20, 20]);
   expect(count?.values).toEqual(conditions);
   expect(list?.text).toMatch(/order by "created_at" desc, "id" desc/);
@@ -105,4 +110,23 @@ it('[AC-F1-10q-UNIT#7] 只有已认领而没有结果的推送与短信算结果
   expect(of('sms', 'queued', 0)).toBe(false);
   expect(of('sms', 'success', 2, AT)).toBe(false);
   expect(of('inbox', 'success', 0, AT)).toBe(false);
+});
+
+it('[AC-F1-10q-UNIT#9] 列表与总数在同一个 repeatable read 只读事务里先后读完；页码越过末页时 items 为空、total 仍是真实总数', async () => {
+  const { db, queries } = scripted(false, []);
+  await expect(listAdminNotifyLogs(db, APP, { ...WINDOW, page: 9 })).resolves.toEqual({
+    items: [],
+    page: 9,
+    page_size: 20,
+    total: 21,
+  });
+  const [window, begin, list, count, commit, ...rest] = queries;
+  expect(window?.text).toContain('AS refused');
+  expect(begin?.text).toBe('start transaction isolation level repeatable read read only');
+  expect(list?.text).toMatch(/^select "id", .* limit \$4 offset \$5$/);
+  expect(count?.text).toMatch(/^select count\(\*\) as "total" from "app"."notify_logs"/);
+  expect(commit?.text).toBe('commit');
+  expect(rest).toEqual([]);
+  // One connection from the first statement of the transaction to the last.
+  expect(new Set([begin, list, count, commit].map((query) => query?.connection)).size).toBe(1);
 });

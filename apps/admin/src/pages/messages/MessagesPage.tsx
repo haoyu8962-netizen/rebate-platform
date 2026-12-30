@@ -11,6 +11,7 @@ import { Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { DelayedSpin } from '../../components/loading/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
@@ -52,6 +53,8 @@ import { useStepUp } from './useStepUp.tsx';
 
 export interface MessagesPageProps {
   readonly access: AccessControl;
+  /** Clock of the send log's default window; the console's own when absent. */
+  readonly clock?: MarkerClock | undefined;
 }
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -70,7 +73,7 @@ interface Editing {
   readonly draft?: RegisterDraft;
 }
 
-export function MessagesPage({ access }: MessagesPageProps): ReactElement {
+export function MessagesPage({ access, clock }: MessagesPageProps): ReactElement {
   const listPlanned = usePlanned('adminListNotifyChannels');
   if (listPlanned) return <PlannedPage title={t.title} />;
   return (
@@ -78,6 +81,7 @@ export function MessagesPage({ access }: MessagesPageProps): ReactElement {
       canWrite={access.can('notify.channels')}
       canFund={access.can('content.fund_terms')}
       linkUser={canOpenUser(access)}
+      clock={clock}
     />
   );
 }
@@ -86,10 +90,12 @@ function MessagesContent({
   canWrite,
   canFund,
   linkUser,
+  clock,
 }: {
   readonly canWrite: boolean;
   readonly canFund: boolean;
   readonly linkUser: boolean;
+  readonly clock: MarkerClock | undefined;
 }): ReactElement {
   const getProvider = useDataProvider();
   const switchPlanned = usePlanned('adminSwitchNotifyChannels');
@@ -717,6 +723,7 @@ function MessagesContent({
                 canRead={canWrite}
                 linkUser={linkUser}
                 restoreScroll={openedOn === 'logs'}
+                clock={clock}
               />
             ),
           },
