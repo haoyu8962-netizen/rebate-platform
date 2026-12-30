@@ -88,4 +88,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-commission-rules/**'
   - 'test/spec/frontend/admin-commission-rules-save/**'
-status: todo
+status: done
+pr: 1435
