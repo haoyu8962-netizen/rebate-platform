@@ -1,0 +1,34 @@
+{
+  "task": "CT-06spectime",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "927ee0799218e481c585d8c4c838b8df98917954",
+  "red_tests": [],
+  "risk_note": "Job time limit of verify-spec-1 / -2 / -3 only: 30 -> 45 minutes, and the tool test that spells the number. Shards, commands, tests, triggers and pass conditions are unchanged. Owner approval: ops/approvals.yaml 311 (2026-12-30).",
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer). Pass, no finding."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "c3d7114d3d5344a165e46859098a108939339773",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
