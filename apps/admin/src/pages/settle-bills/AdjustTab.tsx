@@ -37,6 +37,7 @@ import {
   ADJUST_STATUSES,
   ADJUST_WRITE,
   adjustStatusLabel,
+  adjustStatusParts,
   approvedLines,
   type SettleAdjustment,
   type SettleAdjustmentStatus,
@@ -226,12 +227,19 @@ export function AdjustTab({
       key: 'status',
       title: t.columns.status,
       width: 128,
-      render: (_, row) => (
-        <Flex vertical gap={4} align="flex-start">
-          <StatusTag value={row.status} mapping={ADJUST_STATUS} />
-          {row.rights_waiting ? <span style={secondary}>{t.rightsWaiting}</span> : null}
-        </Flex>
-      ),
+      render: (_, row) => {
+        const { label, detail } = adjustStatusParts(row.status);
+        return (
+          <Flex vertical gap={4} align="flex-start">
+            <StatusTag
+              value={row.status}
+              mapping={{ [row.status]: { ...ADJUST_STATUS[row.status], label } }}
+            />
+            {detail === undefined ? null : <span style={secondary}>{detail}</span>}
+            {row.rights_waiting ? <span style={secondary}>{t.rightsWaiting}</span> : null}
+          </Flex>
+        );
+      },
     },
     {
       // The column that takes the room left.

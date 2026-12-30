@@ -138,7 +138,7 @@ export function ReceiptReverseDialog({
           {
             key: 'voucher',
             label: t.voucher,
-            children: <IdText value={receipt.voucher_id} copyable={false} />,
+            children: <IdText value={receipt.voucher_id} full copyable={false} />,
           },
           {
             key: 'createdBy',
