@@ -1,20 +1,16 @@
-// 草稿编辑器的内容（纯函数）：百分比文字与万分之一的换算、预填、已修改项、保存请求体，以及服务端说的
+// 比例表单的内容（纯函数）：百分比文字与万分之一的换算、预填、已修改项、保存请求体，以及服务端说的
 // rules.<i> / reserves.<i> 是哪一格。比例全程是整数：文字 → bigint 万分之一（@couli/money）→ JSON 整数。
 // 比例上限不在这里判断，只拦不是百分比的文字；超过系统上限由服务端说明。
 import { formatFen, parseFen, pctStrToBp } from '@couli/money';
-import { AdminApiError } from '../../providers/data/index.ts';
 import type { DraftRequest } from './answers.ts';
 import {
   LEVELS,
   ORDER_TYPES,
-  beijingSecond,
-  dataOf,
   invalidFieldsOf,
   orderedPlatforms,
   platformsOf,
   type Rule,
   type VersionContents,
-  type VersionDetail,
 } from './model.ts';
 
 // ---- percentages -----------------------------------------------------------------------------
@@ -72,21 +68,12 @@ export const cellKey = (cell: RatioCell): string =>
   [cell.platform, cell.orderType, cell.level, cell.role].join(':');
 
 export interface DraftForm {
-  /** 「发布后立即生效」: no time is sent, whatever `effectiveFrom` still holds. */
-  readonly onPublish: boolean;
-  /** `YYYY-MM-DD HH:mm:ss` in Beijing; '' while it is not chosen. */
-  readonly effectiveFrom: string;
-  readonly note: string;
   readonly indirectEnabled: boolean;
   /** Percentages as typed, by platform. */
   readonly reserves: Readonly<Record<string, string>>;
   /** Percentages as typed, by cellKey. The indirect ones stay while the switch is off. */
   readonly ratios: Readonly<Record<string, string>>;
 }
-
-export const NOTE_MAX = 40;
-/** The note's length as the server counts it: code points. */
-export const noteLength = (note: string): number => [...note].length;
 
 /** The rows a version holds, in the order they are shown and sent. */
 export function groupsOf(platforms: readonly string[]): readonly RuleGroup[] {
@@ -106,77 +93,53 @@ export const ruleOf = (contents: VersionContents, group: RuleGroup): Rule | unde
 export const reserveOf = (contents: VersionContents, platform: string): number | undefined =>
   contents.reserves.find((row) => row.platform === platform)?.reserve_bp;
 
-/** The switch is off, yet an indirect ratio is not 0: the validation refuses such a draft. */
-export const holdsStrayIndirect = (contents: VersionContents): boolean =>
-  !contents.indirect_enabled && contents.rules.some((rule) => rule.r_indirect_bp !== 0);
+/** The platforms offered for the very first ratios (BR-CALC-06); later ones come from those in use. */
+const FIRST_PLATFORMS: readonly Rule['platform'][] = ['taobao', 'jd', 'pdd'];
 
-/**
- * The indirect ratios a form starts with. A version with the switch off holds zeros, which say
- * nothing: turning the switch on then starts from the base version's.
- */
-const indirectTextOf = (
-  rule: Rule | undefined,
-  contents: VersionContents,
-  base: VersionContents | undefined,
-  group: RuleGroup,
-): string => {
-  if (contents.indirect_enabled || holdsStrayIndirect(contents))
-    return rule === undefined ? '' : percentInputOf(rule.r_indirect_bp);
-  const baseRule = base === undefined ? undefined : ruleOf(base, group);
-  return baseRule === undefined ? '' : percentInputOf(baseRule.r_indirect_bp);
-};
-
-/** `contents` as a form: a saved draft, or the latest published version for a new one. */
-export function formOf(
-  contents: VersionContents | undefined,
-  base: VersionContents | undefined,
-  {
-    effectiveFrom,
-    note,
-  }: {
-    /** Null: it takes effect on publishing. */
-    readonly effectiveFrom: string | null;
-    readonly note: string | null;
-  },
-): DraftForm {
+/** The ratios in use as a form; nothing is filled in while there are none yet. */
+export function formOf(contents: VersionContents | undefined): DraftForm {
+  if (contents === undefined) return { indirectEnabled: false, reserves: {}, ratios: {} };
   const reserves: Record<string, string> = {};
   const ratios: Record<string, string> = {};
-  if (contents !== undefined) {
-    for (const row of contents.reserves) reserves[row.platform] = percentInputOf(row.reserve_bp);
-    for (const group of groupsOf(platformsOf(contents))) {
-      const rule = ruleOf(contents, group);
-      ratios[cellKey({ ...group, role: 'own' })] =
-        rule === undefined ? '' : percentInputOf(rule.r_own_bp);
-      ratios[cellKey({ ...group, role: 'direct' })] =
-        rule === undefined ? '' : percentInputOf(rule.r_direct_bp);
-      ratios[cellKey({ ...group, role: 'indirect' })] = indirectTextOf(rule, contents, base, group);
-    }
+  for (const row of contents.reserves) reserves[row.platform] = percentInputOf(row.reserve_bp);
+  for (const group of groupsOf(platformsOf(contents))) {
+    const rule = ruleOf(contents, group);
+    for (const role of RULE_ROLES)
+      ratios[cellKey({ ...group, role })] =
+        rule === undefined ? '' : percentInputOf(rule[ROLE_FIELDS[role]]);
   }
-  return {
-    onPublish: effectiveFrom === null,
-    effectiveFrom: effectiveFrom ?? '',
-    note: note ?? '',
-    indirectEnabled: contents?.indirect_enabled ?? false,
-    reserves,
-    ratios,
-  };
+  return { indirectEnabled: contents.indirect_enabled, reserves, ratios };
 }
 
-export const savedFormOf = (saved: VersionDetail, base: VersionContents | undefined): DraftForm =>
-  formOf(saved, base, {
-    effectiveFrom: saved.effective_from === null ? null : beijingSecond(saved.effective_from),
-    note: saved.note,
-  });
-
-/** The platforms to fill in: of the base, of the draft, and those the validation asks for. */
+/** The platforms on the page: those of the ratios in use, and those the validation asks for. */
 export function editorPlatforms(
-  versions: readonly (VersionContents | undefined)[],
+  inUse: VersionContents | undefined,
   asked: readonly string[],
 ): readonly string[] {
   return orderedPlatforms([
-    ...versions.flatMap((version) => (version === undefined ? [] : platformsOf(version))),
+    ...(inUse === undefined ? FIRST_PLATFORMS : platformsOf(inUse)),
     ...asked,
   ]);
+}
+
+/**
+ * The platforms to save. One left empty as a whole is left out: which platforms the app has is known
+ * to the server only, and its validation names those that are missing (`asked`).
+ */
+export function sentPlatforms(
+  form: DraftForm,
+  platforms: readonly string[],
+  asked: readonly string[],
+): readonly string[] {
+  const roles = RULE_ROLES.filter((role) => role !== 'indirect' || form.indirectEnabled);
+  return platforms.filter(
+    (platform) =>
+      asked.includes(platform) ||
+      reserveText(form, platform).trim() !== '' ||
+      groupsOf([platform]).some((group) =>
+        roles.some((role) => ratioText(form, { ...group, role }).trim() !== ''),
+      ),
+  );
 }
 
 /** The text of a cell; an indirect one counts as 0 while the switch is off. */
@@ -193,14 +156,6 @@ const sameReading = (left: string, right: string): boolean => {
   return (a.kind === 'empty' && b.kind === 'empty') || left === right;
 };
 
-/** Both take effect at the same time: one that is typed but not chosen does not count. */
-export const sameEffective = (left: DraftForm, right: DraftForm): boolean =>
-  left.onPublish === right.onPublish &&
-  (left.onPublish || left.effectiveFrom === right.effectiveFrom);
-
-/** 「指定时间」 without a time: the draft cannot be saved yet. */
-export const lacksTime = (form: DraftForm): boolean => !form.onPublish && form.effectiveFrom === '';
-
 /** How many entries differ from `start`: `5` and `5.00` are the same ratio. */
 export function changedCount(
   form: DraftForm,
@@ -208,8 +163,6 @@ export function changedCount(
   platforms: readonly string[],
 ): number {
   let count = 0;
-  if (!sameEffective(form, start)) count += 1;
-  if (form.note !== start.note) count += 1;
   if (form.indirectEnabled !== start.indirectEnabled) count += 1;
   for (const platform of platforms)
     if (!sameReading(reserveText(form, platform), reserveText(start, platform))) count += 1;
@@ -223,27 +176,18 @@ export function changedCount(
   return count;
 }
 
-export interface FormCheck {
-  /** Something typed cannot be sent: saving waits until it is corrected. */
-  readonly invalid: boolean;
-  /** Groups with some of their ratios filled in, but not all: the request leaves them out whole. */
-  readonly partial: readonly RuleGroup[];
-}
+/** Something typed is no percentage (`invalid`) or not filled in (`missing`): it cannot be saved. */
+export type FormFault = 'invalid' | 'missing';
 
-export function checkForm(form: DraftForm, platforms: readonly string[]): FormCheck {
-  let invalid = noteLength(form.note) > NOTE_MAX;
-  for (const platform of platforms)
-    if (readPercent(reserveText(form, platform)).kind === 'error') invalid = true;
-  const partial: RuleGroup[] = [];
-  for (const group of groupsOf(platforms)) {
-    const readings = RULE_ROLES.filter((role) => role !== 'indirect' || form.indirectEnabled).map(
-      (role) => readPercent(ratioText(form, { ...group, role })),
-    );
-    if (readings.some((reading) => reading.kind === 'error')) invalid = true;
-    const filled = readings.filter((reading) => reading.kind !== 'empty').length;
-    if (filled > 0 && filled < readings.length) partial.push(group);
-  }
-  return { invalid, partial };
+export function faultOf(form: DraftForm, platforms: readonly string[]): FormFault | undefined {
+  const kinds = [
+    ...platforms.map((platform) => reserveText(form, platform)),
+    ...groupsOf(platforms).flatMap((group) =>
+      RULE_ROLES.map((role) => ratioText(form, { ...group, role })),
+    ),
+  ].map((text) => readPercent(text).kind);
+  if (kinds.includes('error')) return 'invalid';
+  return kinds.length === 0 || kinds.includes('empty') ? 'missing' : undefined;
 }
 
 // ---- saving ----------------------------------------------------------------------------------
@@ -255,91 +199,59 @@ export interface BuiltRequest {
   readonly platforms: readonly string[];
 }
 
-/** The chosen Beijing time as the contract's date-time: put together from its parts, not converted. */
-export const effectiveFromOf = (text: string): string => `${text.replace(' ', 'T')}+08:00`;
-
 /**
- * The request that saves `form`; undefined while it cannot be sent. Empty reserves and groups with
- * an empty ratio are left out (the validation then asks for them). `baseId` of a draft stays the
- * one it was drafted on: it is never moved to a later version silently.
+ * The request that saves `form` on the version `baseId` (null: the first ratios of all); undefined
+ * while it cannot be sent. It names no time: it takes effect as soon as it is published (BR-CALC-22).
  */
 export function buildRequest(
   form: DraftForm,
   baseId: string | null,
   platforms: readonly string[],
 ): BuiltRequest | undefined {
-  if (lacksTime(form) || checkForm(form, platforms).invalid) return undefined;
-  const reserves: { platform: string; bp: number }[] = [];
-  for (const platform of platforms) {
-    const reading = readPercent(reserveText(form, platform));
-    if (reading.kind === 'value') reserves.push({ platform, bp: Number(reading.bp) });
-  }
-  const rules: { group: RuleGroup; bps: readonly number[] }[] = [];
-  for (const group of groupsOf(platforms)) {
-    const bps = RULE_ROLES.map((role) => readPercent(ratioText(form, { ...group, role }))).flatMap(
-      (reading) => (reading.kind === 'value' ? [Number(reading.bp)] : []),
-    );
-    if (bps.length === RULE_ROLES.length) rules.push({ group, bps });
-  }
-  const note = form.note.trim();
+  if (faultOf(form, platforms) !== undefined) return undefined;
+  const bpOf = (text: string): number => {
+    const reading = readPercent(text);
+    return reading.kind === 'value' ? Number(reading.bp) : 0;
+  };
+  const groups = groupsOf(platforms);
   return {
     body: {
-      effective_from: form.onPublish ? null : effectiveFromOf(form.effectiveFrom),
+      effective_from: null,
       base_version_id: baseId,
       indirect_enabled: form.indirectEnabled,
       // The platforms are those of answers and of the contract's order, so codes it knows.
-      rules: rules.map(({ group, bps }) => ({
+      rules: groups.map((group) => ({
         platform: group.platform as Rule['platform'],
         level: group.level,
         order_type: group.orderType,
-        r_own_bp: bps[0]!,
-        r_direct_bp: bps[1]!,
-        r_indirect_bp: bps[2]!,
+        r_own_bp: bpOf(ratioText(form, { ...group, role: 'own' })),
+        r_direct_bp: bpOf(ratioText(form, { ...group, role: 'direct' })),
+        r_indirect_bp: bpOf(ratioText(form, { ...group, role: 'indirect' })),
       })),
-      reserves: reserves.map(({ platform, bp }) => ({
+      reserves: platforms.map((platform) => ({
         platform: platform as Rule['platform'],
-        reserve_bp: bp,
+        reserve_bp: bpOf(reserveText(form, platform)),
       })),
-      note: note === '' ? null : note,
+      note: null,
     },
-    groups: rules.map(({ group }) => group),
-    platforms: reserves.map(({ platform }) => platform),
+    groups,
+    platforms,
   };
 }
 
-export type RefusedPart = 'rules' | 'reserves' | 'effective_from' | 'indirect_enabled';
-
-/** Where a refused save (20001) is shown; everything typed stays. */
+/** The ratios and reserves a refused save (20001) names. */
 export interface SaveRefusal {
   readonly cells: ReadonlySet<string>;
   readonly reserves: ReadonlySet<string>;
-  readonly note: boolean;
-  readonly effectiveFrom: boolean;
-  readonly base: boolean;
-  /** The content of a whole part cannot be stored. */
-  readonly parts: readonly RefusedPart[];
 }
 
-const CONTENT_INVALID = 'commission_rule_invalid';
-const PARTS: readonly RefusedPart[] = ['rules', 'reserves', 'effective_from', 'indirect_enabled'];
 const ROW_FIELD = /^(rules|reserves)\.(\d+)(?:\.(.+))?$/;
 
-export const isContentInvalid = (cause: unknown): boolean =>
-  cause instanceof AdminApiError &&
-  invalidFieldsOf(cause).length > 0 &&
-  dataOf(cause)['reason'] === CONTENT_INVALID;
-
-/** Undefined: the refusal names nothing the page has a place for. */
+/** Undefined: the refusal names no field of the page. */
 export function saveRefusalOf(cause: unknown, sent: BuiltRequest): SaveRefusal | undefined {
-  const fields = invalidFieldsOf(cause);
-  if (fields.length === 0) return undefined;
-  if (isContentInvalid(cause)) {
-    const parts = PARTS.filter((part) => fields.includes(part));
-    return parts.length === 0 ? undefined : { ...NOTHING_REFUSED, parts };
-  }
   const cells = new Set<string>();
   const reserves = new Set<string>();
-  for (const field of fields) {
+  for (const field of invalidFieldsOf(cause)) {
     const [, list, index, name] = ROW_FIELD.exec(field) ?? [];
     if (list === 'reserves') {
       const platform = sent.platforms[Number(index)];
@@ -353,35 +265,5 @@ export function saveRefusalOf(cause: unknown, sent: BuiltRequest): SaveRefusal |
         cells.add(cellKey({ ...group, role: one }));
     }
   }
-  const refusal: SaveRefusal = {
-    cells,
-    reserves,
-    note: fields.includes('note'),
-    effectiveFrom: fields.includes('effective_from'),
-    base: fields.includes('base_version_id'),
-    parts: [],
-  };
-  const placed =
-    cells.size > 0 || reserves.size > 0 || refusal.note || refusal.effectiveFrom || refusal.base;
-  return placed ? refusal : undefined;
-}
-
-export const NOTHING_REFUSED: SaveRefusal = {
-  cells: new Set(),
-  reserves: new Set(),
-  note: false,
-  effectiveFrom: false,
-  base: false,
-  parts: [],
-};
-
-/** How far before the click a draft may have been saved to be the one whose answer got lost. */
-const JUST_SAVED_MS = 60_000;
-
-/** The drafts that may be the one whose save got no answer, newest first as the list gives them. */
-export function recentDrafts<T extends { readonly created_at: string }>(
-  drafts: readonly T[],
-  clickedAt: number,
-): readonly T[] {
-  return drafts.filter((draft) => Date.parse(draft.created_at) >= clickedAt - JUST_SAVED_MS);
+  return cells.size > 0 || reserves.size > 0 ? { cells, reserves } : undefined;
 }

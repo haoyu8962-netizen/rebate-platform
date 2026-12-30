@@ -2,7 +2,7 @@ import type { DataProvider } from '@refinedev/core';
 import { expect, it } from 'vitest';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { createRulesApi } from './api.ts';
-import { UnreadableAnswer, writeFailureOf, type Version } from './model.ts';
+import { UnreadableAnswer, outcomeUnknown, type Version } from './model.ts';
 
 const LIST = '/admin/v1/commission-rules';
 
@@ -58,17 +58,11 @@ const CONSISTENT = [page(waiting, 201), page([inEffect], 201)];
 /** Two readings in a row that found the same. */
 const TWICE = [...CONSISTENT, ...CONSISTENT];
 
-it('[AC-F1-08cj-UNIT#28] 只有一页时只发一次请求，多页时按每页 200 条连续读完两遍；草稿按草稿状态读', async () => {
+it('[AC-F1-08cj-UNIT#28] 只有一页时只发一次请求，多页时按每页 200 条连续读完两遍', async () => {
   const one = apiOver([page([inEffect], 1)]);
   expect(await one.api.published()).toEqual([inEffect]);
   expect(one.sent).toEqual([
     { method: 'get', url: LIST, query: { status: 'published', page: 1, page_size: 200 } },
-  ]);
-
-  const none = apiOver([page([], 0)]);
-  expect(await none.api.drafts()).toEqual([]);
-  expect(none.sent).toEqual([
-    { method: 'get', url: LIST, query: { status: 'draft', page: 1, page_size: 200 } },
   ]);
 
   const two = apiOver(TWICE);
@@ -200,7 +194,7 @@ it.each([
       (reason: unknown) => reason,
     );
     expect(cause).toBeInstanceOf(UnreadableAnswer);
-    expect(writeFailureOf(cause)).toEqual({ kind: 'unknown' });
+    expect(outcomeUnknown(cause)).toBe(true);
     expect(sent).toHaveLength(1);
   },
 );
@@ -288,5 +282,5 @@ it.each([
 ])('[F1-08cl-UNIT#14] 发布得到成功回答但%s：结果未知，不当成功', async (_case, data) => {
   const { api } = apiOver([data]);
   const cause: unknown = await api.publish('version-4', 'trial-1').catch((error: unknown) => error);
-  expect(writeFailureOf(cause)).toEqual({ kind: 'unknown' });
+  expect(outcomeUnknown(cause)).toBe(true);
 });
