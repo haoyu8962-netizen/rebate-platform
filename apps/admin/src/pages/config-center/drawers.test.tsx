@@ -275,3 +275,43 @@ it('[AC-F1-02zzzj#u19] batch drawer: going to another range and back changes not
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t.validation.batchNone));
   expect(onSave).not.toHaveBeenCalled();
 });
+
+const click = (key: string) =>
+  act(async () => {
+    fireEvent.click(screen.getByRole('switch', { name: new RegExp(key.replaceAll('.', '\\.')) }));
+  });
+const TAOBAO: ConfigRow = { ...UNSET, key: 'clipboard.enabled.taobao', value: true, version: 1 };
+
+it('[AC-F1-02zzzj#u20] batch drawer: an item set back to its value is not taken up again when a re-read brings what someone else wrote', async () => {
+  const onSave = vi.fn();
+  const view = await open(batchOf([TAOBAO, ROW], { onSave }));
+  await click(TAOBAO.key);
+  expect(counted(1)).toBe(true);
+  await click(TAOBAO.key);
+  expect(counted(0)).toBe(true);
+  await enter('300');
+  await type(new RegExp(t.drawer.reason), 'example');
+  const theirs: ConfigRow = { ...TAOBAO, value: false, version: 2 };
+  await act(async () => view.rerender(batchOf([theirs, ROW], { onSave, notice: 'conflict' })));
+  expect(counted(1)).toBe(true);
+  expect(screen.getAllByText(t.batchDrawer.changed)).toHaveLength(1);
+  const row = screen.getByRole('switch', { name: /clipboard\.enabled\.taobao/ }).closest('tr')!;
+  expect(within(row).queryByText(t.batchDrawer.changed)).toBeNull();
+  await press(t.batchDrawer.save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave).toHaveBeenCalledWith('config.general', [{ row: ROW, value: 300 }], 'example');
+});
+
+it('[AC-F1-02zzzj#u21] batch drawer: an item left changed is still counted and sent with its own version after a re-read changed another', async () => {
+  const onSave = vi.fn();
+  const view = await open(batchOf([TAOBAO, ROW], { onSave }));
+  await click(TAOBAO.key);
+  await type(new RegExp(t.drawer.reason), 'example');
+  const theirs: ConfigRow = { ...ROW, value: 250, version: 4 };
+  await act(async () => view.rerender(batchOf([TAOBAO, theirs], { onSave, notice: 'conflict' })));
+  expect(counted(1)).toBe(true);
+  expect(screen.getAllByText(t.batchDrawer.changed)).toHaveLength(1);
+  await press(t.batchDrawer.save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave).toHaveBeenCalledWith('config.general', [{ row: TAOBAO, value: false }], 'example');
+});

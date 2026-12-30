@@ -102,9 +102,10 @@ export function BatchDrawer({
   const values = Form.useWatch('values', { form, preserve: true }) as
     FormValues['values'] | undefined;
   /**
-   * Items the operator changed the control of since the drawer opened. Kept here: the form forgets
-   * it (isFieldTouched) when a row of another range unmounts. An item not in it is never sent: after
-   * a re-read its control still holds the value from when the drawer opened.
+   * Items whose control the operator last left at something other than the value then in effect.
+   * Kept here: the form forgets it (isFieldTouched) when a row of another range unmounts. An item
+   * not in it, one set back included, is never sent: after a re-read its control still holds a value
+   * from before.
    */
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const changedOf = (
@@ -267,11 +268,14 @@ export function BatchDrawer({
           form={form}
           name={FORM}
           onValuesChange={(edit: { readonly values?: FormValues['values'] }) => {
-            const keys = new Set([...touched, ...Object.keys(edit.values ?? {})]);
-            setTouched(keys);
+            const edited = Object.keys(edit.values ?? {});
+            const keys = new Set([...touched, ...edited]);
             // Rows of another range are not mounted; their input is still kept.
             const input = form.getFieldsValue(true) as FormValues;
-            onInput(input.reason !== '' || changedOf(keys, input.values).length > 0);
+            const differing = new Set(changedOf(keys, input.values).map((row) => row.key));
+            for (const key of edited) if (!differing.has(key)) keys.delete(key);
+            setTouched(keys);
+            onInput(input.reason !== '' || differing.size > 0);
           }}
           layout="vertical"
           requiredMark={false}
