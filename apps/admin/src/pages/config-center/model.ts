@@ -308,6 +308,8 @@ export function parseInput(row: ConfigRow, raw: FieldValue): Parsed {
       return t.positiveIntegerKeys.includes(row.key) ? parsePositiveInteger(raw) : parseNumber(raw);
     }
     case 'boolean':
+      // A never-written switch nobody clicked holds nothing and is drawn off: a single save sends that.
+      if (raw === undefined) return { ok: true, value: false };
       return typeof raw === 'boolean' ? { ok: true, value: raw } : fail(t.validation.required);
     case 'enum':
       return typeof raw === 'string' && (row.options ?? []).includes(raw)
@@ -328,13 +330,16 @@ export function parseInput(row: ConfigRow, raw: FieldValue): Parsed {
   }
 }
 
-/** Starting value of the new-value control: numbers start empty (the current value is shown). */
+/**
+ * Starting value of the new-value control: numbers start empty (the current value is shown). A
+ * never-written switch starts with no value (drawn off), so one the operator set to off differs.
+ */
 export function initialInput(row: ConfigRow): FieldValue {
   switch (row.value_type) {
     case 'number':
       return null;
     case 'boolean':
-      return row.value === true;
+      return row.value === null ? undefined : row.value === true;
     case 'enum':
       return typeof row.value === 'string' ? row.value : undefined;
     case 'string':
@@ -351,14 +356,23 @@ export function blankInput(row: ConfigRow, raw: FieldValue): boolean {
   return raw === undefined;
 }
 
-/** Whether a batch control still holds what it started with, or nothing (left as it is). */
-export function unchangedInput(row: ConfigRow, raw: FieldValue): boolean {
+/** Whether a batch control still holds what it started with, or nothing: the item is not sent. */
+function leftAsIs(row: ConfigRow, raw: FieldValue): boolean {
   return blankInput(row, raw) || sameValue(raw, initialInput(row));
+}
+
+/**
+ * Whether the control looks as it did when the drawer opened. Unlike leftAsIs, a never-written
+ * switch set to off counts as such: it is drawn the same.
+ */
+export function unchangedInput(row: ConfigRow, raw: FieldValue): boolean {
+  if (row.value_type === 'boolean' && row.value === null) return raw !== true;
+  return leftAsIs(row, raw);
 }
 
 /** Whether saving the batch would send the row, or refuse it for what was typed. */
 export function changedInput(row: ConfigRow, raw: FieldValue): boolean {
-  if (unchangedInput(row, raw)) return false;
+  if (leftAsIs(row, raw)) return false;
   const parsed = parseInput(row, raw);
   return !parsed.ok || !sameValue(parsed.value, row.value);
 }
@@ -369,8 +383,8 @@ export type BatchCollected =
 
 /**
  * The batch entries: only items the operator touched whose control differs from its starting
- * value and from the current value. An untouched item (including a never-written one whose
- * control starts at a placeholder such as a switch shown off) is never sent.
+ * value and from the current value. An untouched item is never sent. A never-written switch the
+ * operator clicked is sent as it ends up, off included.
  */
 export function collectBatch(
   rows: readonly ConfigRow[],
@@ -381,7 +395,7 @@ export function collectBatch(
   for (const row of rows) {
     if (!touched(row.key)) continue;
     const raw = values[row.key];
-    if (unchangedInput(row, raw)) continue;
+    if (leftAsIs(row, raw)) continue;
     const parsed = parseInput(row, raw);
     if (!parsed.ok) return { ok: false, key: row.key, message: parsed.message };
     if (!sameValue(parsed.value, row.value)) entries.push({ row, value: parsed.value });
