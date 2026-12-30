@@ -5,34 +5,20 @@
 // test, or KMS_* unset) never loads it, and kmsAccessOf itself imports nothing and sends nothing. One
 // client per KmsAccess, also when several factories use it for the first time at once.
 //
+// With KMS_SECRET_DIR a directory on the node takes the place of KMS: ./secret-dir.ts, same interface.
+//
 // Secrets are named couli/<appEnv>/<logical name> and must be of type text. Every failure is a
 // KmsError or, in the key provider, a fixed Error: nothing of the SDK's error is kept (it may quote
 // the request). Nothing here logs.
 import type { AppEnv } from '../config/app-env.ts';
 import type { KmsConfig } from '../config/kms.ts';
 import type { KeyProvider } from '../crypto/index.ts';
+import { createSecretDirAccess } from './secret-dir.ts';
 import type { KmsSdkClient } from './sdk.ts';
+import { KmsError, type KmsAccess, type KmsSecretName } from './types.ts';
 
-export type KmsErrorCode = 'kms_read_failed' | 'secret_invalid';
-
-export type KmsSecretName =
-  | 'pay/wechat/merchant-private-key'
-  | 'pay/wechat/apiv3-key'
-  | 'pay/wechat/platform-public-key'
-  | 'pay/alipay/app-private-key'
-  | 'pay/alipay/public-key'
-  | 'pay/alipay/app-cert'
-  | 'pay/alipay/public-cert'
-  | 'pay/alipay/root-cert'
-  | 'payout/alipay/app-private-key'
-  | 'payout/alipay/app-cert'
-  | 'payout/alipay/public-cert'
-  | 'payout/alipay/root-cert'
-  | 'union/pdd/client-secret'
-  | 'union/taobao/app-secret'
-  | 'union/jd/app-secret'
-  | 'union/dataoke/app-secret'
-  | 'config/sign-private-key';
+export { KmsError } from './types.ts';
+export type { KmsAccess, KmsErrorCode, KmsSecretName } from './types.ts';
 
 export const KMS_SECRETS = Object.freeze({
   pay: Object.freeze({
@@ -65,27 +51,6 @@ export const KMS_SECRETS = Object.freeze({
     signPrivateKey: 'config/sign-private-key',
   }),
 } as const);
-
-const MESSAGES: Readonly<Record<KmsErrorCode, string>> = Object.freeze({
-  kms_read_failed: 'the secret cannot be read from KMS',
-  secret_invalid: 'the KMS secret is empty or not a valid secret',
-});
-
-/** A fixed text and the code: never the SDK's text, a secret value or a `cause`. */
-export class KmsError extends Error {
-  readonly code: KmsErrorCode;
-
-  constructor(code: KmsErrorCode) {
-    super(MESSAGES[code]);
-    this.name = 'KmsError';
-    this.code = code;
-  }
-}
-
-export interface KmsAccess {
-  readonly keyProvider: KeyProvider;
-  readSecret(logicalName: KmsSecretName, maxBytes: number): Promise<string>;
-}
 
 /** One call to KMS, loading the client included. */
 const CALL_TIMEOUT_MS = 10_000;
@@ -187,7 +152,10 @@ export function kmsAccessOf(config: {
   if (config.kms === null || config.kms === undefined) return null;
   let access = accesses.get(config);
   if (access === undefined) {
-    access = createKmsAccess(config.appEnv, config.kms);
+    access =
+      config.kms.secretDir === undefined
+        ? createKmsAccess(config.appEnv, config.kms)
+        : createSecretDirAccess(config.kms.secretDir, config.kms.keyId);
     accesses.set(config, access);
   }
   return access;

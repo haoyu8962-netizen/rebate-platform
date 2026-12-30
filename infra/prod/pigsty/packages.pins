@@ -1,0 +1,76 @@
+# Read by pigsty/install.sh only. libpq5 stays at the version already on the shared host, because the
+# other system there may load it; everything that needs a newer one is held back with it. pgvector is
+# the version of the local and CI image (ADR-0002 section 2).
+Package: libpq5 postgresql-18 postgresql-client-18
+Pin: version 18.6-1.pgdg24.04+2
+Pin-Priority: 1001
+
+Package: postgresql-18-pgvector
+Pin: version 0.8.6-1.pgdg24.04+2
+Pin-Priority: 1001
+
+Package: patroni
+Pin: version 4.1.6-2.pgdg24.04+1
+Pin-Priority: 1001
+
+Package: pgbackrest
+Pin: version 2.60.2-1.pgdg24.04+1
+Pin-Priority: 1001
+
+# Redis 7.x (ADR-0002 section 2) and HAProxy as Ubuntu maintains them.
+Package: redis-server redis-tools
+Pin: version 5:7.0.*
+Pin-Priority: 1001
+
+Package: haproxy
+Pin: version 2.8.*
+Pin-Priority: 1001
+
+Package: etcd
+Pin: version 3.7.5-1PGSTY
+Pin-Priority: 1001
+
+# Monitoring, from Pigsty's repository as of v4.5.0.
+Package: victoria-metrics vmutils
+Pin: version 1.159.0-1PGSTY
+Pin-Priority: 1001
+
+Package: victoria-logs
+Pin: version 1.57.0-1PGSTY
+Pin-Priority: 1001
+
+Package: alertmanager
+Pin: version 0.35.1-1PGSTY
+Pin-Priority: 1001
+
+Package: grafana
+Pin: version 13.4.1
+Pin-Priority: 1001
+
+Package: grafana-victoriametrics-ds
+Pin: version 1.0.3-1PGSTY
+Pin-Priority: 1001
+
+Package: grafana-victorialogs-ds
+Pin: version 0.36.1-1PGSTY
+Pin-Priority: 1001
+
+Package: vector
+Pin: version 0.64.0-1
+Pin-Priority: 1001
+
+Package: node-exporter
+Pin: version 1.13.1-1PGSTY
+Pin-Priority: 1001
+
+Package: pg-exporter
+Pin: version 1.8.0-1PGSTY
+Pin-Priority: 1001
+
+Package: pgbackrest-exporter
+Pin: version 0.25.0-1PGSTY
+Pin-Priority: 1001
+
+Package: redis-exporter
+Pin: version 1.100.0-1PGSTY
+Pin-Priority: 1001
