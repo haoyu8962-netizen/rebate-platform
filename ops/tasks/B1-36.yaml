@@ -44,4 +44,5 @@ tester: claude-independent
 accept:
   - 'pnpm verify'
   - 'test/spec/content/operation-slots/**'
-status: todo
+status: done
+pr: 1441

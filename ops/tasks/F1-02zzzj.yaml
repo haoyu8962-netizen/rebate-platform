@@ -87,4 +87,5 @@ accept:
   - 'test/spec/content/config-ops-items/**'
   - 'test/spec/content/config-items/**'
   - 'test/spec/content/config-settle/**'
-status: todo
+status: done
+pr: 1452
