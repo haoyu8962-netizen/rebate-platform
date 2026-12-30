@@ -220,7 +220,8 @@ EOF
 # task id, mode and options are known, the trusted root is resolved, it is not --dry-run and the
 # trusted root has state.ts; at most once per call. A failing release is a warning: the exit code
 # stays 2. CT-06zzzu: the release names this call (--call "$CALL_ID"), and the refusals that exit 2
-# directly once the trusted root is resolved go through refuse_start.
+# directly once the trusted root is resolved go through refuse_start; the one exception is
+# refuse_worktree_as_trusted, which runs nothing of that root.
 release_refused_round() {
   # CT-06zzzza: a canary review counted no round, so it gives none back.
   [ -z "${COULI_CANARY_RUN:-}" ] || return 0
@@ -625,8 +626,23 @@ claude_child_env() {
   if [ -n "$CLAUDE_ACCOUNT_DIR" ]; then export CLAUDE_CONFIG_DIR="$CLAUDE_ACCOUNT_DIR"; fi
 }
 
+# CT-06zzzzzzzzf: agent_is_task_worktree knows a task worktree by its place only. Wherever the
+# worktree is, it is never the source of its own gates; compared by identity (-ef), not by text.
+# Called before any script of the trusted root runs, --dry-run and canary included. It does not go
+# through refuse_start: the state.ts that would give the round back is the branch's own here.
+# A worktree that does not exist is left to assert_position; selfcheck has no task.
+refuse_worktree_as_trusted() {
+  [ -n "$TASK" ] || return 0
+  [ "$TRUSTED" -ef "${WT_ARG:-$RUNS/worktrees/$TASK}" ] || return 0
+  log "the trusted root is the worktree under test: $TRUSTED (规划/11 §2.4: gates are never read from the branch under test); nothing was started. Run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
+  log "a round counted for this call was not given back: release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK ...)"
+  exit 2
+}
+
 resolve_roots() {
   agent_resolve_roots || exit 2
+  # First: every refusal below runs state.ts of the trusted root.
+  refuse_worktree_as_trusted
   ROOTS_RESOLVED=1
   # Whatever CODEX_HOME is, its default value included (CT-06zzzzzzzza: here and not in
   # resolve_tools, so that the caller's round is given back).
@@ -908,11 +924,6 @@ assert_position() {
   done
   git -C "$WT_REAL" rev-parse --verify --quiet HEAD >/dev/null ||
     position_fail "worktree has no HEAD commit"
-  # CT-06zzzzzzzzf: agent_is_task_worktree knows a task worktree by its place only. Wherever the
-  # worktree is, it is never the source of its own gates; compared by identity, not by text.
-  if [ "$TRUSTED" -ef "$WT_REAL" ]; then
-    refuse_start "the trusted root is the worktree under test: $WT_REAL (规划/11 §2.4: gates are never read from the branch under test); run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
-  fi
 }
 
 hooks_listing() {

@@ -2815,28 +2815,54 @@ it(
 );
 
 it(
-  '[AC-CT-06zzzzzzzzf#2] a trusted root that is the worktree under test is refused wherever it lies, also through a symlink',
+  '[AC-CT-06zzzzzzzzf#2] a trusted root that is the worktree under test is refused wherever it lies, also through a symlink, before any of its scripts runs',
   LONG,
   () => {
     const fx = refusalFixture('trusted-is-worktree');
+    // Every gate of that directory logs its calls (state.ts does already, behind the shim).
+    const ops = join(fx.trusted, 'tools', 'ops');
+    writeStub(join(ops, 'task.ts'), 'task');
+    writeStub(join(ops, 'delivery-plan.ts'), 'plan');
+    writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate');
     gitIn(fx.trusted, ['init', '-q', '-b', `task/${TASK}`]);
     gitIn(fx.trusted, ['commit', '-q', '--allow-empty', '-m', 'init']);
     const link = join(fx.root, 'link-to-trusted');
     symlinkSync(fx.trusted, link);
+
+    const expectNothingRan = (bump: Bump, args: string[], env: Record<string, string> = {}) => {
+      // The refused rounds stay counted: start afresh, or the limit of rounds is reached.
+      rmSync(join(fx.runs, 'state', `${TASK}.json`), { force: true });
+      const before = bumpThenClear(fx, bump);
+      const res = codexRun(fx, args, env);
+      expect(res.status, res.stderr).toBe(2);
+      expect(stubCalls(fx), args.join(' ')).toEqual([]);
+      expect(res.stderr).toContain('the trusted root is the worktree under test');
+      expect(res.stderr).toContain('nothing was started');
+      expect(res.stderr).toContain('was not given back');
+      expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
+      // The round stays as the caller counted it.
+      const state = trustedTaskState(fx);
+      expect(state?.attempts[bump.kind]).toBe(before + 1);
+      expect(state?.pending_bumps.map((b) => b['outcome'])).not.toContain('refused');
+    };
     for (const worktree of [fx.trusted, link]) {
-      expectRoundGivenBack(
-        fx,
-        TEST_ROUND,
-        () => codexRun(fx, ['impl', TASK, '--worktree', worktree]),
-        'the trusted root is the worktree under test',
-      );
-      expectRoundGivenBack(
-        fx,
-        GENERAL_ROUND,
-        () => codexRun(fx, ['review', TASK, '--worktree', worktree, '--base', 'HEAD']),
-        'the trusted root is the worktree under test',
-      );
+      const impl = ['impl', TASK, '--worktree', worktree];
+      const review = ['review', TASK, '--worktree', worktree, '--base', 'HEAD'];
+      expectNothingRan(TEST_ROUND, impl);
+      expectNothingRan(GENERAL_ROUND, review);
+      expectNothingRan(TEST_ROUND, [...impl, '--dry-run']);
+      expectNothingRan(GENERAL_ROUND, [...review, '--dry-run']);
+      // Two account variables at once are refused with a release: this check comes first.
+      expectNothingRan(GENERAL_ROUND, review, {
+        CODEX_HOME: join(fx.root, 'home'),
+        COULI_CODEX_ACCOUNT_DIR: join(fx.root, 'account'),
+      });
     }
+    // Without --worktree: the task's default place is a link to the trusted root.
+    gitIn(fx.main, ['worktree', 'remove', '--force', fx.worktree]);
+    symlinkSync(fx.trusted, fx.worktree);
+    expectNothingRan(TEST_ROUND, ['impl', TASK]);
+    expectNothingRan(GENERAL_ROUND, ['review', TASK, '--base', 'HEAD']);
   },
 );
 
