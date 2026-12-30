@@ -125,7 +125,7 @@ import {
 } from '../crypto/index.ts';
 import type { AppEnv } from './app-env.ts';
 import type { KeyringConfig } from './keyring.ts';
-import type { KmsAccess } from '../kms/types.ts';
+import type { KmsAccess } from '../kms/index.ts';
 
 /** `keyId` of the LocalKeyProvider built from FIELD_MASTER_KEY_FILE (§1). */
 export const LOCAL_MASTER_KEY_ID = 'local';

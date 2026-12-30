@@ -81,6 +81,8 @@ export function nodeFixture() {
   }
 
   function run(script: string, args: string[], env: Record<string, string> = {}) {
+    // Without the script the test fails here, as an assertion.
+    expect(existsSync(resolve(prod, script)), script).toBe(true);
     const result = spawnSync('bash', [resolve(prod, script), ...args], {
       cwd: root,
       encoding: 'utf8',

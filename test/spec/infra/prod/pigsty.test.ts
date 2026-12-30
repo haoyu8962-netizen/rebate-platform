@@ -24,7 +24,9 @@ const monitoring =
   );
 const services = monitoring.map((name) => `${name}.service`).join(' ');
 const checksum = '64c272eb7bd125dadcac6ff453cd0d03e167974eaee94a52af19bd0988e3cbbc';
-const reviewed = /^MANIFEST_SHA256=([0-9a-f]{64})$/m.exec(asset(`infra/prod/${script}`))?.[1] ?? '';
+// Read when a test needs it: at load time a missing script would stop the whole file.
+const reviewed = () =>
+  /^MANIFEST_SHA256=([0-9a-f]{64})$/m.exec(asset(`infra/prod/${script}`))?.[1] ?? '';
 const secrets = ['patroni_password', 'pg_admin_password', 'redis_password'];
 // The real one is in the private repository; install.sh knows it by its checksum only.
 const manifest = `all:
@@ -60,7 +62,7 @@ touch "$HOME/user-\${!#}"`,
     `case "$1" in
   *.tgz) echo "$(cat "$HOME/checksum" 2> /dev/null || echo ${checksum})  $1" ;;
   */pigsty.yml|*/pigsty.yml.partial) exec /usr/bin/sha256sum "$1" ;;
-  */pigsty.yml.template) echo "$(cat "$HOME/other-manifest" 2> /dev/null || echo ${reviewed})  $1" ;;
+  */pigsty.yml.template) echo "$(cat "$HOME/other-manifest" 2> /dev/null || echo ${reviewed()})  $1" ;;
   *) exit 97 ;;
 esac`,
   );
@@ -460,6 +462,7 @@ it('[AC-B1-26c#92] D8 the monitoring has a limit of its own, outside the one of 
 });
 
 it('[AC-B1-26c#85] ADR-0002 the inventory is not in the public repository', () => {
+  expect(existsSync(join(prod, 'pigsty'))).toBe(true);
   expect(readdirSync(join(prod, 'pigsty')).sort()).toEqual([
     'install.sh',
     'keys',

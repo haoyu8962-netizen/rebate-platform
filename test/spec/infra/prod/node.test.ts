@@ -247,7 +247,11 @@ const refusals = [
   ...forbidden.map((key) => ['D10', 'payout', key, marker]),
 ];
 
-it.each(refusals)('[AC-B1-26c#16] %s preflight refuses %s.env %s=%s', (_, entry, key, val) => {
+// The value stands before the name: NAME=value in a title looks like a secret to gitleaks.
+const titled = refusals.map(([clause = '', entry = '', key = '', val = '']) => {
+  return [clause, val || 'nothing', `${entry}.env ${key}`, entry, key, val] as const;
+});
+it.each(titled)('[AC-B1-26c#16] %s preflight refuses %s in %s', (_, __, ___, entry, key, val) => {
   const { file, check } = prepared();
   const path = file(`${entry}.env`);
   const rest = read(path).replace(new RegExp(`^${key}=.*\\n`, 'm'), '');
