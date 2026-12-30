@@ -48,7 +48,8 @@ import {
 } from './model.ts';
 
 const t = ordersTexts.rightsImports;
-const COUNT = 88;
+/** Wide enough for the title or a five-digit count; the submitter takes the room left. */
+const COUNT = { short: 64, long: 88 };
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
 
@@ -56,11 +57,12 @@ export function RightsImportsView({ access }: { readonly access: AccessControl }
   const back = useBackToList('/orders');
   const listPlanned = usePlanned('adminListRightsImports');
   if (listPlanned) return <PlannedPage title={t.title} />;
-  const header = { label: t.back, onClick: back };
+  // Without order.view the orders page is not theirs to go back to.
+  const header = access.can('order.view') ? { label: t.back, onClick: back } : undefined;
   if (!canImport(access))
     return (
       <Flex vertical gap={16}>
-        <PageHeader title={t.title} back={header} />
+        <PageHeader title={t.title} {...(header === undefined ? {} : { back: header })} />
         <Card>
           <Forbidden name={t.name} description={t.forbidden} />
         </Card>
@@ -74,7 +76,7 @@ function ImportList({
   back,
 }: {
   readonly access: AccessControl;
-  readonly back: { readonly label: string; readonly onClick: () => void };
+  readonly back: { readonly label: string; readonly onClick: () => void } | undefined;
 }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
@@ -133,10 +135,11 @@ function ImportList({
     key: string,
     title: string,
     value: (row: ImportSummary) => number,
+    width: number = COUNT.long,
   ): TableColumnsType<ImportSummary>[number] => ({
     key,
     title,
-    width: COUNT,
+    width,
     align: 'right',
     onCell: () => ({ style: { fontVariantNumeric: 'tabular-nums' } }),
     render: (_, row) => value(row),
@@ -164,9 +167,9 @@ function ImportList({
     },
     count('total', t.columns.total, (row) => row.total_rows),
     count('succeeded', t.columns.succeeded, (row) => row.succeeded_rows),
-    count('failed', t.columns.failed, (row) => row.failed_rows),
+    count('failed', t.columns.failed, (row) => row.failed_rows, COUNT.short),
     count('skipped', t.columns.skipped, (row) => row.skipped_rows),
-    count('duplicate', t.columns.duplicate, (row) => row.duplicate_rows),
+    count('duplicate', t.columns.duplicate, (row) => row.duplicate_rows, COUNT.short),
     {
       key: 'createdBy',
       title: t.columns.createdBy,
@@ -231,7 +234,7 @@ function ImportList({
       {toastHolder}
       <PageHeader
         title={t.title}
-        back={back}
+        {...(back === undefined ? {} : { back })}
         extra={
           <>
             <Button disabled={status === 'loading'} onClick={read}>

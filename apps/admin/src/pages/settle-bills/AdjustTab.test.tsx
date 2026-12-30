@@ -1,6 +1,6 @@
 // 「结算补差」页签：权限显隐、整批批准 / 驳回的请求体与幂等键、以重新读到的整批候选为准、部分失败（5xx）后
 // 同键重试、冲突、生成候选。整页挂载，只替换网络。这几个写操作按契约不做二次验证。
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fundLedgerTexts } from '../../texts/fund-ledger.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
@@ -22,7 +22,7 @@ import {
   type,
   type TestServer,
 } from '../fund-ledger/testkit.tsx';
-import type { SettleAdjustment } from './adjust.ts';
+import { adjustStatusLabel, adjustStatusParts, type SettleAdjustment } from './adjust.ts';
 import { SettleBillsPage } from './SettleBillsPage.tsx';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
@@ -299,4 +299,13 @@ it('[F1-10m-REVIEW-UNIT#10] 翻页期间前一页的候选作废、最后一条�
   await waitFor(() => expect(buttons('重试', modal)).toHaveLength(1));
   expect(button(t.decide.approve, modal).disabled).toBe(true);
   expect(server.writes()).toEqual([]);
+});
+
+it('[F1-10m-REVIEW-UNIT#16] 已作废的候选：标签只写状态，括号里的原因另起一行，不压到右边一列', async () => {
+  const server = serverWith([candidate(1, 1, { status: 'voided_stale_seq' })]);
+  await openAdjust(server, 'settle.bill', 'fund.view');
+  const { label, detail } = adjustStatusParts('voided_stale_seq');
+  expect(`${label}（${detail}）`).toBe(adjustStatusLabel('voided_stale_seq'));
+  await waitFor(() => expect(document.querySelector('td .ant-tag')?.textContent).toBe(label));
+  expect(screen.getByText(detail!)).toBeTruthy();
 });
