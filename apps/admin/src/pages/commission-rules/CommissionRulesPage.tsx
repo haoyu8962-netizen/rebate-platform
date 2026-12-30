@@ -1,5 +1,5 @@
-// 分佣规则（菜单 规则与配置 / 分佣规则）：上面是正在用的比例，直接改、点【保存】，保存成功就已经生效
-// （负责人 2026-12-29）；下面是修改记录。持 config.business 可以改，只持 fund.view 只能看；两项都没有时
+// 分佣规则（菜单 规则与配置 / 分佣规则）：上面是正在用的比例，填完离开输入框就自动保存并生效
+// （负责人 2026-12-30）；下面是修改记录。持 config.business 可以改，只持 fund.view 只能看；两项都没有时
 // 整页说明、不发请求。不弹二次验证。
 // 以前定了时间、还没到点的比例会挡住保存，所以单独提示，撤销后才能改。
 import { Alert, Button, Card, Empty, Flex, Modal, Switch, Typography, message } from 'antd';
@@ -12,23 +12,12 @@ import type { AccessControl } from '../../providers/access-control/index.ts';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import { useRulesApi } from './api.ts';
-import {
-  buildRequest,
-  changedCount,
-  editorPlatforms,
-  faultOf,
-  formOf,
-  cellKey,
-  saveRefusalOf,
-  sentPlatforms,
-  type DraftForm,
-} from './draft.ts';
+import { cellKey } from './draft.ts';
 import { HistoryTable } from './HistoryTable.tsx';
 import {
   beijingSecond,
   currentOf,
   errorText,
-  invalidFieldsOf,
   isForbidden,
   pendingOf,
   type Version,
@@ -41,9 +30,8 @@ import {
   canReadRules,
   canWriteRules,
 } from './Parts.tsx';
-import { askedPlatforms, markedBy, problemText } from './problems.ts';
 import { MatrixEditor, ReserveEditor } from './RatioEditors.tsx';
-import { saveRatios, type SaveResult } from './save.ts';
+import { useAutosave, type Autosave } from './useAutosave.ts';
 import { shownOf, useRead } from './useRead.ts';
 import { TableHeading, VersionRatios } from './VersionRatios.tsx';
 
@@ -56,8 +44,6 @@ const FOOTER = {
   borderBlockStart: '1px solid var(--color-border-subtle)',
 } as const;
 const SYSTEM_CLOCK: AuthClock = { now: () => Date.now() };
-const ROWS: readonly string[] = ['rules', 'reserves'];
-const NOTHING_MARKED = { cells: new Set<string>(), reserves: new Set<string>() } as const;
 
 export interface CommissionRulesPageProps {
   readonly access: AccessControl;
@@ -81,7 +67,7 @@ export function CommissionRulesPage({ access, clock }: CommissionRulesPageProps)
 }
 
 interface Reading {
-  readonly round: number;
+  readonly form: number;
   readonly published: readonly Version[];
   /** The ratios in use, never those waiting for their time; undefined: there are none yet. */
   readonly inUse: VersionDetail | undefined;
@@ -95,9 +81,11 @@ function RulesContent({
   readonly clock: AuthClock;
 }): ReactElement {
   const api = useRulesApi();
-  const [notice, noticeHolder] = message.useMessage();
-  const [round, setRound] = useState(0);
-  const refresh = (): void => setRound((value) => value + 1);
+  // `form` counts the readings that replace what is on the page, typed values included: only those
+  // the reader asked for. After others the form takes over what is new unless something is typed.
+  const [{ round, form }, setAsked] = useState({ round: 0, form: 0 });
+  const readAgain = (): void => setAsked((now) => ({ ...now, round: now.round + 1 }));
+  const refresh = (): void => setAsked((now) => ({ round: now.round + 1, form: now.form + 1 }));
   const reading = useRead({
     key: String(round),
     keep: 'page',
@@ -105,21 +93,24 @@ function RulesContent({
       const published = await api.published();
       const inUse = currentOf(published);
       return {
-        round,
+        form,
         published,
         inUse: inUse === undefined ? undefined : await api.detail(inUse.rule_version_id),
       };
     },
   });
-  const shown = shownOf(reading);
+  // They could not be read again by themselves: what is being typed stays on screen.
+  const unread =
+    reading.status !== 'ready' && reading.last?.form === form ? reading.last : undefined;
+  const shown = shownOf(reading) ?? unread;
   const pending = pendingOf(shown?.published ?? []);
   // Not while it is being read: a slow answer would be given up for the next one, again and again.
-  const next = reading.status === 'ready' ? pending[0]?.effective_from : undefined;
-  useReadAgainAt(clock, next, round, refresh);
+  const next = reading.status === 'loading' ? undefined : pending[0]?.effective_from;
+  useReadAgainAt(clock, next, round, readAgain);
 
   if (reading.status === 'failed' && isForbidden(reading.cause)) return <RulesForbidden />;
   let content: ReactElement;
-  if (reading.status === 'failed')
+  if (reading.status === 'failed' && unread === undefined)
     content = <ReadFailure cause={reading.cause} body={t.loadFailedBody} onReload={refresh} />;
   else if (shown === undefined)
     content = (
@@ -135,24 +126,21 @@ function RulesContent({
             key={version.rule_version_id}
             version={version}
             writer={writer}
-            onSettled={refresh}
+            onSettled={readAgain}
           />
         ))}
-        {writer && shown.inUse === undefined && pending.length === 0 ? (
+        {writer &&
+        reading.status === 'ready' &&
+        shown.inUse === undefined &&
+        pending.length === 0 ? (
           <Alert type="info" showIcon message={t.first} />
         ) : null}
         {writer ? (
           <RatiosForm
-            // What was read again replaces what is on the page, typed values included.
-            key={shown.round}
+            key={shown.form}
             inUse={shown.inUse}
             blocked={pending.length > 0}
-            // What was said about the last save is not about this one.
-            onSave={() => notice.destroy()}
-            onSaved={() => {
-              void notice.success(t.saved);
-              refresh();
-            }}
+            onSaved={readAgain}
             onReload={refresh}
           />
         ) : (
@@ -164,14 +152,17 @@ function RulesContent({
             )}
           </Card>
         )}
-        <HistoryTable published={shown.published} />
+        {reading.status === 'failed' ? (
+          <ReadFailure cause={reading.cause} body={t.recordsFailedBody} onReload={readAgain} />
+        ) : (
+          <HistoryTable published={shown.published} />
+        )}
       </>
     );
   }
   return (
     <Flex vertical gap={16}>
       <PageHeader title={t.title} tags={<HelpTip label={t.title} text={t.about} />} />
-      {noticeHolder}
       {content}
     </Flex>
   );
@@ -264,12 +255,9 @@ function PendingNotice({
   );
 }
 
-type Failure = Exclude<SaveResult, { readonly kind: 'saved' }>;
-
 function RatiosForm({
   inUse,
   blocked,
-  onSave,
   onSaved,
   onReload,
 }: {
@@ -277,89 +265,24 @@ function RatiosForm({
   readonly inUse: VersionDetail | undefined;
   /** Ratios for a later time are waiting: nothing can be saved. */
   readonly blocked: boolean;
-  /** A save begins. */
-  readonly onSave: () => void;
   readonly onSaved: () => void;
   readonly onReload: () => void;
 }): ReactElement {
-  const api = useRulesApi();
   const prefix = useId();
-  const [start] = useState<DraftForm>(() => formOf(inUse));
-  const [form, setForm] = useState(start);
-  const [saving, setSaving] = useState(false);
-  // Read at once by a second click, before the page renders the first one's state.
-  const inFlight = useRef(false);
-  const [failure, setFailure] = useState<Failure>();
-  const [lines, setLines] = useState<readonly string[]>([]);
-  const [marks, setMarks] = useState<ReturnType<typeof markedBy>>(NOTHING_MARKED);
-  const [asked, setAsked] = useState<readonly string[]>([]);
-
-  const platforms = editorPlatforms(inUse, asked);
-  const changed = changedCount(form, start, platforms);
-  const sent = sentPlatforms(form, platforms, asked);
-  const fault = faultOf(form, sent);
-  // After these the page has to be read again before anything can be saved.
-  const stale = ['outdated', 'withdrawn', 'unknown'].includes(failure?.kind ?? '');
-  const locked = saving || stale || failure?.kind === 'forbidden';
+  const save = useAutosave({ api: useRulesApi(), inUse, blocked, onSaved });
+  const { form, changed, failure, doing, disabled, change, leave } = save;
   const question = failure?.kind === 'unknown' ? t.leaveUnsure : t.leaveQuestion;
-  useHoldPage(changed > 0, saving ? t.leaveSaving : question);
+  useHoldPage(changed > 0 || doing !== undefined, doing === undefined ? question : t.leaveSaving);
 
-  const change = (next: (shown: DraftForm) => DraftForm): void => {
-    setForm(next);
-    setMarks(NOTHING_MARKED);
-  };
-  const showFailure = (result: Failure | undefined): void => {
-    setFailure(result);
-    setLines([]);
-    setMarks(NOTHING_MARKED);
-  };
-
-  const save = async (): Promise<void> => {
-    const request = buildRequest(form, inUse?.rule_version_id ?? null, sent);
-    if (request === undefined || inFlight.current) return;
-    inFlight.current = true;
-    setSaving(true);
-    showFailure(undefined);
-    onSave();
-    const result = await saveRatios(api, request.body);
-    if (result.kind === 'saved') {
-      // Stays locked: the ratios read again take this form's place.
-      onSaved();
-      return;
-    }
-    showFailure(result);
-    if (result.kind === 'problems') {
-      setLines(result.problems.map((problem) => problemText(problem, request.body)));
-      setMarks(markedBy(result.problems));
-      setAsked((shown) => [...shown, ...askedPlatforms(result.problems)]);
-    } else if (result.kind === 'failed') {
-      const refusal = saveRefusalOf(result.cause, request);
-      // Rows named as a whole: a platform the app does not have.
-      const rows = invalidFieldsOf(result.cause).some((name) => ROWS.includes(name));
-      setLines([refusal ? t.outOfRange : rows ? t.platformOff : errorText(result.cause)]);
-      if (refusal !== undefined) setMarks(refusal);
-    }
-    inFlight.current = false;
-    setSaving(false);
-  };
-
-  // Also while others wait for their time: they would take the place of what is typed.
-  const disabled = locked || blocked;
-  const tables = { form, platforms, base: inUse, disabled };
+  const tables = { form, platforms: save.platforms, base: save.base, disabled, onLeave: leave };
   const idOf = (key: string): string => `${prefix}${key}`;
-  let status: ReactElement | null = null;
-  if (fault !== undefined)
-    status = <Typography.Text type="danger">{t.faults[fault]}</Typography.Text>;
-  else if (changed > 0 && !saving && !stale)
-    status = <Typography.Text type="secondary">{t.changed(changed)}</Typography.Text>;
-
   return (
     <Flex vertical gap={16}>
       <Card title={<TableHeading title={t.ratios.reserveTitle} help={t.ratios.reserveHelp} />}>
         <ReserveEditor
           {...tables}
           idOf={idOf}
-          marked={marks.reserves}
+          marked={save.marks.reserves}
           onChange={(platform, value) =>
             change((shown) => ({ ...shown, reserves: { ...shown.reserves, [platform]: value } }))
           }
@@ -376,7 +299,10 @@ function RatiosForm({
               disabled={disabled}
               checkedChildren={t.on}
               unCheckedChildren={t.off}
-              onChange={(indirectEnabled) => change((shown) => ({ ...shown, indirectEnabled }))}
+              onChange={(indirectEnabled) => {
+                change((shown) => ({ ...shown, indirectEnabled }));
+                leave();
+              }}
             />
           </Flex>
         }
@@ -384,7 +310,7 @@ function RatiosForm({
         <MatrixEditor
           {...tables}
           idOf={idOf}
-          marked={marks.cells}
+          marked={save.marks.cells}
           onChange={(cell, value) =>
             change((shown) => ({
               ...shown,
@@ -393,51 +319,83 @@ function RatiosForm({
           }
         />
       </Card>
-      <Card style={FOOTER} size="small">
-        <Flex vertical gap={12}>
-          {failure === undefined ? null : (
-            <Alert
-              type={failure.kind === 'unknown' ? 'warning' : 'error'}
-              showIcon
-              message={t.failures[failure.kind]}
-              description={
-                lines.length === 0 ? undefined : lines.map((line) => <div key={line}>{line}</div>)
-              }
-              action={
-                stale ? (
-                  <Button size="small" onClick={onReload}>
-                    {t.reload}
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
-          <Flex wrap align="center" gap={8}>
-            <div role="status">{status}</div>
-            <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
-              <Button
-                autoInsertSpace={false}
-                disabled={disabled || changed === 0}
-                onClick={() => {
-                  setForm(start);
-                  showFailure(undefined);
-                }}
-              >
+      <SaveBar save={save} onReload={onReload} />
+    </Flex>
+  );
+}
+
+/** How the last save went, and what can be done about it. */
+function SaveBar({
+  save,
+  onReload,
+}: {
+  readonly save: Autosave;
+  readonly onReload: () => void;
+}): ReactElement {
+  const { failure, fault, doing, done, changed, stale } = save;
+  let status: ReactElement | null = null;
+  if (doing !== undefined)
+    status = <Typography.Text type="secondary">{t.doing[doing]}</Typography.Text>;
+  else if (fault !== undefined)
+    status = <Typography.Text type="danger">{t.faults[fault]}</Typography.Text>;
+  else if (changed > 0 && !stale)
+    status = <Typography.Text type="secondary">{t.changed(changed)}</Typography.Text>;
+  else if (done === undefined && failure === undefined)
+    status = <Typography.Text type="secondary">{t.idle}</Typography.Text>;
+  const nothingChanged = failure?.kind === 'failed' || failure?.kind === 'problems';
+  return (
+    <Card style={FOOTER} size="small">
+      <Flex vertical gap={12}>
+        {failure === undefined ? null : (
+          <Alert
+            type={failure.kind === 'unknown' ? 'warning' : 'error'}
+            showIcon
+            message={
+              failure.doing === 'undo' && nothingChanged ? t.undoFailed : t.failures[failure.kind]
+            }
+            description={
+              failure.lines.length === 0
+                ? undefined
+                : failure.lines.map((line) => <div key={line}>{line}</div>)
+            }
+            action={
+              stale ? (
+                <Button size="small" onClick={onReload}>
+                  {t.reload}
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+        <Flex wrap align="center" gap={8} style={{ minHeight: 32 }}>
+          <Flex wrap role="status" gap={12}>
+            {done === undefined ? null : (
+              <Typography.Text type="success">
+                {changed > 0 ? t.doneBefore : t.done[done]}
+              </Typography.Text>
+            )}
+            {status}
+          </Flex>
+          <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
+            {save.canDiscard ? (
+              // Pressing it must not leave the field first: that would save what is being given up.
+              <Button onMouseDown={(event) => event.preventDefault()} onClick={save.discard}>
+                {t.discard}
+              </Button>
+            ) : null}
+            {save.canRetry ? (
+              <Button type="primary" onClick={save.retry}>
+                {t.retry}
+              </Button>
+            ) : null}
+            {save.canUndo ? (
+              <Button autoInsertSpace={false} onClick={save.undo}>
                 {t.undo}
               </Button>
-              <Button
-                type="primary"
-                autoInsertSpace={false}
-                loading={saving}
-                disabled={disabled || changed === 0 || fault !== undefined}
-                onClick={() => void save()}
-              >
-                {saving ? t.saving : t.save}
-              </Button>
-            </Flex>
+            ) : null}
           </Flex>
         </Flex>
-      </Card>
-    </Flex>
+      </Flex>
+    </Card>
   );
 }

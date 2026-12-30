@@ -1,6 +1,6 @@
-// 可改的两张表：平台预留与比例矩阵。改过的格子浅底色并写原值；间推关闭时间推格置灰、按 0 算，
+// 可改的两块：平台预留（一个平台一张卡片）与比例矩阵。改过的格子浅底色并写原值；间推关闭时间推格置灰、按 0 算，
 // 原来填的留着，再打开就回来。
-import { Flex, Table, theme, type TableColumnType, type TableColumnsType } from 'antd';
+import { Card, Flex, Table, theme, type TableColumnType, type TableColumnsType } from 'antd';
 import type { ReactElement } from 'react';
 import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import {
@@ -47,6 +47,8 @@ export interface EditorTableProps {
   readonly disabled: boolean;
   /** `id` of the input of a platform's reserve or of a cell. */
   readonly idOf: (key: string) => string;
+  /** An input was left. */
+  readonly onLeave: () => void;
 }
 
 export interface ReserveEditorProps extends EditorTableProps {
@@ -55,6 +57,8 @@ export interface ReserveEditorProps extends EditorTableProps {
   readonly onChange: (platform: string, value: string) => void;
 }
 
+/** Three cards fit in a row at 1280. */
+const RESERVE_WIDTH = 240;
 const DIGITS = { fontVariantNumeric: 'tabular-nums' } as const;
 
 export function ReserveEditor({
@@ -65,49 +69,37 @@ export function ReserveEditor({
   idOf,
   marked,
   onChange,
+  onLeave,
 }: ReserveEditorProps): ReactElement {
   const { token } = theme.useToken();
-  const changeAt = (platform: string) =>
-    base && changeOf(reserveText(form, platform), reserveOf(base, platform));
-  const columns: TableColumnsType<{ readonly platform: string }> = [
-    {
-      key: 'platform',
-      title: t.editReserves.columns.platform,
-      width: 96,
-      rowScope: 'row',
-      render: (_, { platform }) => platformLabel(platform),
-    },
-    {
-      key: 'percent',
-      title: t.editReserves.columns.percent,
-      onCell: ({ platform }) =>
-        changeAt(platform) === undefined ? {} : { style: { background: token.colorInfoBg } },
-      render: (_, { platform }) => {
-        const change = changeAt(platform);
-        return (
-          <PercentInput
-            id={idOf(platform)}
-            name={t.editReserves.name(platformLabel(platform))}
-            value={reserveText(form, platform)}
-            disabled={disabled}
-            marked={marked.has(platform)}
-            suffix="%"
-            note={change === undefined ? undefined : t.matrix.original(change.from)}
-            onChange={(value) => onChange(platform, value)}
-          />
-        );
-      },
-    },
-  ];
   return (
-    <Table<{ readonly platform: string }>
-      size="middle"
-      rowKey="platform"
-      aria-label={t.ratios.reserveTitle}
-      columns={columns}
-      dataSource={platforms.map((platform) => ({ platform }))}
-      pagination={false}
-    />
+    <Flex wrap gap={16}>
+      {platforms.map((platform) => {
+        const value = reserveText(form, platform);
+        const change = base && changeOf(value, reserveOf(base, platform));
+        return (
+          <Card
+            key={platform}
+            size="small"
+            title={platformLabel(platform)}
+            style={{ width: RESERVE_WIDTH, border: `1px solid ${token.colorBorder}` }}
+            styles={change === undefined ? {} : { body: { background: token.colorInfoBg } }}
+          >
+            <PercentInput
+              id={idOf(platform)}
+              name={t.editReserves.name(platformLabel(platform))}
+              value={value}
+              disabled={disabled}
+              marked={marked.has(platform)}
+              suffix="%"
+              note={change === undefined ? undefined : t.matrix.original(change.from)}
+              onChange={(next) => onChange(platform, next)}
+              onLeave={onLeave}
+            />
+          </Card>
+        );
+      })}
+    </Flex>
   );
 }
 
@@ -133,6 +125,7 @@ export function MatrixEditor({
   idOf,
   marked,
   onChange,
+  onLeave,
 }: MatrixEditorProps): ReactElement {
   const { token } = theme.useToken();
   const column = (cell: Pick<RatioCell, 'level' | 'role'>): TableColumnType<EditRow> => {
@@ -169,6 +162,7 @@ export function MatrixEditor({
             marked={marked.has(key)}
             note={change === undefined ? undefined : t.matrix.original(change.from)}
             onChange={(value) => onChange(at, value)}
+            onLeave={onLeave}
           />
         );
       },

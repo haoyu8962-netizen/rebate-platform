@@ -10,6 +10,8 @@ export interface PercentInputProps {
   readonly name: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** The field was left or Enter pressed; what `onChange` said comes first. */
+  readonly onLeave: () => void;
   readonly disabled: boolean;
   /** Part of a problem that is described elsewhere. */
   readonly marked?: boolean;
@@ -30,6 +32,7 @@ export function PercentInput({
   name,
   value,
   onChange,
+  onLeave,
   disabled,
   marked = false,
   suffix,
@@ -42,6 +45,13 @@ export function PercentInput({
   const small = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const bpText = bpTextOf(value);
   const invalid = error !== undefined || marked;
+  // `5` becomes `5.00` once the field is left; text that is no percentage stays as typed.
+  const leave = (typed: string): void => {
+    const last = readPercent(typed);
+    const text = last.kind === 'value' ? percentInputOf(Number(last.bp)) : typed;
+    if (text !== typed) onChange(text);
+    onLeave();
+  };
   return (
     <Flex vertical gap={4}>
       <Input
@@ -55,13 +65,8 @@ export function PercentInput({
         disabled={disabled}
         {...(suffix === undefined ? {} : { suffix })}
         onChange={(event) => onChange(event.target.value)}
-        // `5` becomes `5.00` once the field is left; text that is no percentage stays as typed.
-        onBlur={(event) => {
-          const left = readPercent(event.target.value);
-          if (left.kind !== 'value') return;
-          const text = percentInputOf(Number(left.bp));
-          if (text !== event.target.value) onChange(text);
-        }}
+        onPressEnter={(event) => leave(event.currentTarget.value)}
+        onBlur={(event) => leave(event.target.value)}
       />
       <Flex vertical id={helpId}>
         {error === undefined ? null : (
