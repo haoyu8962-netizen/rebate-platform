@@ -641,7 +641,7 @@ claude_child_env() {
 resolve_worktree() {
   [ -n "$TASK" ] || return 0
   WT="${WT_ARG:-$RUNS/worktrees/$TASK}"
-  [ -d "$WT" ] || return 0
+  # No `[ -d ]` first: it reads the path as the file system does, which is the second reading.
   WT_REAL="$(CDPATH='' cd "$WT" 2>/dev/null && pwd -P)" || WT_REAL=''
 }
 
