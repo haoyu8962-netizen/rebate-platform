@@ -1,7 +1,7 @@
 {
   "task": "CT-06zzzzzzzzf",
-  "risk_note": "CT-06zzzzzzzzf（guard-change，ops/approvals.yaml 第 311 条）。只改 tools/agent 的评审与写测包装脚本、提示词与说明，评审通过的门槛不变：启动模型前先用可信根的校验器试一份最小产出；可信根与被审工作树是同一目录时，codex-run.sh 在执行该目录任何脚本之前拒绝，dispatch.sh 在认领与计数之前拒绝；评审上下文按台账写明实现方与写测方，通用评审加查行为标准的测试会不会红；na 项不引位置；post-run.sh 的越界判定改用 CI 的同一函数。校验器、tools/guard 与必过检查未改，不涉及金额计算与订单归属。主会话（Claude Fable 5.2）统筹，Claude Opus 5.6 子代理实现并写源码旁单测，每轮修正后由另一个 Opus 5.6 子代理只读复核（不算独立评审，未列入 reviews）。台账 tester: none，没有新增规则测试，spec_commit 取分出点即主干提交。改了一块已登记的冻结用例（参数化，两行），由实现方自己改，没有另一家改写，也没有单独的 spec-test 评审。实际运行过的：测试机隔离容器 --tests 模式第 5 次在 d1ff76c1a 上 3 个文件 157 条通过，不是整套 verify；冻结块的对照运行见 modify_existing。没有验证的：新增的拒绝路径没有用真实模型调用走过，单测用的是假 codex；没有跑 pnpm verify:fast 全套，整套验证以本 PR 的必过 CI 为准。",
-  "spec_commit": "927ee0799218e481c585d8c4c838b8df98917954",
+  "risk_note": "CT-06zzzzzzzzf（guard-change，ops/approvals.yaml 第 312 条）。只改 tools/agent 的评审与写测包装脚本、提示词与说明，评审通过的门槛不变：启动模型前先用可信根的校验器试一份最小产出；可信根与被审工作树是同一目录时，codex-run.sh 在执行该目录任何脚本之前拒绝，dispatch.sh 在认领与计数之前拒绝；评审上下文按台账写明实现方与写测方，通用评审加查行为标准的测试会不会红；na 项不引位置；post-run.sh 的越界判定改用 CI 的同一函数。校验器、tools/guard 与必过检查未改，不涉及金额计算与订单归属。主会话（Claude Fable 5.2）统筹，Claude Opus 5.6 子代理实现并写源码旁单测，每轮修正后由另一个 Opus 5.6 子代理只读复核（不算独立评审，未列入 reviews）。台账 tester: none，没有新增规则测试，spec_commit 取并入分支的主干提交。改了一块已登记的冻结用例（参数化，两行），由实现方自己改，没有另一家改写，也没有单独的 spec-test 评审。实际运行过的：测试机隔离容器 --tests 模式第 5 次在 d1ff76c1a 上 3 个文件 157 条通过，不是整套 verify；冻结块的对照运行见 modify_existing。没有验证的：新增的拒绝路径没有用真实模型调用走过，单测用的是假 codex；没有跑 pnpm verify:fast 全套，整套验证以本 PR 的必过 CI 为准。评审之后把主干并入分支（主干在 ops/approvals.yaml 的同一位置给另一任务记了第 311 条，本任务的记录改为第 312 条），tools/agent 下的文件与那块冻结用例的内容同评审头；台账的逐行登记、批准记录编号与本证据文件都在评审之后提交，评审没有看过。并入更早一版主干后的同一组改动另在测试机跑过一次（第 9 次，3 个文件 157 条通过，那个提交不在本分支上）；并入后的头提交没有在测试机上重跑，以本 PR 的必过检查为准。",
+  "spec_commit": "a9882aa9e8ce34c311281dc446d76203a356cb7e",
   "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
   "red_tests": [],
   "runs": [],
@@ -54,7 +54,7 @@
     "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
     "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
     "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
-    "test/spec": "ca23d180ec33b8b68e94c95f83e2df5de56eadf5",
+    "test/spec": "c5d7f2dc8eaf255391f8b12c0be8e15a9d3b9ff8",
     "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
   },
   "longrun": {
