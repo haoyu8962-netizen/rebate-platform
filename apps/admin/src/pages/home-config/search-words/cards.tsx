@@ -7,7 +7,7 @@ import {
   PlusOutlined,
 } from '@ant-design/icons';
 import { Alert, Button, Card, Flex, Form, Input, Typography, theme } from 'antd';
-import { useId, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { searchWordsTexts as t } from '../../../texts/search.ts';
 import { under } from '../slots/convert.ts';
 import { Field, inputProps } from '../slots/Field.tsx';
@@ -206,17 +206,34 @@ function CardFrame({
   readonly card: Omit<SettingCard<unknown>, 'draft' | 'errors' | 'edit'>;
   readonly children: ReactNode;
 }): ReactElement {
+  const body = useRef<HTMLDivElement>(null);
+  const { stops } = card;
+  // As SlotDrawer: the first marked field is only known once the errors are drawn.
+  useEffect(() => {
+    // jsdom has no scrollIntoView.
+    if (stops > 0)
+      body.current
+        ?.querySelector<HTMLElement>('[data-error]')
+        ?.scrollIntoView?.({ block: 'center' });
+  }, [stops]);
   return (
     <Card
       size="small"
       title={title}
       extra={
-        <Button type="primary" disabled={card.busy || !card.dirty} onClick={() => void card.save()}>
+        <Button
+          type="primary"
+          // The icon has a name of its own, also while it fades out after the save.
+          aria-label={save}
+          loading={card.saving}
+          disabled={card.busy || !card.dirty}
+          onClick={() => void card.save()}
+        >
           {save}
         </Button>
       }
     >
-      <Flex vertical gap={12} align="stretch">
+      <Flex vertical gap={12} align="stretch" ref={body}>
         <Typography.Text type="secondary">{hint}</Typography.Text>
         {card.notice === undefined ? null : (
           <NoticeBar
@@ -314,7 +331,8 @@ function WordInput({
 }): ReactElement {
   const errorId = useId();
   return (
-    <Flex vertical gap={4} style={{ width: 280, flex: 'none' }}>
+    // Wide enough to show the longest word allowed, 20 Chinese characters.
+    <Flex vertical gap={4} style={{ width: 320, flex: 'none' }} data-error={error}>
       <Input
         aria-label={label}
         placeholder={label}

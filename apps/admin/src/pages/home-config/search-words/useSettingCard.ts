@@ -2,7 +2,8 @@
 // card's own value and version are taken from an answer, so the input of the other cards stays.
 // 20902 → read again, the draft is kept and the value online is shown, saving again is up to the
 // operator; an unknown result → read again and compared, never resent; 20001 → each path at its
-// row and in the notice, where an edit drops the lines that name a row.
+// row and in the notice, where an edit drops the lines that name a row. A save stopped by the local
+// checks gives the same notice, whose places are the errors still marked.
 import { useDataProvider } from '@refinedev/core';
 import { useRef, useState } from 'react';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
@@ -24,6 +25,8 @@ export interface CardNotice {
   /** The value online now; empty = not set. */
   readonly live?: readonly string[];
   readonly reload?: boolean;
+  /** The local checks stopped the save: shown with the places of `errors`, while there are any. */
+  readonly checked?: boolean;
 }
 
 export interface SettingCard<Draft> {
@@ -31,6 +34,10 @@ export interface SettingCard<Draft> {
   readonly errors: FieldErrors;
   readonly notice: CardNotice | undefined;
   readonly busy: boolean;
+  /** Busy with a save, not with reading again. */
+  readonly saving: boolean;
+  /** How often a save was stopped by the local checks. */
+  readonly stops: number;
   readonly dirty: boolean;
   /** Takes the new draft; `touched` = the row whose errors no longer hold, all rows without it. */
   readonly edit: (draft: Draft, touched?: string) => void;
@@ -51,6 +58,16 @@ function afterEdit(notice: CardNotice | undefined): CardNotice | undefined {
   return places.length === 0 ? undefined : { ...notice, places };
 }
 
+/** Lines of the notice for the local checks; every place is also marked in the form. */
+const MAX_PLACES = 5;
+
+function checkedNotice(notice: CardNotice, places: readonly string[]): CardNotice | undefined {
+  if (places.length === 0) return undefined;
+  const lines = places.slice(0, MAX_PLACES);
+  if (places.length > MAX_PLACES) lines.push(t.errors.morePlaces(places.length - MAX_PLACES));
+  return { ...notice, places: lines.map((text) => ({ text, atRow: true })) };
+}
+
 export function useSettingCard<Draft>(
   spec: CardSpec<Draft>,
   initial: SearchSettings,
@@ -67,11 +84,12 @@ export function useSettingCard<Draft>(
   const [draft, setDraft] = useState(saved.draft);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<CardNotice>();
-  const [busy, setBusy] = useState(false);
+  const [stops, setStops] = useState(0);
+  const [busy, setBusy] = useState<'save' | 'reload'>();
   const busyRef = useRef(false);
 
-  const hold = (value: boolean) => {
-    busyRef.current = value;
+  const hold = (value: 'save' | 'reload' | undefined) => {
+    busyRef.current = value !== undefined;
     setBusy(value);
   };
   const custom = () => {
@@ -137,8 +155,12 @@ export function useSettingCard<Draft>(
     const found = spec.check(draft);
     setErrors(found);
     setNotice(undefined);
-    if (Object.keys(found).length > 0) return;
-    hold(true);
+    if (Object.keys(found).length > 0) {
+      setNotice({ type: 'error', text: t.errors.invalid, checked: true });
+      setStops((count) => count + 1);
+      return;
+    }
+    hold('save');
     const sent = spec.valueOf(draft);
     try {
       const { data } = await custom()<SearchSettings>({
@@ -153,39 +175,46 @@ export function useSettingCard<Draft>(
     } catch (cause) {
       await refused(cause, sent);
     } finally {
-      hold(false);
+      hold(undefined);
     }
   };
 
   const reload = async (): Promise<void> => {
     if (busyRef.current) return;
-    hold(true);
+    hold('reload');
     const now = await reread();
     setNotice(
       now === undefined
         ? { type: 'error', text: t.errors.rereadFailed, reload: true }
         : { type: 'info', text: t.errors.reread, live: spec.describe(now) },
     );
-    hold(false);
+    hold(undefined);
   };
 
   return {
     draft,
     errors,
-    notice,
-    busy,
+    notice: notice?.checked === true ? checkedNotice(notice, spec.placesOf(errors, draft)) : notice,
+    busy: busy !== undefined,
+    saving: busy === 'save',
+    stops,
     dirty:
       !sameValue(spec.rawOf(draft), saved.value) && !sameValue(spec.valueOf(draft), saved.value),
     edit: (next, touched) => {
       setDraft(next);
       setNotice(afterEdit);
-      setErrors((all) =>
-        touched === undefined
-          ? {}
-          : Object.fromEntries(
-              Object.entries(all).filter(([key]) => !key.startsWith(`${touched}.`)),
-            ),
-      );
+      setErrors((all) => {
+        if (touched === undefined) return {};
+        // The text of another row may name this one by its number (a duplicate): as it is now.
+        const now = spec.check(next);
+        return Object.fromEntries(
+          Object.entries(all).flatMap(([key, text]) => {
+            if (key.startsWith(`${touched}.`)) return [];
+            const current = text === t.check.refused ? text : now[key];
+            return current === undefined ? [] : [[key, current]];
+          }),
+        );
+      });
     },
     save,
     reload,

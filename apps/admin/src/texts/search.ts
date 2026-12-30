@@ -69,13 +69,14 @@ export const searchWordsTexts = {
   },
   /** 跳转目标控件在这里的说明：没有 JSON 编辑框，固定入口也可以填。 */
   target: {
-    route: '页面代号由开发提供；页面还需要参数的，请先找开发确认',
+    route: '页面代号由开发提供；需要参数的页面在这里填不了（已存的参数会原样保留）',
     raw: '这里改不了，保存时会原样保留',
   },
   check: {
     required: '请填写，不能只有空格',
     tooLong: (max: number): string => `最多 ${max} 个字`,
     duplicate: (n: number): string => `与第 ${n} 个热词重复`,
+    duplicateKeyword: (n: number): string => `与第 ${n} 条的关键词重复`,
     param: '这个参数不对，这里改不了；请换选其他页面，或删掉这条重新添加',
     refused: '这一项没有通过校验，请修改',
   },
@@ -93,6 +94,8 @@ export const searchWordsTexts = {
     reread: '已读取线上内容，你的输入还在，请核对后再决定是否保存。',
     rereadFailed: '线上内容读取失败，请稍后再试。',
     invalid: '校验失败，请修改以下位置：',
+    /** 位置太多时最后一行。 */
+    morePlaces: (n: number): string => `另有 ${n} 处，已在下面标出`,
     invalidNoFields: '校验失败，请检查内容后重试。',
     located: (place: string, path: string): string => `${place}（${path}）`,
     rateLimited: '操作太频繁，请稍后再试。',

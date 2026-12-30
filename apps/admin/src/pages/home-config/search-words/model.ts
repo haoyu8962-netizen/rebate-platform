@@ -30,6 +30,8 @@ export interface CardSpec<Draft> {
   /** The value as it is sent. */
   readonly valueOf: (draft: Draft) => unknown;
   readonly check: (draft: Draft) => FieldErrors;
+  /** The places of `errors` in the order of the card, named by their row numbers in `draft`. */
+  readonly placesOf: (errors: FieldErrors, draft: Draft) => readonly string[];
   /** The place of a `data.fields` path in the draft that was sent. */
   readonly locate: (path: string, draft: Draft) => { key: string; place: string } | undefined;
   /** The value online, as lines to read. */
@@ -77,6 +79,10 @@ export const HOT_WORDS: CardSpec<readonly WordRow[]> = {
     });
     return errors;
   },
+  placesOf: (errors, rows) =>
+    rows.flatMap(({ key }, index) =>
+      errors[`${key}.text`] === undefined ? [] : [t.hotWords.label(index + 1)],
+    ),
   locate: (path, rows) => {
     const index = Number(/^hot_words\.(\d+)(?:\.|$)/.exec(path)?.[1] ?? -1);
     const row = rows[index];
@@ -99,6 +105,7 @@ export const DEFAULT_WORD: CardSpec<string> = {
     const problem = text.trim() === '' ? undefined : wordProblem(text);
     return problem === undefined ? {} : { [DEFAULT_WORD_KEY]: problem };
   },
+  placesOf: (errors) => (errors[DEFAULT_WORD_KEY] === undefined ? [] : [t.defaultWord.label]),
   locate: (path) =>
     path === 'default_word' ? { key: DEFAULT_WORD_KEY, place: t.defaultWord.label } : undefined,
   describe: ({ default_word: word }) => (word === null ? [] : [word]),
@@ -129,13 +136,24 @@ export const KEYWORD_ROUTES: CardSpec<readonly RouteRow[]> = {
   valueOf: (rows) => rows.map(({ keyword, target }) => ({ keyword: keyword.trim(), target })),
   check: (rows) => {
     const errors: Record<string, string> = {};
-    for (const { key, keyword, target } of rows) {
-      const word = wordProblem(keyword);
-      if (word !== undefined) errors[`${key}.keyword`] = word;
+    // The App matches the trimmed input ignoring case (contracts SearchKeywordRoute).
+    const words = rows.map(({ keyword }) => keyword.trim().toLowerCase());
+    rows.forEach(({ key, keyword, target }, index) => {
+      const first = words.indexOf(keyword.trim().toLowerCase());
+      const problem =
+        wordProblem(keyword) ?? (first < index ? t.check.duplicateKeyword(first + 1) : undefined);
+      if (problem !== undefined) errors[`${key}.keyword`] = problem;
       Object.assign(errors, targetErrorsOf(key, target));
-    }
+    });
     return errors;
   },
+  placesOf: (errors, rows) =>
+    rows.flatMap(({ key }, index) => [
+      ...(errors[`${key}.keyword`] === undefined ? [] : [t.routes.keywordOf(index + 1)]),
+      ...(Object.keys(errors).some((path) => path.startsWith(`${key}.target`))
+        ? [t.routes.targetOf(index + 1)]
+        : []),
+    ]),
   locate: (path, rows) => {
     const found = /^keyword_routes\.(\d+)(?:\.(target)?|$)/.exec(path);
     const index = Number(found?.[1] ?? -1);

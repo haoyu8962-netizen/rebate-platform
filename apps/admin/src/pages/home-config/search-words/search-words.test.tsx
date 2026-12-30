@@ -46,7 +46,7 @@ interface Call {
 }
 let online: SearchSettings;
 let calls: Call[];
-let onWrite: (call: Call) => Response;
+let onWrite: (call: Call) => Response | Promise<Response>;
 
 const answer = (data: unknown, code = 0, status = 200): Response =>
   Response.json({ code, msg: '', data, trace_id: 't' }, { status });
@@ -443,4 +443,111 @@ it('[AC-F1-17a#14] 跳转目标被退回（20001）标在对应行的跳转那�
     { key: 'a', keyword: 'x', target: { route: 'Rules', params: { extra: '1' } } },
   ]);
   expect(problems).toEqual({ 'a.target.params.extra': t.check.param });
+});
+
+it('[AC-F1-17a#15] 本地校验没过：卡片顶部列出第几条的哪一项，第一处出错的字段滚到可视区；提示随逐行红字一起消失', async () => {
+  const scrolled: (string | null)[] = [];
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    value(this: Element) {
+      scrolled.push(this.getAttribute('data-error'));
+    },
+  });
+  try {
+    await open();
+    await press(t.routes.add);
+    await type(rowOf(2).getByLabelText(t.routes.keyword), ' ');
+    await press(t.routes.save);
+    expect(screen.getByText(t.errors.invalid)).toBeTruthy();
+    const places = () =>
+      [...document.querySelectorAll('.ant-alert li')].map((line) => line.textContent);
+    expect(places()).toEqual([t.routes.keywordOf(2), t.routes.keywordOf(3), t.routes.targetOf(3)]);
+    expect(scrolled).toEqual([t.check.required]);
+
+    // Row 3 becomes row 2 and keeps its marks: the places go by the rows as they are now.
+    await press(t.routes.remove(2));
+    expect(places()).toEqual([t.routes.keywordOf(2), t.routes.targetOf(2)]);
+    await press(t.routes.save);
+    expect(scrolled).toHaveLength(2);
+    await type(rowOf(2).getByLabelText(t.routes.keyword), 'new');
+    expect(places()).toEqual([]);
+    expect(screen.queryByText(t.errors.invalid)).toBeNull();
+
+    await type(field(t.hotWords.label(2)), '');
+    await press(t.hotWords.save);
+    expect(places()).toEqual([t.hotWords.label(2)]);
+    await type(field(t.hotWords.label(1)), 'other');
+    expect(places()).toEqual([]);
+    await type(field(t.defaultWord.label), 'x'.repeat(21));
+    await press(t.defaultWord.save);
+    expect(places()).toEqual([t.defaultWord.label]);
+    expect(scrolled.slice(2)).toEqual([t.check.required, t.check.tooLong(20)]);
+    await type(field(t.defaultWord.label), 'x');
+    expect(places()).toEqual([]);
+    expect(writes()).toHaveLength(0);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  }
+});
+
+it('[AC-F1-17a#16] 出错的位置很多时，顶部提示只列前 5 处和剩下的数量', async () => {
+  online = {
+    ...SETTINGS,
+    hot_words: Array.from({ length: 7 }, (_, index) => ({ text: `word${index}` })),
+  };
+  await open();
+  for (let n = 1; n <= 7; n += 1) await type(field(t.hotWords.label(n)), '');
+  await press(t.hotWords.save);
+  expect([...document.querySelectorAll('.ant-alert li')].map((line) => line.textContent)).toEqual([
+    ...[1, 2, 3, 4, 5].map((n) => t.hotWords.label(n)),
+    t.errors.morePlaces(2),
+  ]);
+});
+
+it('[AC-F1-17a#17] 关键词去首尾空格、不分大小写查重：标在后面那条，不发请求；已存的重复照样显示；改动另一条后重新判断', async () => {
+  const [rank, page] = SETTINGS.keyword_routes;
+  online = {
+    ...SETTINGS,
+    keyword_routes: [rank!, page!, { ...page!, keyword: ' RANK ' }, { ...page!, keyword: 'Page' }],
+  };
+  await open();
+  const keyword = (n: number) => rowOf(n).getByLabelText<HTMLInputElement>(t.routes.keyword);
+  expect(keyword(3).value).toBe(' RANK ');
+  expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+  await type(rowOf(2).getByLabelText(target.names['url']!), `${URL_OF_PAGE}/b`);
+  await press(t.routes.save);
+  expect(rowOf(3).getByText(t.check.duplicateKeyword(1))).toBeTruthy();
+  expect(rowOf(4).getByText(t.check.duplicateKeyword(2))).toBeTruthy();
+  expect(keyword(1).getAttribute('aria-invalid')).toBeNull();
+  expect(writes()).toHaveLength(0);
+
+  // Row 1 goes: row 3 repeats nothing any more, and row 4 repeats what is now row 1.
+  await press(t.routes.remove(1));
+  await waitFor(() => expect(keyword(2).getAttribute('aria-invalid')).toBeNull());
+  expect(rowOf(3).getByText(t.check.duplicateKeyword(1))).toBeTruthy();
+  await type(keyword(3), 'other');
+  await press(t.routes.save);
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(
+    (writes()[0]!.body!['keyword_routes'] as SearchSettings['keyword_routes']).map(
+      (route) => route.keyword,
+    ),
+  ).toEqual(['page', 'RANK', 'other']);
+});
+
+it('[AC-F1-17a#18] 保存进行中，只有这张卡的保存按钮显示加载状态', async () => {
+  await open();
+  await type(field(t.hotWords.label(1)), 'other');
+  let finish: (response: Response) => void = () => {};
+  onWrite = () =>
+    new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+  const loading = (name: string) => button(name).classList.contains('ant-btn-loading');
+  expect(loading(t.hotWords.save)).toBe(false);
+  await press(t.hotWords.save);
+  await waitFor(() => expect(loading(t.hotWords.save)).toBe(true));
+  expect(loading(t.defaultWord.save)).toBe(false);
+  await act(async () => finish(answer(online)));
+  await waitFor(() => expect(loading(t.hotWords.save)).toBe(false));
 });

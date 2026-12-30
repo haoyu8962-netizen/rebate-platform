@@ -13,7 +13,7 @@ const t = homeConfigTexts.slots;
 export interface FieldProps {
   readonly label: string;
   readonly required?: boolean;
-  /** Also written on the element as `data-error`, for SlotDrawer to find it. */
+  /** Also written on the element as `data-error`, for SlotDrawer and the search words cards to find it. */
   readonly error?: string | undefined;
   readonly hint?: string | undefined;
   /** `describedBy` is there while an error shows. */
