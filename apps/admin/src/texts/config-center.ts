@@ -73,6 +73,8 @@ export const configCenterTexts = {
   systemInit: '系统初始化',
   dash: '—',
   builtinDefault: '使用内置默认值',
+  /** Current value of an unset key of baseFlagKeys; short enough for the list's 当前值 column. */
+  baseFlagUnset: '沿用基础配置',
   emptyList: '空列表',
   booleanOn: '开启',
   booleanOff: '关闭',
@@ -343,6 +345,13 @@ export const configCenterTexts = {
   },
   /** Values the owner has yet to confirm (08): marked 取值待确认. */
   pendingOwnerKeys: ['withdraw.payee_daily_count'] as readonly string[],
+  /** F1-02zzzj: switches that follow features.flags while unset (see flagUnsetNote). */
+  baseFlagKeys: [
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
+  ] as readonly string[],
   countKeys: [
     'withdraw.daily_count_per_user',
     'withdraw.monthly_count_per_user',

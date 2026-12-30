@@ -205,9 +205,12 @@ function json(value: unknown): string {
   return JSON.stringify(value) ?? t.dash;
 }
 
-/** Readable form of a value of the row; null = never written (the built-in default applies). */
+/**
+ * Readable form of a value of the row; null = never written: the built-in default applies, or for
+ * the switches of baseFlagKeys the same-named entry of the base configuration.
+ */
 export function valueLabel(row: ConfigRow, value: unknown): string {
-  if (value === null) return t.builtinDefault;
+  if (value === null) return t.baseFlagKeys.includes(row.key) ? t.baseFlagUnset : t.builtinDefault;
   if (isMoney(row)) return moneyLabel(value) ?? json(value);
   if (typeof value === 'number') {
     const unit = unitOf(row.key);

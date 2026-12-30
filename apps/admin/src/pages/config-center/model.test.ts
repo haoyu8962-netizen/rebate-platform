@@ -17,6 +17,7 @@ import {
   type ConfigRow,
   type FieldValue,
 } from './model.ts';
+import { detailsOf } from './write.ts';
 
 function row(key: string, patch: Partial<ConfigRow> = {}): ConfigRow {
   return {
@@ -304,4 +305,26 @@ it('[AC-F1-02zzzj#u9] the four switches say an unset one follows the base config
     );
     expect(text, key).not.toContain('未设置 =');
   }
+});
+
+it('[AC-F1-02zzzj#u10] an unset one of the four switches reads 沿用基础配置, in the change summary too; a set one reads as before', () => {
+  for (const key of ['ui.grayscale', ...CLIPBOARD_KEYS]) {
+    const unset = row(key, { value: null, value_type: 'boolean', version: 0 });
+    expect(valueLabel(unset, null), key).toBe('沿用基础配置');
+    expect(valueLabel(unset, true), key).toBe('开启');
+    expect(valueLabel(unset, false), key).toBe('关闭');
+    const edit = { kind: 'edit', row: unset, value: false, reason: 'r' } as const;
+    expect(detailsOf(edit), key).toEqual([`${key}：沿用基础配置 → 关闭`]);
+  }
+});
+
+it('[AC-F1-02zzzj#u11] any other unset item still reads 使用内置默认值', () => {
+  for (const key of [
+    'earnings.dashboard.enabled',
+    'withdraw.payee_daily_count',
+    'kf',
+    'help_links',
+    'clipboard.enabled.other',
+  ])
+    expect(valueLabel(row(key, { value: null, version: 0 }), null), key).toBe('使用内置默认值');
 });
