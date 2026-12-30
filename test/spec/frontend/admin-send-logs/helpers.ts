@@ -34,7 +34,6 @@ export const EMPTY = /暂无|没有符合条件/;
 export const LOAD_FAILED = /失败|出错|错误/;
 
 const BEIJING_MS = 8 * 3_600_000;
-const MINUTE_MS = 60_000;
 const sessions: AdminAuthProvider[] = [];
 
 /** Unmounts the shell, signs out and puts the real clock and address back. */
@@ -207,22 +206,23 @@ export function shownRange(): string[] {
   return boxes.map((box) => box.value);
 }
 
-/** Types one end of 创建时间, given to the second and cut to what the box holds. */
+/** Types one end of 创建时间, to the second. */
 async function typeTime(index: 0 | 1, text: string): Promise<void> {
-  const width = shownRange()[index]!.length;
-  expect([10, 16, 19], 'the box shows a day or a time by default').toContain(width);
+  expect(shownRange()[index], 'the box holds a time to the second').toMatch(
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+  );
   const box = inputsOf(FILTER.range)[index]!;
   await act(async () => {
     fireEvent.focus(box);
     fireEvent.mouseDown(box);
-    fireEvent.change(box, { target: { value: text.slice(0, width) } });
+    fireEvent.change(box, { target: { value: text } });
   });
   await act(async () => {
     fireEvent.keyDown(box, { key: 'Enter', code: 'Enter', keyCode: 13 });
     fireEvent.blur(box);
   });
   await settle();
-  expect(inputsOf(FILTER.range)[index]!.value).toBe(text.slice(0, width));
+  expect(inputsOf(FILTER.range)[index]!.value).toBe(text);
 }
 export async function typeRange(start: string, end: string): Promise<void> {
   await typeTime(0, start);
@@ -279,25 +279,30 @@ export async function chooseTemplate(code: string, name: string): Promise<void> 
 // ---- requests ----------------------------------------------------------------------------------
 
 /** The instant of a time sent in a query: ISO 8601 with Z or an offset. */
-export function instant(value: string | undefined): number {
+function instant(value: string | undefined): number {
   expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/);
   return Date.parse(value!);
 }
 
+/** `from` and `to` of a read are exactly these two instants, however they are written. */
+function expectInstants(query: Record<string, string>, from: number, to: number): void {
+  const sent = `sent ${query['from']} – ${query['to']}`;
+  expect([instant(query['from']), instant(query['to'])], sent).toEqual([from, to]);
+}
+
+/** A read covers `from` up to, not including, `to` (Beijing `YYYY-MM-DD HH:mm:ss`). */
+export function expectRange(query: Record<string, string>, from: string, to: string): void {
+  const beijing = (text: string) => Date.parse(`${text.replace(' ', 'T')}+08:00`);
+  expectInstants(query, beijing(from), beijing(to));
+}
+
 /**
- * `from` / `to` are the last seven days at `now`: the last seven Beijing days, today included, or
- * the 7 × 24 hours up to now (to the minute).
+ * A read covers the seven Beijing days at `now`, today included: from 00:00:00 six days ago up to,
+ * not including, 00:00:00 tomorrow. The two ends are checked as a pair; no other window counts.
  */
 export function expectLastSevenDays(query: Record<string, string>, now: string): void {
-  const at = Date.parse(now);
-  const from = instant(query['from']);
-  const to = instant(query['to']);
-  const midnight = Math.floor((at + BEIJING_MS) / DAY_MS) * DAY_MS + DAY_MS - BEIJING_MS;
-  const near = (value: number, wanted: number) => Math.abs(value - wanted) <= MINUTE_MS;
-  const starts = from === midnight - 7 * DAY_MS || near(from, at - 7 * DAY_MS);
-  const ends = (to <= midnight && to >= midnight - 1000) || near(to, at);
-  const sent = `${query['from']} – ${query['to']}`;
-  expect(starts && ends, `${sent} is the last 7 days at ${now}`).toBe(true);
+  const today = Math.floor((Date.parse(now) + BEIJING_MS) / DAY_MS) * DAY_MS - BEIJING_MS;
+  expectInstants(query, today - 6 * DAY_MS, today + DAY_MS);
 }
 
 /** The conditions of a read other than the time range and the paging. */

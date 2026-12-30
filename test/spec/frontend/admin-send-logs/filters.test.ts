@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // F1-10q 「发送记录」 tab: the default seven days (Beijing time), 【查询】 with every condition, the
-// two checks that stop a request, and 【重置】 after the page stayed open past midnight.
+// two checks that stop a request, 【重置】 after the page stayed open past midnight, and the limits
+// of the time range to the second.
 import { waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { actions, bodyText, squash } from '../admin-messages/helpers.ts';
@@ -18,8 +19,8 @@ import {
   conditionsOf,
   enter,
   expectLastSevenDays,
+  expectRange,
   filterInput,
-  instant,
   nextPage,
   openLogs,
   panel,
@@ -39,9 +40,7 @@ it(
     expect(conditionsOf(request!.query)).toEqual({});
     expectLastSevenDays(request!.query, NOW);
     expect(request!.query['page'] ?? '1').toBe('1');
-    const [start, end] = shownRange();
-    expect(start).toMatch(/^2026-12-2[34]/);
-    expect(end).toMatch(/^2026-12-30/);
+    expect(shownRange()).toEqual(['2026-12-24 00:00:00', '2026-12-30 23:59:59']);
   },
   FLOW_TIMEOUT,
 );
@@ -101,10 +100,7 @@ it(
     await typeRange('2026-12-20 00:00:00', '2026-12-20 23:59:59');
     await press(server, QUERY);
     await readsDone(server, 2);
-    const { query } = server.reads[1]!;
-    expect(instant(query['from'])).toBe(Date.parse('2026-12-20T00:00:00+08:00'));
-    expect(instant(query['to'])).toBeGreaterThanOrEqual(Date.parse('2026-12-20T23:59:00+08:00'));
-    expect(instant(query['to'])).toBeLessThanOrEqual(Date.parse('2026-12-21T00:00:00+08:00'));
+    expectRange(server.reads[1]!.query, '2026-12-20 00:00:00', '2026-12-21 00:00:00');
     await waitFor(() => expect(bodyText()).not.toContain(squash(RANGE_ERROR)));
   },
   FLOW_TIMEOUT,
@@ -123,10 +119,7 @@ it(
     await typeRange('2026-11-01 00:00:00', '2026-12-01 23:59:59');
     await press(server, QUERY);
     await readsDone(server, 2);
-    const { query } = server.reads[1]!;
-    expect(instant(query['from'])).toBe(Date.parse('2026-11-01T00:00:00+08:00'));
-    expect(instant(query['to'])).toBeGreaterThanOrEqual(Date.parse('2026-12-01T23:59:00+08:00'));
-    expect(instant(query['to'])).toBeLessThanOrEqual(Date.parse('2026-12-02T00:00:00+08:00'));
+    expectRange(server.reads[1]!.query, '2026-11-01 00:00:00', '2026-12-02 00:00:00');
   },
   FLOW_TIMEOUT,
 );
@@ -170,8 +163,71 @@ it(
     const { query } = server.reads[2]!;
     expect(conditionsOf(query)).toEqual({});
     expectLastSevenDays(query, pressed);
-    expect(shownRange()[1]).toMatch(/^2026-12-30/);
+    expect(shownRange()).toEqual(['2026-12-24 00:00:00', '2026-12-30 23:59:59']);
     await waitFor(() => expect(actions(panel(), RESET_FILTERS)).toEqual([]));
+  },
+  FLOW_TIMEOUT,
+);
+
+// The limits of the range, one second apart. The end typed is the last second included: `to` is
+// one second after it, and the 31 days are counted on `from` / `to`.
+
+it(
+  '[AC-F1-10q#33] 起比止晚 1 秒：不发请求并提示起止时间不合格',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-20 10:00:01', '2026-12-20 10:00:00');
+    await press(server, QUERY);
+    await waitFor(() => expect(bodyText()).toContain(squash(RANGE_ERROR)));
+    expect(server.reads).toHaveLength(1);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10q#34] 起等于止：合格，查这 1 秒——请求一次，from 为所填的起，to 比 from 晚 1 秒，没有提示',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-20 10:00:00', '2026-12-20 10:00:00');
+    await press(server, QUERY);
+    await readsDone(server, 2);
+    expectRange(server.reads[1]!.query, '2026-12-20 10:00:00', '2026-12-20 10:00:01');
+    expect(bodyText()).not.toContain(squash(RANGE_ERROR));
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10q#35] 跨度恰好 31 天：合格，请求一次，to 为所填的止加 1 秒，没有提示；从零点起、从 10:00 起（跨到第 32 个日期）都一样',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-01 00:00:00', '2026-12-31 23:59:59');
+    await press(server, QUERY);
+    await readsDone(server, 2);
+    expectRange(server.reads[1]!.query, '2026-12-01 00:00:00', '2027-01-01 00:00:00');
+    expect(bodyText()).not.toContain(squash(RANGE_ERROR));
+
+    await typeRange('2026-12-01 10:00:00', '2027-01-01 09:59:59');
+    await press(server, QUERY);
+    await readsDone(server, 3);
+    expectRange(server.reads[2]!.query, '2026-12-01 10:00:00', '2027-01-01 10:00:00');
+    expect(bodyText()).not.toContain(squash(RANGE_ERROR));
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10q#36] 跨度 31 天零 1 秒：不发请求并提示起止时间不合格',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-01 00:00:00', '2027-01-01 00:00:00');
+    await press(server, QUERY);
+    await waitFor(() => expect(bodyText()).toContain(squash(RANGE_ERROR)));
+    expect(server.reads).toHaveLength(1);
   },
   FLOW_TIMEOUT,
 );
