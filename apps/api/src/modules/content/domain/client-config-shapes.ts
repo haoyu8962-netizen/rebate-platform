@@ -45,8 +45,16 @@ export const isHelpLinkTarget: Check<HelpLinkTarget> = (value): value is HelpLin
  * because the three clients open nothing else. The read side is not narrowed.
  */
 export function isSavableKf(value: unknown): boolean {
-  return isKf(value) && value.url.startsWith('https://') && URL.canParse(value.url);
+  if (!isKf(value) || !HTTPS_THEN_HOST.test(value.url) || !URL.canParse(value.url)) return false;
+  const parsed = new URL(value.url);
+  return parsed.username === '' && parsed.password === '';
 }
+
+/**
+ * The host follows the two slashes directly. A parser would swallow extra slashes and take the
+ * first path segment for the host, while a client opens the text as it was typed.
+ */
+const HTTPS_THEN_HOST = /^https:\/\/[^\s/?#@.:]/;
 
 /** The value `help_links` may be saved with; article ids and entry keys are not looked up. */
 export const isHelpLinks: Check<Record<string, HelpLinkTarget>> = dictOf(isHelpLinkTarget);
