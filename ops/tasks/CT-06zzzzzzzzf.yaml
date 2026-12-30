@@ -4,7 +4,7 @@ title: '评审与写测包装脚本的五处修正：启动前确认校验器可
 type: guard-change
 # 2026-12-29 入账（approvals 311）。负责人在规划仓库的桌面会话让编排会话用 GPT 轻度档做评审与测试验收，并说现成的评审脚本有不合理的一并修改。只改用法和流程，评审通过的门槛不降。
 # (1) codex-run.sh：impl 与 review 在归档旧产出、启动模型之前，先让可信根的校验器校验一份最小合法产出；不过就退出 2、退回轮次，提示在可信根装依赖。原来可信根缺依赖时要等模型跑完才发现，一轮白跑。selfcheck 用同一函数，两种 schema 都查。
-# (2) codex-run.sh：可信根与被审工作树是同一个目录时拒绝启动（按目录本身比，软链接也算），退出 2。检查在可信根的任何脚本执行之前，--dry-run 也查；工作树路径只解析一次，比较的目录就是之后进入的目录。轮次由脚本自己所在检出的 state.ts 退回；脚本自己也在被审工作树里时什么都不执行、轮次不退，stderr 提示到真正的可信根处理。门禁不从被审分支读（规划/11 §2.4）。
+# (2) codex-run.sh：可信根与被审工作树是同一个目录时拒绝启动（按目录本身比，软链接也算），退出 2。检查在可信根的任何脚本执行之前，--dry-run 也查；工作树路径只解析一次，比较的目录就是之后进入的目录。轮次由脚本自己所在检出的 state.ts 退回；脚本自己也在被审工作树里时什么都不执行、轮次不退，stderr 提示到真正的可信根处理。dispatch.sh 在认领与计数之前做同样的检查并停下（worktree-is-trusted-root，退出 2），所以经派工走不到「已计数却没人退」。门禁不从被审分支读（规划/11 §2.4）。
 # (3) 评审上下文对所有引擎、所有评审类型都输出 Authors 一行（实现方、写测方照台账；tester: none 写明测试是实现者自己写的）。
 #     prompts/review-general.md 加必做检查：描述运行行为的验收标准，测试不会红记 S1（false-green-test），有缺口记 S2（test-gap）；不描述运行行为的标准读内容核对。
 #     prompts/review-money.md 去掉写死的型号与作者，七项清单不动。
@@ -17,12 +17,13 @@ refs: []
 refs_hash: {}
 deps: []
 paths:
-  - 'tools/agent/{codex-run.sh,post-run.sh,citable-lines.ts,README.md,codex-run.test.ts,dispatch.test.ts}'
+  - 'tools/agent/{codex-run.sh,dispatch.sh,post-run.sh,citable-lines.ts,README.md,codex-run.test.ts,dispatch.test.ts}'
   - 'tools/agent/prompts/{review-general,review-money}.md'
   - 'test/spec/ci/review-validator-scope/review-run.test.ts'
   - 'ops/approvals.yaml'
 protected_paths:
   - 'tools/agent/codex-run.sh'
+  - 'tools/agent/dispatch.sh'
   - 'tools/agent/post-run.sh'
   - 'tools/agent/citable-lines.ts'
   - 'tools/agent/README.md'

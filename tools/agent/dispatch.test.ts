@@ -7,10 +7,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
   AGENT_DIR,
@@ -1394,5 +1396,88 @@ it.each([
     ).toHaveLength(1);
     expect(res.status).toBe(1);
     expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'none', task: TASK });
+  },
+);
+
+/**
+ * [AC-CT-06zzzzzzzzf#6]: a dispatch with the real state.ts, one round counted before, and every other
+ * CLI of the trusted root logging its calls, so an empty log says that none of them ran.
+ */
+function identityFixture(name: string): Fixture {
+  const fx = fixture(name);
+  installLoggedState(fx);
+  writeStub(join(fx.trusted, 'tools', 'ops', 'delivery-plan.ts'), 'plan', [
+    { stdout: JSON.stringify({ delivery: { direct: false } }) },
+  ]);
+  const older = trustedState(fx, ['bump-attempt', TASK, 'test']);
+  expect(older.status, older.stderr).toBe(0);
+  return fx;
+}
+
+it.each([
+  [
+    'the default worktree is a link to the trusted checkout',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      symlinkSync(fx.trusted, fx.worktree);
+      return fx.trusted;
+    },
+  ],
+  [
+    'the trusted checkout lies at the default worktree itself, COULI_TRUSTED_ROOT is a link to it',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      renameSync(fx.trusted, fx.worktree);
+      symlinkSync(fx.worktree, fx.trusted);
+      return fx.worktree;
+    },
+  ],
+] as [string, (fx: Fixture) => string][])(
+  '[AC-CT-06zzzzzzzzf#6] dispatch: %s: refused before anything of the trusted root runs, nothing claimed, counted or started',
+  LONG,
+  (_label, arrange) => {
+    const fx = identityFixture('dispatch-trusted-is-worktree');
+    const checkout = arrange(fx);
+    // Everything later steps ask for is there: only the identity check can stop this dispatch.
+    mkdirSync(join(checkout, 'node_modules'), { recursive: true });
+    const stateFile = join(fx.runs, 'state', `${TASK}.json`);
+    const before = readFileSync(stateFile, 'utf8');
+    // As in practice dispatch.sh is the one of the trusted checkout; one of another checkout too.
+    const own = relative(AGENT_DIR, join(checkout, 'tools', 'agent', 'dispatch.sh'));
+    for (const script of [own, 'dispatch.sh']) {
+      for (const args of [[TASK], [TASK, '--handover']]) {
+        const res = runScript(script, args, fx.env);
+        expect(stubCalls(fx), res.stderr).toEqual([]);
+        expect(readFileSync(stateFile, 'utf8')).toBe(before);
+        expect(trustedTaskState(fx)?.attempts['test']).toBe(1);
+        expect(res.status, res.stderr).toBe(2);
+        const out = lastJsonLine(res.stdout);
+        expect(out).toMatchObject({ action: 'none', reason: 'worktree-is-trusted-root' });
+        expect(out['detail']).toContain('the trusted root is the worktree under test');
+        // codex-run.sh was not started, and the lock is gone.
+        expect(existsSync(join(fx.run, 'dispatch.log'))).toBe(false);
+        expect(existsSync(join(fx.run, 'dispatch.lock'))).toBe(false);
+        expect(observed(fx)).toEqual({});
+      }
+    }
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#6] dispatch: a worktree of its own is dispatched as before, also through a link',
+  LONG,
+  () => {
+    const fx = identityFixture('dispatch-own-worktree');
+    const place = join(fx.root, 'elsewhere');
+    gitIn(fx.main, ['worktree', 'move', fx.worktree, place]);
+    symlinkSync(place, fx.worktree);
+    const res = runScript('dispatch.sh', [TASK], fx.env);
+    expect(res.status, res.stderr).toBe(0);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'dispatched', phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0, worktree: place });
+    // The delivery plan is asked first, then the claim, as before.
+    expect(stubCalls(fx)[0]).toEqual(['plan', TASK, '--worktree', fx.worktree, '--json']);
+    expect(stubCalls(fx)[1]?.slice(0, 2)).toEqual(['state', 'claim']);
+    expect(trustedTaskState(fx)?.attempts['test']).toBe(2);
   },
 );

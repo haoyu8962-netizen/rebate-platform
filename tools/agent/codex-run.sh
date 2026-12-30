@@ -651,13 +651,15 @@ resolve_worktree() {
 # that root is the branch's own, so the round is given back by the one next to this script, which is
 # as trusted as the script itself and works on the same state (COULI_RUNS, or the same search from
 # this checkout). A script that lies in the worktree too has no independent copy: nothing runs.
+# dispatch.sh makes the same check before it counts (keep the two alike), so only a direct caller
+# that counted a round itself gets there.
 refuse_worktree_as_trusted() {
   [ -n "$WT_REAL" ] && [ "$TRUSTED" -ef "$WT_REAL" ] || return 0
   local why="the trusted root is the worktree under test: $TRUSTED" at="$SELF_DIR"
   log "$why (规划/11 §2.4: gates are never read from the branch under test); nothing was started. Run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
   while :; do
     if [ "$at" -ef "$WT_REAL" ]; then
-      log "a round counted for this call was not given back: this script lies in that worktree too. Release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK ...)"
+      log "a round counted for this call was not given back: this script lies in that worktree too. dispatch.sh stops before it counts one; if you counted it yourself, release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK <kind> ...)"
       exit 2
     fi
     [ "$at" != / ] || break
