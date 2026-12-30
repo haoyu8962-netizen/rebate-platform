@@ -19,6 +19,7 @@ paths:
   - '.github/workflows/ci.yml'
   - 'tools/ci/check-workflows.test.ts'
   - 'ops/approvals.yaml'
+  - 'test/spec/ci/self-hosted-route/routing.test.ts'
 protected_paths:
   - '.github/workflows/ci.yml'
   - 'tools/ci/check-workflows.test.ts'
@@ -27,5 +28,12 @@ impl: claude
 tester: none
 accept:
   - 'pnpm verify'
+modify_existing:
+  - file: 'test/spec/ci/self-hosted-route/routing.test.ts'
+    test: '[AC-CT-06zzzzzzzp#1] ci.yml fixes runner placement and preserves timeouts'
+    reason: ruling_correction
+    overturned: D10-3546
+    basis: '规划/11 §3.2'
+    note: '负责人 2026-12-30 同意三个规则测试分片的时限由 30 改为 45 分钟（ops/approvals.yaml 第 311 条），取代 D10-3546 的「每片时限仍 30 分钟」。只把这条里规则测试分片的期望分钟数 30 改成 45；集成测试作业的 40、运行位置与其余断言不动。不是资金或归属测试。'
 status: done
 pr: 1440
