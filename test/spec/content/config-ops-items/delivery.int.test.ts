@@ -194,3 +194,66 @@ it('[AC-F1-02zzzj#19] 配置中心保存四个开关后，公开配置在缓存�
     'ui.grayscale': false,
   });
 });
+
+// Mixed sources: a missing clipboard key means "on" for the clients, so a row of one platform must
+// never drop what features.flags alone says about another one.
+it.each([
+  { row: 'jd', kept: 'taobao', absent: 'pdd' },
+  { row: 'pdd', kept: 'jd', absent: 'taobao' },
+  { row: 'taobao', kept: 'pdd', absent: 'jd' },
+])(
+  '[AC-F1-02zzzj#20] 混合来源：只有 $row 有单独行时只改它（关掉、改回开启都算），只在 features.flags 里的 $kept 照原值，两处都没有的 $absent 不补键',
+  async ({ row, kept, absent }) => {
+    const pub = await publicOf(h);
+    const rowKey = `clipboard.enabled.${row}`;
+    const keptKey = `clipboard.enabled.${kept}`;
+    for (const keptValue of [false, true]) {
+      for (const value of [false, true]) {
+        const label = `${keptKey}=${String(keptValue)}, ${rowKey}=${String(value)}`;
+        const others = {
+          custom: true,
+          'clipboard.auto_read.ios': false,
+          'ui.grayscale': true,
+          [keptKey]: keptValue,
+        };
+        const id = await configured({
+          'features.flags': { ...others, [rowKey]: !value },
+          [rowKey]: value,
+        });
+        const { flags } = (await pub.read(id)).features;
+        expect(flags, label).toEqual({ ...DERIVED, ...others, [rowKey]: value });
+        expect(Object.keys(flags), label).not.toContain(`clipboard.enabled.${absent}`);
+      }
+    }
+  },
+);
+
+it('[AC-F1-02zzzj#21] ui.grayscale 的单独行不影响任何剪贴板键，剪贴板的单独行不影响 ui.grayscale', async () => {
+  const pub = await publicOf(h);
+  const clipboard = { 'clipboard.enabled.taobao': false, 'clipboard.enabled.jd': true };
+  for (const value of [true, false]) {
+    const id = await configured({
+      'features.flags': { ...clipboard, 'ui.grayscale': !value },
+      'ui.grayscale': value,
+    });
+    expect((await pub.read(id)).features.flags, `ui.grayscale=${String(value)}`).toEqual({
+      ...DERIVED,
+      ...clipboard,
+      'ui.grayscale': value,
+    });
+  }
+  for (const key of SWITCHES.filter((entry) => entry !== 'ui.grayscale')) {
+    for (const grayscale of [true, false]) {
+      const id = await configured({
+        'features.flags': { 'ui.grayscale': grayscale, [key]: true },
+        [key]: false,
+      });
+      const label = `${key}=false, ui.grayscale=${String(grayscale)}`;
+      expect((await pub.read(id)).features.flags, label).toEqual({
+        ...DERIVED,
+        'ui.grayscale': grayscale,
+        [key]: false,
+      });
+    }
+  }
+});
