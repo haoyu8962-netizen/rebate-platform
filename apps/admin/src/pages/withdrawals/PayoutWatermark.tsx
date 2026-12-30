@@ -331,6 +331,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

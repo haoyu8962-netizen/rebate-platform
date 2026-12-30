@@ -24,6 +24,7 @@ import {
 import { IdText } from '../../components/id-text/index.ts';
 import { PreChecks } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import {
   endsSession,
   keyConflict,
@@ -108,6 +109,7 @@ export function BatchPayout({
   onBusyChange,
 }: BatchPayoutProps): ReactElement {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const { token } = theme.useToken();
   const marker = useUnknownMarker(MARKER_PAGE, clock);
   /** The ticked rows as they were when the dialog opened. */
@@ -534,7 +536,7 @@ export function BatchPayout({
                 type="warning"
                 showIcon
                 message={t.unknownTitle}
-                description={t.unknownDescription}
+                description={waived ? t.unknownDescriptionWaived : t.unknownDescription}
               />
             ) : null}
             {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
@@ -551,6 +553,7 @@ export function BatchPayout({
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

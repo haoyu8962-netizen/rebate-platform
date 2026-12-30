@@ -16,6 +16,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
+import { twoFactorTexts } from '../../texts/two-factor.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { AdminsPage, MyVerifyPhoneDialog } from './index.ts';
 import { permissionChange, permissionGroups, permissionName } from './model.ts';
@@ -188,7 +189,12 @@ it('[F1-10m-ACCOUNT-UNIT#11] 点账号打开抽屉，不再请求；写操作随
     cleanupMenus();
     return [...buttons, ...items];
   };
-  const shown = [t.permissionsEdit.action, t.rename.action, t.account.more];
+  const shown = [
+    t.permissionsEdit.action,
+    t.rename.action,
+    twoFactorTexts.action.disable,
+    t.account.more,
+  ];
   expect(await actionsOf('cs.xiaoli')).toEqual([
     ...shown,
     t.phone.addAction,
@@ -532,7 +538,7 @@ it('[F1-10m-ACCOUNT-UNIT#24] 契约的每个权限点恰好在一组里且有中
   });
 });
 
-it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：只能给对方重置动态码，没绑定过的不给', async () => {
+it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：能给对方重置动态码，没绑定过的不给', async () => {
   answers[LIST] = {
     data: page(
       account({ admin_id: 'a2', username: 'owner', is_super: true, totp_bound: true }),
@@ -546,7 +552,7 @@ it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：只能给对方�
       .map((one) => one.textContent)
       .filter((name) => name !== '');
   const owner = await openAccount('owner');
-  expect(names(owner)).toEqual([t.totpReset.action]);
+  expect(names(owner)).toEqual([twoFactorTexts.action.disable, t.totpReset.action]);
   fireEvent.click(within(owner).getByRole('button', { name: /close/i }));
-  expect(names(await openAccount('fresh'))).toEqual([]);
+  expect(names(await openAccount('fresh'))).toEqual([twoFactorTexts.action.disable]);
 });

@@ -8,11 +8,12 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Button, Flex, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Modal, Typography } from 'antd';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 import { OTP_LENGTH, OtpInput } from '../otp-input/index.ts';
 import type { StepUpModalProps, StepUpResult } from './types.ts';
+import { useStepUpWaived } from './waiver.ts';
 import './step-up.css';
 
 /** Seconds before an SMS code may be requested again (design-hifi sample-data「验证码重发 60 秒」). */
@@ -157,25 +158,194 @@ function isolate(layer: HTMLElement, root: HTMLElement | null): () => void {
   };
 }
 
-/**
- * Step-up verification dialog (规划/03 §9.2, BR-ID-34). It neither stores the token nor sends
- * requests: the caller verifies in `onSubmit` / `onResend` and closes it after `onVerified`.
- * Every opening starts afresh (empty code, no error, SMS countdown at 60).
- */
-export function StepUpModal(props: StepUpModalProps): ReactElement | null {
-  if (!props.open) return null;
-  // The other method is another opening: its own empty code, countdown and focus.
-  return <StepUpDialog key={props.tier} {...props} />;
+interface StepUpFrameProps extends Pick<
+  StepUpModalProps,
+  'operation' | 'details' | 'applicationRoot'
+> {
+  readonly title: string;
+  /** A last description line, after the details. */
+  readonly note?: string | undefined;
+  readonly footer: ReactNode;
+  readonly children?: ReactNode;
+  readonly onDismiss: () => void;
 }
 
-function StepUpDialog(props: StepUpModalProps): ReactElement {
-  const { tier, operation, details, maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
-  const { alternative, sendOnOpen = false } = props;
-  const clock = props.clock ?? monotonicNow;
-  const copy = stepUpTexts[tier];
+/**
+ * The dialog around the operation and its details: focus on the title, Escape and Tab kept inside,
+ * everything behind it isolated and the focus given back on close. Mounted while open.
+ */
+function StepUpFrame(props: StepUpFrameProps): ReactElement {
+  const { applicationRoot, onDismiss } = props;
   const descriptionId = useId();
   // Wrapper around the antd Modal content (modalRender): close button, header, body, footer.
   const panelRef = useRef<HTMLDivElement>(null);
+
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent, panel: HTMLElement) => {
+    if (event.key === 'Escape') {
+      if (event.isComposing) return;
+      event.preventDefault();
+      // Keep the Escape from reaching layers underneath (antd Modal / Drawer would close too).
+      event.stopPropagation();
+      onDismiss();
+      return;
+    }
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    nextTabbable(panel, event.shiftKey)?.focus();
+  });
+
+  function handleAfterOpenChange(opened: boolean): void {
+    const panel = panelRef.current;
+    // rc-dialog focuses its own sentinel only when focus is outside; keep the title as the start.
+    if (opened && panel !== null && !panel.contains(document.activeElement))
+      focusTitle(panel, descriptionId);
+  }
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (panel === null) return;
+    const active = document.activeElement;
+    const previous = active instanceof HTMLElement && active !== document.body ? active : null;
+    const undo = isolate(bodyLayer(panel), applicationRoot ?? document.getElementById('root'));
+    focusTitle(panel, descriptionId);
+    const listener = (event: KeyboardEvent) => handleKeyDown(event, panel);
+    // Capture on window so the dialog sees keys before any layer underneath.
+    window.addEventListener('keydown', listener, true);
+    return () => {
+      window.removeEventListener('keydown', listener, true);
+      // Lift the isolation first: an inert opener cannot take focus back.
+      undo();
+      restoreFocus(panel, previous);
+    };
+  }, [applicationRoot, descriptionId]);
+
+  return (
+    <Modal
+      open
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
+      title={props.title}
+      closable={{ 'aria-label': stepUpTexts.close }}
+      // Escape and Tab are handled by the capture listener above (cancel in-flight work first).
+      keyboard={false}
+      destroyOnHidden
+      // No zoom / fade, the one deliberate exception to 规划/03 §10.6 第 5 条 (DSX-107, D10-1037):
+      // the dialog is measured and screenshotted right after opening, focuses its title at once,
+      // and unmounts at once on close (every opening starts afresh).
+      transitionName=""
+      maskTransitionName=""
+      getContainer={bodyContainer}
+      classNames={{ header: 'step-up-header' }}
+      footer={props.footer}
+      onCancel={onDismiss}
+      afterOpenChange={handleAfterOpenChange}
+      modalRender={(content) => <div ref={panelRef}>{content}</div>}
+    >
+      <Flex vertical gap={20}>
+        <Flex vertical gap={4} id={descriptionId}>
+          <Typography.Text>
+            {stepUpTexts.operationPrefix}
+            <Typography.Text strong>{props.operation}</Typography.Text>
+          </Typography.Text>
+          {(props.details ?? []).map((line, index) => (
+            <Typography.Text key={index} type="secondary">
+              {line}
+            </Typography.Text>
+          ))}
+          {props.note === undefined ? null : (
+            <Typography.Text type="secondary">{props.note}</Typography.Text>
+          )}
+        </Flex>
+        {props.children}
+      </Flex>
+    </Modal>
+  );
+}
+
+/**
+ * Step-up verification dialog (规划/03 §9.2, BR-ID-34). It neither stores the token nor sends
+ * requests: the caller verifies in `onSubmit` / `onResend` and closes it after `onVerified`.
+ * Every opening starts afresh (empty code, no error, SMS countdown at 60). While the server waives
+ * step-up for the account (StepUpWaiverContext) only the code falls away: the operation is still
+ * confirmed here, unless the caller has just had it confirmed itself (`confirmed`). Either way the
+ * caller goes on with an empty token, which sends no X-Step-Up-Token.
+ */
+export function StepUpModal(props: StepUpModalProps): ReactElement | null {
+  if (!props.open) return null;
+  return <StepUpOpening {...props} />;
+}
+
+function StepUpOpening(props: StepUpModalProps): ReactElement {
+  const waived = useStepUpWaived();
+  // Once this opening has shown the code dialog it stays: a waiver learned meanwhile must not
+  // submit an operation the operator may still cancel. A waiver lost while open brings it up.
+  const [asks, setAsks] = useState(!waived);
+  if (!waived && !asks) setAsks(true);
+  // Another tier is another dialog: empty code, no error, its own countdown.
+  if (asks) return <StepUpDialog key={props.tier} {...props} />;
+  return props.confirmed === true ? (
+    <StepUpPass onVerified={props.onVerified} />
+  ) : (
+    <StepUpConfirm {...props} />
+  );
+}
+
+/** Tells the caller to go on, once per opening (StrictMode runs the effect twice). */
+function StepUpPass({ onVerified }: Pick<StepUpModalProps, 'onVerified'>): null {
+  const passed = useRef(false);
+  const pass = useEffectEvent(() => onVerified(''));
+  useEffect(() => {
+    if (passed.current) return;
+    passed.current = true;
+    pass();
+  }, []);
+  return null;
+}
+
+/** The waived account's confirmation: the same operation and details, no code. */
+function StepUpConfirm(props: StepUpModalProps): ReactElement {
+  const { operation, details, warning, applicationRoot, onClose, onVerified } = props;
+  const answered = useRef(false);
+
+  function answer(run: () => void): void {
+    if (answered.current) return;
+    answered.current = true;
+    run();
+  }
+  const dismiss = (): void => answer(onClose);
+
+  return (
+    <StepUpFrame
+      title={stepUpTexts.waived.title}
+      operation={operation}
+      {...(details === undefined ? {} : { details })}
+      {...(applicationRoot === undefined ? {} : { applicationRoot })}
+      onDismiss={dismiss}
+      footer={[
+        <Button key="cancel" autoInsertSpace={false} onClick={dismiss}>
+          {stepUpTexts.cancel}
+        </Button>,
+        <Button
+          key="submit"
+          type="primary"
+          autoInsertSpace={false}
+          onClick={() => answer(() => onVerified(''))}
+        >
+          {stepUpTexts.waived.submit}
+        </Button>,
+      ]}
+    >
+      {warning === undefined ? null : <Alert type="warning" showIcon message={warning} />}
+    </StepUpFrame>
+  );
+}
+
+function StepUpDialog(props: StepUpModalProps): ReactElement {
+  const { tier, operation, details, applicationRoot } = props;
+  const { maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
+  const { alternative, sendOnOpen = false } = props;
+  const clock = props.clock ?? monotonicNow;
+  const copy = stepUpTexts[tier];
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   // Bumped on every opening and closing; results of requests started under an older
@@ -201,7 +371,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   const [now, setNow] = useState(clock);
   // Resend interval after a successful send (60 s): an SMS 20003 lifts it, 42901 replaces it.
   const [resendAt, setResendAt] = useState(() =>
-    tier === 'sms' && !sendOnOpen ? now + RESEND_INTERVAL_SECONDS * 1000 : 0,
+    tier === 'sms' && !sendOnOpen ? (props.smsSentAt ?? now) + RESEND_INTERVAL_SECONDS * 1000 : 0,
   );
   // Server throttle from 42901 (Retry-After). Only ever extended: no later response shortens it.
   const [throttleAt, setThrottleAt] = useState(0);
@@ -233,50 +403,16 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     busyRef.current = false;
     setSubmitting(false);
     setResending(false);
+    setSwitching(false);
     onClose();
   }
 
-  const handleKeyDown = useEffectEvent((event: KeyboardEvent, panel: HTMLElement) => {
-    if (event.key === 'Escape') {
-      if (event.isComposing) return;
-      event.preventDefault();
-      // Keep the Escape from reaching layers underneath (antd Modal / Drawer would close too).
-      event.stopPropagation();
-      dismiss();
-      return;
-    }
-    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    nextTabbable(panel, event.shiftKey)?.focus();
-  });
-
-  function handleAfterOpenChange(opened: boolean): void {
-    const panel = panelRef.current;
-    // rc-dialog focuses its own sentinel only when focus is outside; keep the title as the start.
-    if (opened && panel !== null && !panel.contains(document.activeElement))
-      focusTitle(panel, descriptionId);
-  }
-
-  const applicationRoot = props.applicationRoot;
   useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (panel === null) return;
     generationRef.current += 1;
-    const active = document.activeElement;
-    const previous = active instanceof HTMLElement && active !== document.body ? active : null;
-    const undo = isolate(bodyLayer(panel), applicationRoot ?? document.getElementById('root'));
-    focusTitle(panel, descriptionId);
-    const listener = (event: KeyboardEvent) => handleKeyDown(event, panel);
-    // Capture on window so the dialog sees keys before any layer underneath.
-    window.addEventListener('keydown', listener, true);
     return () => {
       generationRef.current += 1;
-      window.removeEventListener('keydown', listener, true);
-      // Lift the isolation first: an inert opener cannot take focus back.
-      undo();
-      restoreFocus(panel, previous);
     };
-  }, [applicationRoot, descriptionId]);
+  }, []);
 
   useEffect(() => {
     const delays = [
@@ -304,7 +440,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   }, [submitting]);
 
   const complete = code.length === OTP_LENGTH;
-  const canSubmit = complete && submitLock <= 0;
+  const canSubmit = complete && submitLock <= 0 && !switching;
 
   function handleChange(value: string): void {
     setCode(value);
@@ -407,8 +543,9 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   }, [tier, sendOnOpen]);
 
   async function changeMethod(): Promise<void> {
-    if (alternative === undefined || switching || busyRef.current) return;
+    if (alternative === undefined || busyRef.current || resending) return;
     const generation = generationRef.current;
+    busyRef.current = true;
     setSwitching(true);
     setError(undefined);
     let result: StepUpResult;
@@ -419,9 +556,10 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     }
     // Closed meanwhile, or already the other method's dialog.
     if (generation !== generationRef.current) return;
+    busyRef.current = false;
     setSwitching(false);
     if (result.ok) return;
-    // Asking for the other method says nothing about the code typed here: no field is marked.
+    // Nothing was verified: neither a wrong code nor a lock on the code being typed.
     setError(
       result.code === ERROR_TOO_FREQUENT ? stepUpTexts.errors.frequent : stepUpTexts.errors.generic,
     );
@@ -447,87 +585,63 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   ];
 
   return (
-    <Modal
-      open
-      {...DIALOG_PROPS}
-      width={DIALOG.confirm}
+    <StepUpFrame
       title={copy.title}
-      closable={{ 'aria-label': stepUpTexts.close }}
-      // Escape and Tab are handled by the capture listener above (cancel in-flight work first).
-      keyboard={false}
-      destroyOnHidden
-      // No zoom / fade, the one deliberate exception to 规划/03 §10.6 第 5 条 (DSX-107, D10-1037):
-      // the dialog is measured and screenshotted right after opening, focuses its title at once,
-      // and unmounts at once on close (every opening starts afresh).
-      transitionName=""
-      maskTransitionName=""
-      getContainer={bodyContainer}
-      classNames={{ header: 'step-up-header' }}
+      operation={operation}
+      {...(details === undefined ? {} : { details })}
+      note={
+        tier === 'sms' && alternative === undefined && !sendOnOpen
+          ? stepUpTexts.smsExplanation
+          : undefined
+      }
+      {...(applicationRoot === undefined ? {} : { applicationRoot })}
       footer={footer}
-      onCancel={dismiss}
-      afterOpenChange={handleAfterOpenChange}
-      modalRender={(content) => <div ref={panelRef}>{content}</div>}
+      onDismiss={dismiss}
     >
-      <Flex vertical gap={20}>
-        <Flex vertical gap={4} id={descriptionId}>
-          <Typography.Text>
-            {stepUpTexts.operationPrefix}
-            <Typography.Text strong>{operation}</Typography.Text>
-          </Typography.Text>
-          {(details ?? []).map((line, index) => (
-            <Typography.Text key={index} type="secondary">
-              {line}
-            </Typography.Text>
-          ))}
-          {tier === 'sms' && alternative === undefined && !sendOnOpen ? (
-            <Typography.Text type="secondary">{stepUpTexts.smsExplanation}</Typography.Text>
-          ) : null}
-        </Flex>
-        <Flex vertical align="center" gap="small">
-          {tier === 'sms' ? (
-            <Flex align="center" justify="space-between" gap="small" className="step-up-sent">
-              <Typography.Text>
-                {sent ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}
-                <Typography.Text strong className="step-up-phone">
-                  {maskedPhone}
-                </Typography.Text>
+      <Flex vertical align="center" gap="small">
+        {tier === 'sms' ? (
+          <Flex align="center" justify="space-between" gap="small" className="step-up-sent">
+            <Typography.Text>
+              {sent ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}
+              <Typography.Text strong className="step-up-phone">
+                {maskedPhone}
               </Typography.Text>
-              <Button
-                type="link"
-                size="small"
-                style={{ paddingInline: 0 }}
-                autoInsertSpace={false}
-                disabled={countdown > 0 || resending || onResend === undefined}
-                onClick={() => void resend()}
-              >
-                {countdown > 0 ? stepUpTexts.resendCountdown(countdown) : stepUpTexts.resend}
-              </Button>
-            </Flex>
-          ) : null}
-          <OtpInput
-            value={code}
-            onChange={handleChange}
-            label={copy.label}
-            hint={copy.hint}
-            invalid={invalid}
-            disabled={submitting}
-            error={error}
-            inputRef={inputRef}
-            onEnter={() => void submit()}
-          />
-          {alternative === undefined ? null : (
+            </Typography.Text>
             <Button
               type="link"
               size="small"
+              style={{ paddingInline: 0 }}
               autoInsertSpace={false}
-              disabled={submitting || switching}
-              onClick={() => void changeMethod()}
+              disabled={countdown > 0 || resending || onResend === undefined}
+              onClick={() => void resend()}
             >
-              {alternative.label}
+              {countdown > 0 ? stepUpTexts.resendCountdown(countdown) : stepUpTexts.resend}
             </Button>
-          )}
-        </Flex>
+          </Flex>
+        ) : null}
+        <OtpInput
+          value={code}
+          onChange={handleChange}
+          label={copy.label}
+          hint={copy.hint}
+          invalid={invalid}
+          disabled={submitting}
+          error={error}
+          inputRef={inputRef}
+          onEnter={() => void submit()}
+        />
+        {alternative === undefined ? null : (
+          <Button
+            type="link"
+            size="small"
+            autoInsertSpace={false}
+            disabled={submitting || resending || switching}
+            onClick={() => void changeMethod()}
+          >
+            {alternative.label}
+          </Button>
+        )}
       </Flex>
-    </Modal>
+    </StepUpFrame>
   );
 }

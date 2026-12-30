@@ -154,7 +154,18 @@ export const adjustmentsTexts = {
     createTitle: '新建调账',
     oneStep:
       '一步提交并生效：短信验证通过后立即记账，不保存待批、不可撤回；已生效的调账只能整笔红冲后另开新单。',
+    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
+    oneStepWaived:
+      '一步提交并生效：确认后立即记账，不保存待批、不可撤回；已生效的调账只能整笔红冲后另开新单。',
     submit: '提交并短信验证',
+    submitWaived: '提交调账',
+    /** What the waived account confirms: the booking and that it cannot be undone. */
+    confirmDetails: (user: string, direction: string, amount: string, reason: string): string[] => [
+      `${direction}：${amount}`,
+      `用户：${user}`,
+      `原因：${reason}`,
+    ],
+    confirmWarning: '确认后立即记账，不可撤回。',
     cancel: '取消',
     addRef: '添加单据',
     removeRef: '移除',
@@ -206,6 +217,7 @@ export const adjustmentsTexts = {
       title: '红冲调账单',
       notice:
         '红冲按原调账单整笔冲回：方向相反、金额等于原单，不能部分红冲；要改金额请红冲后另开新单。',
+      submitWaived: '确认红冲',
       noteLabel: '红冲原因',
       balanceLoading: '正在读取余额…',
       balanceFailed: '余额读取失败',
@@ -260,6 +272,7 @@ export const adjustmentsTexts = {
   approve: {
     title: '批准调账单',
     approve: '批准并短信验证',
+    approveWaived: '批准调账',
     reject: '驳回',
     cancel: '取消',
     consequence:

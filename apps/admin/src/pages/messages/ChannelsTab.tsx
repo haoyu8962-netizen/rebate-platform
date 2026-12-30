@@ -172,6 +172,8 @@ export function ChannelsTab({
   const start = (code: string, channel: SwitchChannel, on: boolean, billing: boolean) => {
     stepUp.ask({
       operation: t.switchOperation(channel, displayName(code), on),
+      // Only the billing dialog has asked already; a bare switch has not.
+      confirmed: billing,
       run: (token) => void send(code, channel, on, billing, token),
     });
   };

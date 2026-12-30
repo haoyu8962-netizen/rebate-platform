@@ -145,6 +145,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, string>> = {
   admin_display_name_update: '修改账号姓名',
   admin_permissions_save: '修改账号权限',
   admin_totp_reset: '重置动态码',
+  admin_two_factor_disable: '关闭两步验证',
+  admin_two_factor_enable: '开启两步验证',
   admin_verify_phone_code_send: '发送手机验证码',
   admin_verify_phone_change: '修改验证手机号',
   user_risk_state_change: '变更用户风控状态',
@@ -306,5 +308,7 @@ export const AUDIT_FIELDS: Readonly<Record<string, string>> = {
   row_count: '行数',
   masked: '是否脱敏',
   totp_bound: '是否已绑定动态码',
+  login_2fa_enabled: '是否开启两步验证',
+  changed_by: '修改人',
   rebate_status: '返利状态',
 };

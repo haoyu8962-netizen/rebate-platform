@@ -48,6 +48,7 @@ import { useNavigate } from 'react-router';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import { endsSession, useUnknownMarker } from '../../components/unknown-marker/index.ts';
 import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -394,6 +395,7 @@ export function AutoPayoutSettings({
   clock,
 }: AutoPayoutSettingsProps): ReactElement {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const navigate = useNavigate();
   const { token } = theme.useToken();
   const marker = useUnknownMarker(MARKER_PAGE, clock);
@@ -942,7 +944,7 @@ export function AutoPayoutSettings({
               message={t.unknownTitle}
               description={
                 <Flex vertical gap={8}>
-                  <span>{t.unknown}</span>
+                  <span>{waived ? t.unknownWaived : t.unknown}</span>
                   {unknownNote === undefined ? null : <span>{unknownNote}</span>}
                   <Flex gap={8} wrap>
                     <Button

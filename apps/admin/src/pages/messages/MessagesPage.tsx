@@ -405,6 +405,7 @@ function MessagesContent({
     const ask = () =>
       stepUp.ask({
         operation: t.drawer.operation(displayName(code, variant)),
+        confirmed: true,
         run: (token) => void register(code, variant, draft, test, token),
         onCancel: () => showDialog(undefined),
       });
@@ -516,6 +517,7 @@ function MessagesContent({
         open.source === 'save'
           ? t.drawer.operation(displayName(code, variant))
           : t.retestOperation(displayName(code, variant)),
+      confirmed: true,
       run: (token) => {
         updateDialog({ view: 'busy', refusal: undefined });
         if (open.source === 'save') {

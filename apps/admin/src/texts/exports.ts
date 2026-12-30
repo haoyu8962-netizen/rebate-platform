@@ -52,11 +52,14 @@ export const exportsTexts = {
   reason: {
     title: '重试未脱敏导出',
     note: '这项导出包含完整手机号，重新生成要填写原因并验证动态码。',
+    /** …Waived: for an account whose step-up is waived (useStepUpWaived). */
+    noteWaived: '这项导出包含完整手机号，重新生成要填写原因。',
     label: '导出原因',
     placeholder: '为什么要重新导出，1–200 字',
     invalid: '请填写 1–200 字的原因',
     cancel: '取消',
     submit: '验证并重试',
+    submitWaived: '确认重试',
     operation: '重试未脱敏导出',
     stepUpDetail: (id: string): string => `导出任务 ${id}`,
     stepUpAgain: '上次验证未被接受，请重新验证。',
