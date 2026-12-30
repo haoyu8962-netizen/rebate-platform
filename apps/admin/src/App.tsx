@@ -99,6 +99,7 @@ import { HomeConfigPage } from './pages/home-config/index.ts';
 import { KillSwitchesPage } from './pages/kill-switches/index.ts';
 import { MessagesPage } from './pages/messages/index.ts';
 import { OrderDetailPage, OrdersPage } from './pages/orders/index.ts';
+import { canImport, showsRightsImports } from './pages/orders/rights-imports/model.ts';
 import { PayOrderDetailPage, PayOrdersPage } from './pages/pay-orders/index.ts';
 import { canReadPayOrders } from './pages/pay-orders/PayOrdersPage.tsx';
 import { PlatformIconsPage } from './pages/platform-icons/index.ts';
@@ -106,6 +107,7 @@ import { POOLS_MENU_ID, PoolDetailPage, PoolsPage } from './pages/pools/index.ts
 import { ReconPage } from './pages/recon/index.ts';
 import { AppealDetailPage, RiskPage, appealIdOf, isAppealsPath } from './pages/risk/index.ts';
 import { SettleBillDetailPage, SettleBillsPage } from './pages/settle-bills/index.ts';
+import { canReadAdjust } from './pages/settle-bills/adjust.ts';
 import { canReadSettleBills } from './pages/settle-bills/SettleBillsPage.tsx';
 import {
   UnionOAuthCallbackPage,
@@ -314,7 +316,8 @@ const LOGIN_ROUTE = 'login';
  */
 const OWN_READ = new Map<string, (access: AccessControl) => boolean>([
   [WITHDRAWALS_MENU_ID, canReadWithdrawals],
-  [SETTLE_BILLS_MENU_ID, canReadSettleBills],
+  // Either tab: 结算补差 is read with its own point too.
+  [SETTLE_BILLS_MENU_ID, (access) => canReadSettleBills(access) || canReadAdjust(access)],
   [LEDGER_MENU_ID, canReadLedger],
   [FUND_LEDGER_MENU_ID, canReadFundLedger],
   // Either tab: one that reads neither 调账单 nor 坏账核销 only sees 「没有权限」.
@@ -340,7 +343,8 @@ export interface ReturnAddress {
  * 1. one in OWN_READ: whoever its own check lets read, whether or not the menu shows;
  * 2. the list address /withdrawals also for who sees its payout tabs (payout.execute alone gets
  *    打款队列 and 结果待确认 there, without the list); never a withdrawal's detail;
- * 3. any other: whoever sees its menu in `groups`.
+ * 3. 维权/违规导入, a part of /orders with its own address: also whoever may import, without the menu;
+ * 4. any other: whoever sees its menu in `groups`.
  */
 export function returnTargetOf(
   address: ReturnAddress | undefined,
@@ -358,7 +362,10 @@ export function returnTargetOf(
   const menuId = menuIdOfPath(path);
   const ownRead = OWN_READ.get(menuId);
   let reads = ownRead === undefined ? findMenuItem(groups, menuId) !== undefined : ownRead(access);
+  // 结算补差 is a tab of the list; a bill's own page needs the bills' point.
+  if (path.startsWith(`${SETTLE_BILLS_MENU_ID}/`)) reads = canReadSettleBills(access);
   if (path === WITHDRAWALS_MENU_ID && canSeePayouts(access)) reads = true;
+  if (path === ORDERS_MENU_ID && showsRightsImports(search) && canImport(access)) reads = true;
   if (!reads) return undefined;
   const target = `${pathname}${search}`;
   // Whatever the rules above let through, the router only ever gets a path of this site.
@@ -1160,10 +1167,10 @@ function ShellFrame({
       content = <LedgerPage access={access} />;
     } else if (match !== undefined && match.item.id === FUND_LEDGER_MENU_ID) {
       // 平台资金台账: fund.view reads the daily ledger; fund.cash_entry alone gets the page's notice.
-      content = <FundLedgerPage access={access} />;
+      content = <FundLedgerPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === SETTLE_BILLS_MENU_ID) {
       // 月结账单: settle.bill or fund.view reads; the other menu points get the page's notice.
-      content = <SettleBillsPage access={access} />;
+      content = <SettleBillsPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === ADJUSTMENTS_MENU_ID) {
       // 调账与核销: fund.adjust / fund.view read 调账单, fund.writeoff / fund.view read 坏账核销.
       content = <AdjustmentsPage access={access} />;
@@ -1247,10 +1254,18 @@ function ShellFrame({
       // menu): the page itself reads, or says there is no permission (and sends nothing).
       content =
         settleBillId === undefined ? (
-          <SettleBillsPage access={access} />
+          <SettleBillsPage access={access} clock={options.clock} />
         ) : (
           <SettleBillDetailPage key={settleBillId} access={access} billId={settleBillId} />
         );
+    } else if (
+      path === ORDERS_MENU_ID &&
+      showsRightsImports(location.search) &&
+      canImport(access)
+    ) {
+      // 维权/违规导入 by its address without the menu (order.claim alone imports; the orders list and
+      // its entry need order.view).
+      content = <OrdersPage key={location.key} access={access} />;
     } else if (menuId === LEDGER_MENU_ID && (snapshot.isSuper || snapshot.permissions.length > 0)) {
       // A direct address to /ledger without the menu (user.lookup alone reads; without a read key
       // the page itself says so and sends nothing).
@@ -1261,7 +1276,7 @@ function ShellFrame({
     ) {
       // A direct address to /fund-ledger without the menu (fund.view alone reads; without it the
       // page itself says so and sends nothing).
-      content = <FundLedgerPage access={access} />;
+      content = <FundLedgerPage access={access} clock={options.clock} />;
     } else if (
       menuId === WITHDRAWALS_MENU_ID &&
       (snapshot.isSuper || snapshot.permissions.length > 0)

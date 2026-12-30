@@ -1,14 +1,16 @@
-// 平台资金台账（资源 fund-ledger，菜单 资金 / 平台资金台账；规格 admin-fund-dashboard.md，F1-08ga
-// 只读段）：按日台账 = 资产快照列表 GET /admin/v1/asset-snapshots（快照日期区间筛选，页码分页）。
+// 平台资金台账（资源 fund-ledger，菜单 资金 / 平台资金台账；规格 admin-fund-dashboard.md）：「按日台账」
+// 与「联盟回款」（ReceiptsTab.tsx，持 fund.cash_entry 时页头有【录入联盟回款】）两个页签。按日台账 = 资产快照列表 GET /admin/v1/asset-snapshots（快照日期区间筛选，页码分页）。
 // 读要 fund.view（菜单仍只认 fund.cash_entry，只持 fund.view 时直达地址可看）；没有时本页说明无权限、
 // 不发请求。金额照快照原样显示、不在页面上求和；没写快照的日子没有行。
-// TODO(规划/11 §7): 台账概览卡、垫资水位（W / P / 状态）、联盟回款记录、【录入企业支付宝余额】【录入联盟回款】、导出 — blocked on 契约未出
+// TODO(规划/11 §7): 台账概览卡、垫资水位（W / P / 状态）、导出 — blocked on 契约未出
 import { useDataProvider } from '@refinedev/core';
 import {
+  Button,
   Card,
   Flex,
   Result,
   Table,
+  Tabs,
   Tag,
   theme,
   type TableColumnsType,
@@ -22,13 +24,14 @@ import { HelpTip } from '../../components/help-tip/index.ts';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { MoneyText } from '../../components/money-text/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { PlannedPage, PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import {
   TABLE_CARD_STYLES,
   edgePadded,
   moneyColumn,
   tablePreset,
 } from '../../components/table-preset/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { WHOLE_ADDRESS, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -49,12 +52,16 @@ import {
   listStart,
   platformLabel,
   receivableTotal,
+  tabFrom,
   type AssetSnapshot,
   type AssetSnapshotPage,
   type AssetSnapshotReceivable,
   type Draft,
   type Filters,
+  type FundTab,
 } from './model.ts';
+import { RECEIPT_WRITE } from './receipts.ts';
+import { ReceiptsTab } from './ReceiptsTab.tsx';
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'invalid' | 'forbidden';
 
@@ -69,11 +76,18 @@ export function canReadFundLedger(access: AccessControl): boolean {
 }
 
 /** The title with the parts still missing and where the balance is entered instead. */
-function LedgerHeader({ access }: { readonly access: AccessControl }): ReactElement {
+function LedgerHeader({
+  access,
+  extra,
+}: {
+  readonly access: AccessControl;
+  readonly extra?: ReactElement | undefined;
+}): ReactElement {
   const { balance } = t;
   return (
     <PageHeader
       title={t.title}
+      extra={extra}
       note={
         <>
           {t.notYet}
@@ -94,21 +108,88 @@ function LedgerHeader({ access }: { readonly access: AccessControl }): ReactElem
 
 export interface FundLedgerPageProps {
   readonly access: AccessControl;
+  /** Console clock (epoch ms): today's date in the receipt entry, the unknown-result marker. */
+  readonly clock?: MarkerClock | undefined;
 }
 
-export function FundLedgerPage({ access }: FundLedgerPageProps): ReactElement {
+export function FundLedgerPage({
+  access,
+  clock = CONSOLE_CLOCK,
+}: FundLedgerPageProps): ReactElement {
   const planned = usePlanned('listAdminAssetSnapshots');
   if (planned) return <PlannedPage title={t.title} />;
-  return (
-    <Flex vertical gap={16}>
-      <LedgerHeader access={access} />
-      {canReadFundLedger(access) ? (
-        <FundLedgerContent />
-      ) : (
+  if (!canReadFundLedger(access))
+    return (
+      <Flex vertical gap={16}>
+        <LedgerHeader access={access} />
         <Card>
           <Forbidden name={t.title} />
         </Card>
-      )}
+      </Flex>
+    );
+  return <LedgerTabs access={access} clock={clock} />;
+}
+
+const TAB_ADDRESS = { keys: ['tab'] } as const;
+
+/** Both tabs read with fund.view; only the tab opened reads its list. */
+function LedgerTabs({
+  access,
+  clock,
+}: {
+  readonly access: AccessControl;
+  readonly clock: MarkerClock;
+}): ReactElement {
+  const address = useListAddress(TAB_ADDRESS);
+  const [first] = useState<FundTab>(() => tabFrom(address.initial['tab']));
+  const [tab, setTab] = useState<FundTab>(first);
+  const [creating, setCreating] = useState(false);
+  const receiptsPlanned = usePlanned('adminListUnionReceipts');
+  const entryPlanned = usePlanned('adminCreateUnionReceipt');
+  const changeTab = (key: string) => {
+    const next = tabFrom(key);
+    setTab(next);
+    address.write({ tab: next === 'daily' ? undefined : next });
+  };
+  const entry =
+    tab === 'receipts' && access.can(RECEIPT_WRITE) && !receiptsPlanned && !entryPlanned ? (
+      <Button type="primary" autoInsertSpace={false} onClick={() => setCreating(true)}>
+        {t.receipts.entry}
+      </Button>
+    ) : undefined;
+  return (
+    <Flex vertical gap={16}>
+      <LedgerHeader access={access} extra={entry} />
+      <Tabs
+        activeKey={tab}
+        onChange={changeTab}
+        items={[
+          {
+            key: 'daily',
+            label: t.tabs.daily,
+            children: (
+              <Flex vertical gap={16}>
+                <FundLedgerContent restoreScroll={first === 'daily'} />
+              </Flex>
+            ),
+          },
+          {
+            key: 'receipts',
+            label: t.tabs.receipts,
+            children: receiptsPlanned ? (
+              <PlannedPanel />
+            ) : (
+              <ReceiptsTab
+                access={access}
+                clock={clock}
+                creating={creating}
+                onCreateClose={() => setCreating(false)}
+                restoreScroll={first === 'receipts'}
+              />
+            ),
+          },
+        ]}
+      />
     </Flex>
   );
 }
@@ -208,7 +289,7 @@ const columns: TableColumnsType<AssetSnapshot> = [
   },
 ];
 
-function FundLedgerContent(): ReactElement {
+function FundLedgerContent({ restoreScroll }: { readonly restoreScroll: boolean }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const address = useListAddress({ keys: ADDRESS_KEYS });
@@ -268,7 +349,7 @@ function FundLedgerContent(): ReactElement {
     });
   }, [address, start, filters, page]);
 
-  useRestoreScroll(status === 'ready');
+  useRestoreScroll(restoreScroll && status === 'ready');
 
   const reload = () => {
     setStatus('loading');
