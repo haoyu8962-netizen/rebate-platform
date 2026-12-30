@@ -1,0 +1,51 @@
+id: F1-08czp
+repo: rebate-platform
+title: '后台「分佣规则」页填完自动保存并生效，可撤销上一次；平台预留一个平台一张卡片'
+type: impl
+# 负责人 2026-12-30 定：「输入后自动保存 非常方便」「就不需要 草稿又发布什么的了」（规划 docs/changes/20261230-分佣规则自动保存.md，couli#225）。接 F1-08czn。
+# 只改后台页面，接口、表、服务端、金额计算都不改。离开输入框、按回车或拨间推开关就保存；填错或没填全整体不保存；保存中能接着改，不同时两次在途；
+#   【撤销】把上一次的比例作为新版本再保存一次，只撤销刚做的那一次；没存成、别人先改过、结果未知、待生效版本、只读账号的处理照旧。
+# 旧用例：F1-08czn 里靠点【保存】触发的用例改成离开输入框触发，提交内容、生效版本、失败说法、不重复发布这些断言不放松。
+#   原来「改两格再点保存」的用例先把一格留空再补上，仍核对同一份提交。没改行为的三条原样保留，见 red_exempt；013#4 的可编辑与只读两行合成一条，断言不减。
+# 不在本单：每个平台的开关；修改人显示账号名（要改接口，另单）。
+# 严格档：规则测试由看不到实现的 Codex 写，独立评审。
+refs: [BR-CALC-22, BR-CALC-11]
+refs_hash:
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
+deps: [F1-08czn]
+paths:
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/pages/admins/accounts.test.tsx' # UNIT#22 在 CI 上贴着 30 秒上限（18.6、26.2 秒，本单超时一次）：只换更省的查找方式，断言和上限不动
+test_paths:
+  - 'test/spec/frontend/admin-commission-rules-autosave/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules-save/**' # 触发方式改为离开输入框
+impl: claude
+tester: codex
+# 负责人 2026-12-30 定的改法直接取代「点【保存】」这一步。
+protected_paths:
+  - 'test/spec/frontend/admin-commission-rules-save/display.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-save/failures.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-save/page.ts'
+  - 'test/spec/frontend/admin-commission-rules-save/save.test.ts'
+  - 'test/spec/frontend/admin-commission-rules-save/server.ts'
+red_exempt_outside:
+  - file: 'test/spec/frontend/admin-commission-rules-save/display.test.ts'
+    reason: '块外只改了导入和首次保存的公用步骤（点【保存】改为离开输入框）；留下的用例标题、入参与断言一字不动（负责人 2026-12-30）'
+red_exempt:
+  - file: 'test/spec/frontend/admin-commission-rules-save/display.test.ts'
+    test: '[AC-F1-08czn-001#2] 列表没读到可重新加载，10403 则整页拒绝'
+    reason: '自动保存不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-30）'
+  - file: 'test/spec/frontend/admin-commission-rules-save/display.test.ts'
+    test: '[AC-F1-08czn-001#2] 详情没读到可重新加载，10403 则整页拒绝'
+    reason: '自动保存不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-30）'
+  - file: 'test/spec/frontend/admin-commission-rules-save/display.test.ts'
+    test: '[AC-F1-08czn-014#1] 仅 fund.view 能读现行比例与历史，待生效版本也不能撤销'
+    reason: '自动保存不改这条行为，用例原样保留，新旧页面上都通过（负责人 2026-12-30）'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-commission-rules/**'
+  - 'test/spec/frontend/admin-commission-rules-save/**'
+  - 'test/spec/frontend/admin-commission-rules-autosave/**'
+status: todo
