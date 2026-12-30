@@ -5,36 +5,19 @@ import {
   type AdminApiErrorDetails,
 } from '../../providers/data/index.ts';
 import {
-  addressOf,
-  checkedFailure,
-  checkedVersion,
-  countdownOf,
-  countdownText,
   currentOf,
   derivedStateOf,
-  draftsBasedOn,
-  effectiveSecond,
   errorText,
-  isMissingVersion,
-  isVersion,
-  lastPageWhenPast,
-  latestOf,
-  listQueryOf,
   matrixRows,
-  onlySeeds,
   pendingOf,
   percentOf,
   platformLabel,
   reserveRows,
   retryAfterOf,
   statusLabel,
-  versionAfter,
-  versionAt,
-  versionBefore,
   versionDetailOf,
   versionListOf,
-  versionTitle,
-  writeFailureOf,
+  outcomeUnknown,
   type Version,
   type VersionDetail,
 } from './model.ts';
@@ -103,57 +86,6 @@ it('[AC-F1-08cj-UNIT#2] 生效时间按时刻比较，不按字符串', () => {
   const hourLater = version(8, { effective_from: '2026-02-28T17:00:00Z' });
   expect(derivedStateOf(same, inEffect)).toBe('superseded');
   expect(derivedStateOf(hourLater, inEffect)).toBe('pending');
-});
-
-it('[AC-F1-08cj-UNIT#3] 撤销后沿用的是生效时间紧挨在它之前的已发布版本，可能是另一个待生效版本', () => {
-  const published = [later, past, soon, inEffect];
-  expect(versionBefore(published, soon)).toBe(inEffect);
-  expect(versionBefore(published, later)).toBe(soon);
-  expect(versionBefore(published, past)).toBeUndefined();
-  expect(versionBefore([soon], soon)).toBeUndefined();
-});
-
-it('[AC-F1-08cj-UNIT#4] 只有系统种子：已发布版本都没有发布人；一个都没有时不算', () => {
-  const seed = version(1, { publisher_id: null, drafter_id: null });
-  expect(onlySeeds([seed])).toBe(true);
-  expect(onlySeeds([seed, inEffect])).toBe(false);
-  expect(onlySeeds([])).toBe(false);
-});
-
-it('[AC-F1-08cj-UNIT#5] 剩余天数按北京时间的日历日相减，不随运行机器的时区变', () => {
-  const left = (now: string, at: string) => countdownOf(at, Date.parse(now));
-  for (const zone of ['Asia/Shanghai', 'America/Los_Angeles', 'Pacific/Kiritimati', 'UTC']) {
-    vi.stubEnv('TZ', zone);
-    // 54 hours ahead: two calendar days, not three.
-    expect(left('2026-03-30T12:00:00+08:00', '2026-04-01T18:00:00+08:00')).toEqual({
-      kind: 'days',
-      days: 2,
-    });
-    // Two hours ahead, across midnight in Beijing.
-    expect(left('2026-03-31T23:00:00+08:00', '2026-04-01T01:00:00+08:00')).toEqual({
-      kind: 'days',
-      days: 1,
-    });
-    // The same Beijing day, though not the same day in UTC.
-    expect(left('2026-04-01T00:30:00+08:00', '2026-04-01T18:00:05+08:00')).toEqual({
-      kind: 'today',
-      time: '18:00:05',
-    });
-    expect(left('2026-03-24T00:00:00+08:00', '2026-03-31T16:00:00Z')).toEqual({
-      kind: 'days',
-      days: 8,
-    });
-  }
-});
-
-it('[AC-F1-08cj-UNIT#6] 已到或已过生效时间写「即将生效」，其余写天数或今天的时刻', () => {
-  const at = '2026-04-01T18:00:00+08:00';
-  const text = (now: string) => countdownText(at, Date.parse(now));
-  expect(text('2026-03-30T12:00:00+08:00')).toBe('（还有 2 天）');
-  expect(text('2026-04-01T17:59:59+08:00')).toBe('（今天 18:00:00 生效）');
-  expect(text(at)).toBe('（即将生效）');
-  expect(text('2026-04-01T18:00:01+08:00')).toBe('（即将生效）');
-  expect(text('2026-04-03T00:00:00+08:00')).toBe('（即将生效）');
 });
 
 it('[AC-F1-08cj-UNIT#7] 万分之一整数转百分比恒为两位小数，没有浮点误差', () => {
@@ -240,37 +172,6 @@ it('[AC-F1-08cj-UNIT#9] 回答不是契约的形状时当作读不出，不显�
     expect(() => versionDetailOf(bad, DETAIL.rule_version_id)).toThrow();
 });
 
-it('[AC-F1-08cj-UNIT#10] 地址参数只认页面自己会写的值，默认值不写进地址', () => {
-  expect(listQueryOf({ status: 'draft', page: '2', page_size: '50' })).toEqual({
-    status: 'draft',
-    page: 2,
-    pageSize: 50,
-  });
-  expect(listQueryOf({ status: 'pending', page: '-1', page_size: '30' })).toEqual({
-    status: undefined,
-    page: 1,
-    pageSize: 20,
-  });
-  expect(addressOf({ status: 'draft', page: 2, pageSize: 50 })).toEqual({
-    status: 'draft',
-    page: '2',
-    page_size: '50',
-  });
-  expect(addressOf({ status: undefined, page: 1, pageSize: 20 })).toEqual({
-    status: undefined,
-    page: undefined,
-    page_size: undefined,
-  });
-});
-
-it('[AC-F1-08cj-UNIT#11] 当前页被删空时回到最后一页，真没有数据时不动', () => {
-  const query = { status: undefined, page: 3, pageSize: 20 } as const;
-  expect(lastPageWhenPast({ items: [], total: 40 }, query)).toBe(2);
-  expect(lastPageWhenPast({ items: [], total: 0 }, query)).toBeUndefined();
-  expect(lastPageWhenPast({ items: [draft], total: 41 }, query)).toBeUndefined();
-  expect(lastPageWhenPast({ items: [], total: 60 }, query)).toBeUndefined();
-});
-
 it('[AC-F1-08cj-UNIT#12] 只有网络失败、服务端错误、回答读不出算结果未知', () => {
   for (const cause of [
     failure({ kind: 'network', code: -1, httpStatus: 0 }),
@@ -280,7 +181,7 @@ it('[AC-F1-08cj-UNIT#12] 只有网络失败、服务端错误、回答读不出�
     failure({ code: 50001, httpStatus: 500 }),
     new Error('unexpected'),
   ])
-    expect(writeFailureOf(cause)).toEqual({ kind: 'unknown' });
+    expect(outcomeUnknown(cause)).toBe(true);
   for (const cause of [
     failure({ code: 42901, httpStatus: 429 }),
     failure({ code: 20001, data: { fields: ['status'] } }),
@@ -288,63 +189,23 @@ it('[AC-F1-08cj-UNIT#12] 只有网络失败、服务端错误、回答读不出�
     failure({ code: 40901, httpStatus: 409 }),
     failure({ kind: 'request', code: -4, httpStatus: 0 }),
   ])
-    expect(writeFailureOf(cause)).toEqual({ kind: 'refused' });
+    expect(outcomeUnknown(cause)).toBe(false);
 });
 
 it('[AC-F1-08cj-UNIT#61] 数据层的意外异常可能发生在发出之后，算结果未知；发出前就拒绝的不算；服务端错误码不看 HTTP 状态', () => {
   const local = (msg: string) =>
-    writeFailureOf(failure({ kind: 'request', code: -4, httpStatus: 0, msg }));
-  expect(local(LOCAL_MESSAGES.unexpected)).toEqual({ kind: 'unknown' });
+    outcomeUnknown(failure({ kind: 'request', code: -4, httpStatus: 0, msg }));
+  expect(local(LOCAL_MESSAGES.unexpected)).toBe(true);
   for (const msg of [
     LOCAL_MESSAGES.addressOutsidePrefix,
     LOCAL_MESSAGES.invalidQuery,
     LOCAL_MESSAGES.operationUnsupported,
   ])
-    expect(local(msg)).toEqual({ kind: 'refused' });
+    expect(local(msg)).toBe(false);
   for (const httpStatus of [200, 400, 409])
-    expect(writeFailureOf(failure({ code: 50001, httpStatus }))).toEqual({ kind: 'unknown' });
+    expect(outcomeUnknown(failure({ code: 50001, httpStatus }))).toBe(true);
   // Not the server's own statement: a gateway may have answered for it.
-  expect(writeFailureOf(failure({ code: 10403, httpStatus: 503 }))).toEqual({ kind: 'unknown' });
-});
-
-it('[AC-F1-08cj-UNIT#13] 确定的拒绝按编码与原因分类', () => {
-  const ending = (details: Partial<AdminApiErrorDetails>) => writeFailureOf(failure(details));
-  const resource = 'commission_rule_version';
-  expect(
-    ending({ code: 20902, httpStatus: 409, data: { resource, reason: 'already_effective' } }),
-  ).toEqual({ kind: 'ended', ending: 'alreadyEffective' });
-  expect(ending({ code: 20902, httpStatus: 409, data: { resource } })).toEqual({
-    kind: 'ended',
-    ending: 'stateChanged',
-  });
-  expect(ending({ code: 20001, data: { fields: ['rule_version_id'] } })).toEqual({
-    kind: 'ended',
-    ending: 'missing',
-  });
-  expect(ending({ code: 10403, httpStatus: 403 })).toEqual({ kind: 'ended', ending: 'forbidden' });
-});
-
-it('[AC-F1-08cj-UNIT#14] 结果未知后只按版本详情判断，读不到就仍是未知', () => {
-  expect(checkedVersion('revoke', 'revoked')).toBe('done');
-  expect(checkedVersion('revoke', 'published')).toBe('unchanged');
-  expect(checkedVersion('revoke', 'draft')).toBe('unknown');
-  expect(checkedVersion('deleteDraft', 'draft')).toBe('unchanged');
-  expect(checkedVersion('deleteDraft', 'published')).toBe('stateChanged');
-  expect(checkedVersion('deleteDraft', 'revoked')).toBe('stateChanged');
-  const missing = failure({ code: 20001, data: { fields: ['rule_version_id'] } });
-  expect(isMissingVersion(missing)).toBe(true);
-  expect(checkedFailure('deleteDraft', missing)).toBe('done');
-  expect(checkedFailure('revoke', missing)).toBe('missing');
-  for (const cause of [
-    failure({ kind: 'network', code: -1, httpStatus: 0 }),
-    failure({ code: 20001, data: { fields: ['page'] } }),
-    failure({ code: 10403, httpStatus: 403 }),
-    failure({ code: 50001, httpStatus: 500 }),
-    new Error('unreadable'),
-  ]) {
-    expect(checkedFailure('deleteDraft', cause)).toBe('unknown');
-    expect(checkedFailure('revoke', cause)).toBe('unknown');
-  }
+  expect(outcomeUnknown(failure({ code: 10403, httpStatus: 503 }))).toBe(true);
 });
 
 it('[AC-F1-08cj-UNIT#15] 通用错误文案带追踪号末 6 位，没有追踪号时不留空括号', () => {
@@ -364,24 +225,6 @@ it('[AC-F1-08cj-UNIT#15] 通用错误文案带追踪号末 6 位，没有追踪�
   expect(retryAfterOf(failure({ code: 20001 }))).toBeUndefined();
 });
 
-it('[AC-F1-08cj-UNIT#16] 没有备注的版本只写版本号', () => {
-  expect(versionTitle(version(3))).toBe('v3');
-  expect(versionTitle(version(3, { note: '  ' }))).toBe('v3');
-  expect(versionTitle(version(3, { note: '京东自购上调' }))).toBe('v3 京东自购上调');
-});
-
-it('[AC-F1-08cj-UNIT#26] 接在被撤版本后面的是生效时间最早的更晚已发布版本，按时刻比较；草稿和已撤销的不算', () => {
-  const published = [later, past, soon, inEffect];
-  const last = version(9, { effective_from: '2026-06-01T00:00:00+08:00' });
-  expect(versionAfter([last, ...published], soon)).toBe(later);
-  expect(versionAfter([last, ...published], later)).toBe(last);
-  expect(versionAfter(published, later)).toBeUndefined();
-  expect(versionAfter([soon, draft, revoked], soon)).toBeUndefined();
-  // The same instant as soon's effective_from, written in another zone.
-  const same = version(7, { effective_from: '2026-03-31T16:00:00Z' });
-  expect(versionAfter([soon, same], soon)).toBeUndefined();
-});
-
 it('[AC-F1-08cj-UNIT#45] 生效中只认全部已发布版本那次读取，不看这一行自己的 in_effect', () => {
   // The row was read after `soon` took effect, the full reading before.
   expect(derivedStateOf({ ...soon, in_effect: true }, inEffect)).toBe('pending');
@@ -394,13 +237,6 @@ it('[AC-F1-08cj-UNIT#45] 生效中只认全部已发布版本那次读取，不�
   expect(derivedStateOf({ ...soon, in_effect: true }, undefined)).toBe('pending');
 });
 
-it('[AC-F1-08cj-UNIT#27] 受影响草稿只认以被撤版本为基准的草稿', () => {
-  const onSoon = { ...draft, base_version_id: soon.rule_version_id };
-  const onCurrent = version(8, { status: 'draft', base_version_id: inEffect.rule_version_id });
-  const publishedOnSoon = { ...later, base_version_id: soon.rule_version_id };
-  expect(draftsBasedOn([onCurrent, publishedOnSoon, onSoon, draft], soon)).toEqual([onSoon]);
-});
-
 it('[AC-F1-08cj-UNIT#75] 状态与平台的名字从后台字典读；字典里没有的编码原样显示', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   expect([statusLabel('draft'), statusLabel('revoked')]).toEqual(['草稿', '已撤销']);
@@ -408,22 +244,4 @@ it('[AC-F1-08cj-UNIT#75] 状态与平台的名字从后台字典读；字典里�
   expect(statusLabel('not_there')).toBe('not_there');
   expect(platformLabel('constructor')).toBe('constructor');
   warn.mockRestore();
-});
-
-it('[F1-08ck-UNIT#25] 最新已发布版本看生效时间，不看版本号，也不管生效了没有', () => {
-  const early = version(9, { in_effect: true, effective_from: '2026-01-01T00:00:00+08:00' });
-  const late = version(3, { effective_from: '2026-06-01T00:00:00+08:00' });
-  expect(latestOf([early, late])).toBe(late);
-  expect(versionAt([early, late], '2026-05-31T23:59:59+08:00')).toBe(early);
-  expect(versionAt([early, late], '2026-06-01T00:00:00+08:00')).toBe(late);
-  expect(latestOf([])).toBeUndefined();
-});
-
-it('[AC-B2-03zd-UNIT#12] 没有生效时间只对草稿成立，写作「发布后立即生效」；已发布、已撤销的缺了就当读不出', () => {
-  const untimed = version(4, { status: 'draft', effective_from: null });
-  expect(isVersion(untimed)).toBe(true);
-  expect(effectiveSecond(untimed)).toBe('发布后立即生效');
-  expect(countdownText(null, 0)).toBe('');
-  expect(isVersion({ ...untimed, status: 'published' })).toBe(false);
-  expect(isVersion({ ...untimed, status: 'revoked' })).toBe(false);
 });

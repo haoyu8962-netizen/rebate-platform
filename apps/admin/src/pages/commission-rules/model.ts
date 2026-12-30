@@ -181,22 +181,6 @@ export const STATE_COLORS: Readonly<Record<DerivedState, StatusColor>> = {
   superseded: 'default',
 };
 
-/**
- * The latest published version: the one that takes effect last, waiting or not (BR-CALC-22). A new
- * draft is based on it, and only a draft based on it can be published.
- */
-export function latestOf(published: readonly Version[]): Version | undefined {
-  let latest: Version | undefined;
-  for (const version of published)
-    if (latest === undefined || effectiveMs(version) > effectiveMs(latest)) latest = version;
-  return latest;
-}
-
-/** The published version orders paid at `at` use (BR-CALC-11). */
-export function versionAt(published: readonly Version[], at: string): Version | undefined {
-  return latestOf(published.filter((version) => effectiveMs(version) <= Date.parse(at)));
-}
-
 /** The published versions waiting for their time, the earliest first. */
 export function pendingOf(published: readonly Version[]): readonly Version[] {
   const current = currentOf(published);
@@ -205,54 +189,9 @@ export function pendingOf(published: readonly Version[]): readonly Version[] {
     .sort((left, right) => effectiveMs(left) - effectiveMs(right));
 }
 
-/**
- * The published version orders keep using from `version`'s effective_from on once `version` is
- * revoked: the latest one that takes effect before it (BR-CALC-11). With several versions
- * waiting this may be another waiting one, not the version in effect today.
- */
-export function versionBefore(
-  published: readonly Version[],
-  version: Version,
-): Version | undefined {
-  let found: Version | undefined;
-  for (const other of published) {
-    if (other.status !== 'published' || other.rule_version_id === version.rule_version_id) continue;
-    if (effectiveMs(other) >= effectiveMs(version)) continue;
-    if (found === undefined || effectiveMs(other) > effectiveMs(found)) found = other;
-  }
-  return found;
-}
-
-/**
- * The published version that takes over from `version`: the earliest one that takes effect after
- * it (BR-CALC-11). Undefined: `version` is the latest published one.
- */
-export function versionAfter(published: readonly Version[], version: Version): Version | undefined {
-  let found: Version | undefined;
-  for (const other of published) {
-    if (other.status !== 'published' || other.rule_version_id === version.rule_version_id) continue;
-    if (effectiveMs(other) <= effectiveMs(version)) continue;
-    if (found === undefined || effectiveMs(other) < effectiveMs(found)) found = other;
-  }
-  return found;
-}
-
-/** The drafts among `rows` that were drafted on `version`. */
-export function draftsBasedOn(rows: readonly Version[], version: Version): readonly Version[] {
-  return rows.filter(
-    (row) => row.status === 'draft' && row.base_version_id === version.rule_version_id,
-  );
-}
-
-/** Only system seed versions are published: no account has published one yet. */
-export function onlySeeds(published: readonly Version[]): boolean {
-  return published.length > 0 && published.every((version) => version.publisher_id === null);
-}
-
 // ---- times -----------------------------------------------------------------------------------
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const two = (value: number): string => String(value).padStart(2, '0');
 
 function beijingParts(ms: number): { readonly date: string; readonly time: string } {
@@ -271,16 +210,6 @@ export function beijingSecond(iso: string): string {
   return `${date} ${time}`;
 }
 
-/** The draft names no time: it takes effect on publishing (BR-CALC-22). */
-export const effectiveOnPublish = (version: Version): boolean =>
-  version.status === 'draft' && version.effective_from === null;
-
-/** When a version takes effect, to the second in Beijing; the words for a draft without a time. */
-export function effectiveSecond(version: Version): string {
-  if (effectiveOnPublish(version)) return t.params.effectiveModes.onPublish;
-  return version.effective_from === null ? t.dash : beijingSecond(version.effective_from);
-}
-
 /** YYYY-MM-DD HH:mm in Beijing; null shows the dash, unreadable input is shown as is. */
 export function beijingMinute(iso: string | null): string {
   if (iso === null) return t.dash;
@@ -288,32 +217,6 @@ export function beijingMinute(iso: string | null): string {
   if (Number.isNaN(ms)) return iso;
   const { date, time } = beijingParts(ms);
   return `${date} ${time.slice(0, 5)}`;
-}
-
-export type Countdown =
-  | { readonly kind: 'days'; readonly days: number }
-  | { readonly kind: 'today'; readonly time: string }
-  | { readonly kind: 'soon' };
-
-/** The Beijing calendar day of an instant, counted from 1970-01-01. */
-const beijingDay = (ms: number): number => Math.floor((ms + BEIJING_OFFSET_MS) / DAY_MS);
-
-/**
- * How long until `effectiveFrom`, in Beijing calendar days (not 24-hour spans, and whatever the
- * browser's time zone is). A hint only: the server decides when the version takes effect.
- */
-export function countdownOf(effectiveFrom: string, nowMs: number): Countdown {
-  const at = Date.parse(effectiveFrom);
-  if (!(at > nowMs)) return { kind: 'soon' };
-  const days = beijingDay(at) - beijingDay(nowMs);
-  return days === 0 ? { kind: 'today', time: beijingParts(at).time } : { kind: 'days', days };
-}
-
-export function countdownText(effectiveFrom: string | null, nowMs: number): string {
-  if (effectiveFrom === null) return '';
-  const left = countdownOf(effectiveFrom, nowMs);
-  if (left.kind === 'days') return t.countdown.days(left.days);
-  return left.kind === 'today' ? t.countdown.today(left.time) : t.countdown.soon;
 }
 
 // ---- ratios ----------------------------------------------------------------------------------
@@ -384,46 +287,12 @@ export function matrixRows(detail: VersionDetail): readonly MatrixRow[] {
   );
 }
 
-// ---- the list's conditions -------------------------------------------------------------------
-
-export const PAGE_SIZES = [20, 50, 100] as const;
+// ---- reading the list -------------------------------------------------------------------------
 
 export interface ListQuery {
   readonly status: VersionStatus | undefined;
   readonly page: number;
   readonly pageSize: number;
-}
-
-export const DEFAULT_QUERY: ListQuery = { status: undefined, page: 1, pageSize: PAGE_SIZES[0] };
-
-/** The conditions a list address gives; values the page would not write itself are left out. */
-export function listQueryOf(values: Readonly<Record<string, string>>): ListQuery {
-  const page = Number(values['page']);
-  const size = Number(values['page_size']);
-  return {
-    status: VERSION_STATUSES.find((status) => status === values['status']),
-    page: Number.isSafeInteger(page) && page > 1 ? page : DEFAULT_QUERY.page,
-    pageSize: PAGE_SIZES.find((known) => known === size) ?? DEFAULT_QUERY.pageSize,
-  };
-}
-
-/** The address parameters of `query`; defaults are left out. */
-export function addressOf(query: ListQuery): Readonly<Record<string, string | undefined>> {
-  return {
-    status: query.status,
-    page: query.page === DEFAULT_QUERY.page ? undefined : String(query.page),
-    page_size: query.pageSize === DEFAULT_QUERY.pageSize ? undefined : String(query.pageSize),
-  };
-}
-
-/**
- * The last page, when `list` came back empty because `query` is past it (its only row was just
- * deleted, or the address is old); undefined when the page is fine.
- */
-export function lastPageWhenPast(list: VersionList, query: ListQuery): number | undefined {
-  if (list.items.length > 0 || list.total === 0) return undefined;
-  const last = Math.ceil(list.total / query.pageSize);
-  return query.page > last ? last : undefined;
 }
 
 // ---- errors ----------------------------------------------------------------------------------
@@ -438,7 +307,6 @@ const SERVER_ERRORS = 50000;
 /** contracts/error-codes.yaml 42901: the wait when the server names none. */
 const RETRY_AFTER_DEFAULT_S = 5;
 const VERSION_ID_FIELD = 'rule_version_id';
-const ALREADY_EFFECTIVE = 'already_effective';
 
 export const dataOf = (cause: AdminApiError): Readonly<Record<string, unknown>> =>
   isRecord(cause.data) ? cause.data : {};
@@ -481,59 +349,11 @@ export function errorText(cause: unknown): string {
     : t.errors.failed(cause.traceId.slice(-6));
 }
 
-export type WriteKind = 'revoke' | 'deleteDraft';
-
-/** What a refused write leaves to say; nothing was changed by it. */
-export type WriteEnding =
-  /** 20902 already_effective: the version took effect, it can no longer be revoked. */
-  | 'alreadyEffective'
-  /** 20902: the version is no longer in the state the write needs. */
-  | 'stateChanged'
-  /** 20001 [rule_version_id]: the version does not exist (any more). */
-  | 'missing'
-  /** 10403: the account may no longer write. */
-  | 'forbidden';
-
-export type WriteFailure =
-  /**
-   * No answer, an unreadable one, a server error or an unexpected throw: it may or may not have
-   * been carried out.
-   */
-  | { readonly kind: 'unknown' }
-  | { readonly kind: 'ended'; readonly ending: WriteEnding }
-  /** Any other refusal (rate limit included): nothing changed, the operator may try again. */
-  | { readonly kind: 'refused' };
-
-export function writeFailureOf(cause: unknown): WriteFailure {
+/** The write may or may not have been carried out: no answer, an unreadable one or a server error. */
+export function outcomeUnknown(cause: unknown): boolean {
   // Not a refusal the server states by a code: the rule all pages share decides.
   if (!(cause instanceof AdminApiError) || cause.kind !== 'api' || cause.httpStatus >= 500)
-    return { kind: writeOutcomeUnknown(cause) ? 'unknown' : 'refused' };
+    return writeOutcomeUnknown(cause);
   // One of its own errors is no refusal either, even with an HTTP status below 500.
-  if (cause.code >= SERVER_ERRORS) return { kind: 'unknown' };
-  if (cause.code === FORBIDDEN) return { kind: 'ended', ending: 'forbidden' };
-  if (cause.code === STATE_CHANGED)
-    return {
-      kind: 'ended',
-      ending: dataOf(cause)['reason'] === ALREADY_EFFECTIVE ? 'alreadyEffective' : 'stateChanged',
-    };
-  if (isMissingVersion(cause)) return { kind: 'ended', ending: 'missing' };
-  return { kind: 'refused' };
-}
-
-/** What reading the version after an unknown result says about the write. */
-export type CheckResult = 'done' | 'unchanged' | 'stateChanged' | 'missing' | 'unknown';
-
-/** Judged by the version's own detail only, never by whether a list page still shows it. */
-export function checkedVersion(kind: WriteKind, status: VersionStatus): CheckResult {
-  if (kind === 'revoke') {
-    if (status === 'revoked') return 'done';
-    return status === 'published' ? 'unchanged' : 'unknown';
-  }
-  return status === 'draft' ? 'unchanged' : 'stateChanged';
-}
-
-/** The same when the detail could not be read. */
-export function checkedFailure(kind: WriteKind, cause: unknown): CheckResult {
-  if (!isMissingVersion(cause)) return 'unknown';
-  return kind === 'deleteDraft' ? 'done' : 'missing';
+  return cause.code >= SERVER_ERRORS;
 }

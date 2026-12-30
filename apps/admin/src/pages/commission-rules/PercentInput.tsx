@@ -5,16 +5,13 @@ import { commissionRulesTexts as t } from '../../texts/commission-rules.ts';
 import { percentInputOf, readPercent } from './draft.ts';
 
 export interface PercentInputProps {
-  /** `id` of the input: 【定位】 goes to it. */
   readonly id: string;
   /** The accessible name. */
   readonly name: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly disabled: boolean;
-  /** A problem the server or the validation found with this very value. */
-  readonly problem?: string | undefined;
-  /** Marked as part of a problem that is described elsewhere. */
+  /** Part of a problem that is described elsewhere. */
   readonly marked?: boolean;
   readonly suffix?: string | undefined;
   /** What is shown below besides the basis points. */
@@ -34,7 +31,6 @@ export function PercentInput({
   value,
   onChange,
   disabled,
-  problem,
   marked = false,
   suffix,
   note,
@@ -42,7 +38,7 @@ export function PercentInput({
   const { token } = theme.useToken();
   const helpId = useId();
   const reading = readPercent(value);
-  const error = reading.kind === 'error' ? t.percent[reading.error] : problem;
+  const error = reading.kind === 'error' ? t.percent[reading.error] : undefined;
   const small = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const bpText = bpTextOf(value);
   const invalid = error !== undefined || marked;

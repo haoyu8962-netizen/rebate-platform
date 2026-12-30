@@ -55,8 +55,6 @@ export interface RulesApi {
    * part of them, nor pages from before and after one of them took effect.
    */
   published(): Promise<readonly Version[]>;
-  /** Every draft, in the same way. */
-  drafts(): Promise<readonly Version[]>;
   /** The detail of this very version, or a rejection. */
   detail(versionId: string): Promise<VersionDetail>;
   /** Resolves only when the answer says that this version is revoked now. */
@@ -144,7 +142,6 @@ export function createRulesApi(getProvider: () => DataProvider): RulesApi {
   return {
     list,
     published: () => readAll('published'),
-    drafts: () => readAll('draft'),
     async detail(versionId) {
       return versionDetailOf(await request('get', versionUrl(versionId)), versionId);
     },
