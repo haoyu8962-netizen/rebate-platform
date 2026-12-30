@@ -2,10 +2,11 @@
 // 两次读取之间先留着上一次的结果（翻页时表格不跳动），`keep` 变了或读取失败就不留。
 import { useEffect, useRef, useState } from 'react';
 
+/** `last`: what was read last, also before a failure; on screen only where the page says so. */
 export type ReadState<T> =
-  | { readonly status: 'loading'; readonly kept: T | undefined }
+  | { readonly status: 'loading'; readonly kept: T | undefined; readonly last: T | undefined }
   | { readonly status: 'ready'; readonly data: T }
-  | { readonly status: 'failed'; readonly cause: unknown };
+  | { readonly status: 'failed'; readonly cause: unknown; readonly last: T | undefined };
 
 export interface ReadOptions<T> {
   /** Undefined: nothing is read. */
@@ -21,6 +22,9 @@ interface Settled<T> {
   readonly state: Exclude<ReadState<T>, { readonly status: 'loading' }>;
 }
 
+const lastOf = <T>(state: Settled<T>['state']): T | undefined =>
+  state.status === 'ready' ? state.data : state.last;
+
 export function useRead<T>({ key, keep, read }: ReadOptions<T>): ReadState<T> {
   const [settled, setSettled] = useState<Settled<T>>();
   const latest = useRef({ read, keep });
@@ -32,12 +36,17 @@ export function useRead<T>({ key, keep, read }: ReadOptions<T>): ReadState<T> {
     if (key === undefined) return undefined;
     let current = true;
     const started = latest.current;
-    const settle = (state: Settled<T>['state']): void => {
-      if (current) setSettled({ key, keep: started.keep, state });
+    const settle = (stateAfter: (before: T | undefined) => Settled<T>['state']): void => {
+      if (current)
+        setSettled((before) => ({
+          key,
+          keep: started.keep,
+          state: stateAfter(before?.keep === started.keep ? lastOf(before.state) : undefined),
+        }));
     };
     started.read().then(
-      (data) => settle({ status: 'ready', data }),
-      (cause: unknown) => settle({ status: 'failed', cause }),
+      (data) => settle(() => ({ status: 'ready', data })),
+      (cause: unknown) => settle((last) => ({ status: 'failed', cause, last })),
     );
     return () => {
       current = false;
@@ -45,12 +54,11 @@ export function useRead<T>({ key, keep, read }: ReadOptions<T>): ReadState<T> {
   }, [key]);
 
   if (settled !== undefined && settled.key === key) return settled.state;
+  const same = settled !== undefined && settled.keep === keep ? settled.state : undefined;
   return {
     status: 'loading',
-    kept:
-      settled !== undefined && settled.keep === keep && settled.state.status === 'ready'
-        ? settled.state.data
-        : undefined,
+    kept: same?.status === 'ready' ? same.data : undefined,
+    last: same && lastOf(same),
   };
 }
 

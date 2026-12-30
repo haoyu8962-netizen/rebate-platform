@@ -99,12 +99,12 @@ function shownPath(path: string): string {
 /** The section body: the opening sentence, then one line per file. */
 export function formatCitable(entries: readonly CitableEntry[], base: string): string {
   const head = [
-    'Each money checklist entry must cite a file:line inside one of the ranges below. They are',
-    `exactly the lines validate-output accepts: the -U3 hunks of \`git diff ${base}\` (new side;`,
-    'the old side for a hunk without new lines) and every untracked file whole; one citation',
-    'outside them invalidates the whole review. An item with no relevant change in this round is',
-    'marked na and still cites one line inside these ranges, with a note saying why the item does',
-    'not apply there.',
+    'Each money checklist entry marked ok or issue must cite a file:line inside one of the ranges',
+    `below. They are exactly the lines validate-output accepts: the -U3 hunks of \`git diff ${base}\``,
+    '(new side; the old side for a hunk without new lines) and every untracked file whole; one such',
+    'citation outside them invalidates the whole review. An item with no relevant change in this',
+    'round is marked na and cites no location (file "", line 0), with a note saying why the item',
+    'does not apply.',
     '',
   ];
   if (entries.length === 0) return [...head, '(no changed or untracked files)'].join('\n');

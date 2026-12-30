@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { waitFor, within } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { detailPath, v2, v4 } from '../admin-commission-rules/fixtures.ts';
 import {
@@ -14,7 +14,12 @@ import {
 import {
   OWN,
   RESERVE,
-  blocked,
+  noWrites,
+  locked,
+  noSaveButton,
+  fillPair,
+  change,
+  blur,
   changeAndSave,
   cleaned,
   editable,
@@ -25,17 +30,12 @@ import {
   open,
   records,
   saved,
-  submit,
 } from './page.ts';
 import { rulesServer, target, type RulesServer } from './server.ts';
 
 async function lockedUntilReload(server: RulesServer) {
-  await blocked(server);
-  const input = within(main()).queryByLabelText<HTMLInputElement>(OWN, { selector: 'input' });
-  if (input && !disabled(input) && !input.readOnly) {
-    await fill('31.23');
-    await blocked(server);
-  }
+  locked();
+  await noWrites(server, server.writes().length);
   expect(disabled(action(main(), '重新加载'))).toBe(false);
 }
 
@@ -52,9 +52,7 @@ it(
     const server = await open();
     const direct = '京东 自购 L2 直推 比例，百分比';
     // 单项都合法，但仅本人和直推就已合计 101.00%。
-    await fill('80.00');
-    await fill('21.00', direct);
-    await submit();
+    await fillPair('80.00', '21.00', direct);
     await notSaved('80.00');
     expect(field(direct).value).toBe('21.00');
     const sent = [...server.submissions.values()];
@@ -72,7 +70,6 @@ it(
     await cleaned(server);
     unchanged(server);
     await fill('50.00');
-    await submit();
     await saved(server, 5000);
     expect(server.current().rules.find(target)?.r_direct_bp).toBe(2100);
   },
@@ -89,20 +86,21 @@ it(
     expect(server.submissions.size).toBe(0);
     unchanged(server);
     await fill('60.00');
-    await submit();
     await saved(server, 6000);
     editable(OWN, '60.00');
   },
   FLOW_TIMEOUT,
 );
 
-it.each(['点击保存前', 'trials', 'publish'] as const)(
+it.each(['离开输入框前', 'trials', 'publish'] as const)(
   '[AC-F1-08czn-008#1] %s 发现别人已经保存，不覆盖，重新加载后基于对方的版本修改',
   async (competingSave) => {
-    const server = await open(rulesServer(competingSave === '点击保存前' ? {} : { competingSave }));
-    await fill('34.56');
-    const otherId = competingSave === '点击保存前' ? server.saveByOther() : undefined;
-    await submit();
+    const server = await open(
+      rulesServer(competingSave === '离开输入框前' ? {} : { competingSave }),
+    );
+    await change('34.56');
+    const otherId = competingSave === '离开输入框前' ? server.saveByOther() : undefined;
+    await blur();
     await waitFor(() => {
       const text = copy(document.body);
       expect(text).toContain('没有保存');
@@ -111,6 +109,7 @@ it.each(['点击保存前', 'trials', 'publish'] as const)(
     });
     await cleaned(server);
     await lockedUntilReload(server);
+    expect(field().value).toBe('34.56');
     const other = server.current();
     if (otherId) expect(other.rule_version_id).toBe(otherId);
     expect(other.rules.find(target)?.r_own_bp).toBe(4321);
@@ -120,7 +119,6 @@ it.each(['点击保存前', 'trials', 'publish'] as const)(
     await waitFor(() => expect(field().value).toBe('43.21'));
     expect(field(RESERVE).value).toBe('7.57');
     await fill('30.01');
-    await submit();
     await saved(server, 3001);
     expect(server.current().base_version_id).toBe(other.rule_version_id);
     expect(server.current().reserves).toContainEqual({ platform: 'jd', reserve_bp: 757 });
@@ -157,6 +155,7 @@ it.each([
     await changeAndSave(server);
     await notSaved('34.56');
     await cleaned(server);
+    expect(disabled(action(main(), '再试一次'))).toBe(false);
     if (stage !== 'draft') {
       expect(server.requests.some(({ path }) => path.endsWith('/' + stage))).toBe(true);
       expect(server.writes().some(({ method }) => method === 'DELETE')).toBe(true);
@@ -200,7 +199,6 @@ it.each(replyKinds)(
     if (replyKind === '断网') {
       const first = server.current();
       await fill('30.01');
-      await submit();
       await saved(server, 3001);
       editable(OWN, '30.01');
       expect(server.current().base_version_id).toBe(first.rule_version_id);
@@ -241,6 +239,7 @@ it(
       expect(text).not.toMatch(/已保存|已经生效|(?<!有)没有保存|比例没变/);
     });
     await lockedUntilReload(server);
+    expect(field().value).toBe('34.56');
     expect(server.publishes()).toHaveLength(1);
     expectPlainWrites(server);
   },
@@ -269,9 +268,8 @@ it(
   '[AC-F1-08czn-012#4] 发布成功但生效前被别人撤销，不报成功，重载仍用旧比例',
   async () => {
     const server = await open(rulesServer({ afterPublish: 'revoked' }));
-    await fill('34.56');
     await withoutNotice(/已保存|已经生效/, async () => {
-      await submit();
+      await fill('34.56');
       const reload = await waitFor(() => {
         const button = action(main(), '重新加载');
         expect(disabled(button)).toBe(false);
@@ -280,6 +278,7 @@ it(
       const revoked = [...server.details.values()].find((row) => row.status === 'revoked');
       expect(revoked?.rules.find(target)?.r_own_bp).toBe(3456);
       expect(server.current().rule_version_id).toBe(v2.rule_version_id);
+      await lockedUntilReload(server);
       await click(reload);
       await waitFor(() => {
         editable(OWN, '22.78');
@@ -296,9 +295,8 @@ it(
   '[AC-F1-08czn-012#5] 发布成功后重读失败一次，不误报未保存，重新加载显示新比例',
   async () => {
     const server = await open(rulesServer({ afterPublish: 'readFailure' }));
-    await fill('34.56');
     await withoutNotice(/没有保存|比例没变/, async () => {
-      await submit();
+      await fill('34.56');
       await waitFor(() => {
         expect(server.failedRead()).toBe(true);
         expect(server.current().rules.find(target)?.r_own_bp).toBe(3456);
@@ -315,7 +313,7 @@ it(
         expect(records('正在用')).toHaveLength(1);
         expect(records('以前用的')).toHaveLength(2);
         expect(records('还没到时间')).toHaveLength(0);
-        expect(disabled(action(main(), '保存'))).toBe(true);
+        noSaveButton();
       });
     });
     expect(server.publishes()).toHaveLength(1);

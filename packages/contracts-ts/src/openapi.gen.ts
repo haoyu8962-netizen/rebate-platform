@@ -6914,6 +6914,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/image-assets/{purpose}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an operations picture or icon
+         * @description Permission point `content.page`, no step-up (BR-TEXT-28 细则「权限与日志」); the permission is
+         *     checked before `purpose` and the body.
+         *     `multipart/form-data` with one part `file`. The server checks the file for the `purpose` in
+         *     the path and stores it in the OSS media bucket under its content SHA-256: the same content
+         *     uploaded again returns the same `url`. The upload changes no page version; the console
+         *     writes `url` into the page draft. Each upload writes one audit record.
+         *     `purpose=page_image` (banners and other operations pictures): PNG or JPEG, at most 1000000
+         *     bytes, both sides 1 to 4096 px. `purpose=page_icon` (icon grid and 「我的 · 更多服务」 icons,
+         *     BR-TEXT-30 细则「图标」): at most 102400 bytes, a PNG of exactly 120 × 120 px or an SVG. An
+         *     SVG is cleaned as in adminUploadPlatformIcon; `sha256`, `bytes` and `url` are those of the
+         *     cleaned file, and `width` and `height` are left out. The type is judged by the file content,
+         *     never by its name or declared type. Rejections are 20001 with `data.fields=[file]`
+         *     (`[purpose]` for another purpose) and, for a file that was read, an admin-only `data.reason`
+         *     (shown next to the field with admin text, not in the user dictionary): `format` (a type the
+         *     purpose does not take, or a file that cannot be parsed), `too_large` (above the size limit),
+         *     `dimensions` (sides outside the purpose's range) and `svg_unconvertible` (style sheet,
+         *     external reference or conversion limit hit, as `icon_svg_unconvertible` there). A request
+         *     body above the global limit stays 413 with `data.fields=[body]`.
+         */
+        post: operations["adminUploadImageAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/pages/{page_key}": {
         parameters: {
             query?: never;
@@ -8320,6 +8357,42 @@ export interface paths {
          *     a fund code). The response is the code's item as GET returns it now. No Idempotency-Key.
          */
         post: operations["adminEnableNotifySms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/notify-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Send log of inbox messages, pushes and template SMS, newest first
+         * @description The send log (app.notify_logs; 01 F-ADM-15, F-MSG-05; retention BR-ID-30): one row per
+         *     message and channel. Verification code SMS are not in it, and a template whose push is
+         *     closed in the console writes no push row (BR-TEXT-20 细则「短信渠道登记与后台渠道开关」).
+         *     Permission point `notify.channels`, read only, no step-up; lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. Reading does not write an audit record.
+         *     Lists only the console's app rows; rows of other apps never appear.
+         *     Rows are sorted by `created_at` descending, then by `id` descending.
+         *     `from` (inclusive) and `to` (exclusive) are required and bound `created_at`, ISO 8601 times
+         *     with offset (04 §5). `from` not earlier than `to` (equal included), or a window longer than
+         *     31 days, is 20001 with `data.fields=[from, to]`. The other filters are optional and combine
+         *     with AND: `user_id` (a value that is not UUID-shaped is 20001 with `data.fields=[user_id]`),
+         *     `code`, `channel` and `status`; one that names nothing is an empty page.
+         *     Pages with `page` (a page past the last one is `items=[]`) and `page_size` ≤ 200 (above
+         *     200 is 20001, as AdminPageSize); `total` counts all rows matching the filters.
+         *     `status=success` of push and sms means the provider accepted the message (for an SMS alert
+         *     also that its answer was unclear and it is not sent again), never that it was delivered.
+         *     The items carry no dedupe key, provider receipt id, message text or phone number.
+         */
+        get: operations["adminListNotifyLogs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18007,6 +18080,37 @@ export interface components {
             data: components["schemas"]["AdminPopupAssetLottie"] | components["schemas"]["AdminPopupAssetImage"];
             trace_id: components["schemas"]["TraceId"];
         };
+        /** @description multipart/form-data body of an operations picture upload; one part `file`. */
+        AdminImageAssetUploadRequest: {
+            /** @description The file as uploaded. */
+            file: string;
+        };
+        /** @description A stored operations picture; `width` and `height` are left out for an SVG. */
+        AdminImageAsset: {
+            url: components["schemas"]["AdminPopupAssetUrl"];
+            sha256: components["schemas"]["AdminPopupAssetSha256"];
+            /**
+             * Format: int32
+             * @description Size of the stored file.
+             */
+            bytes: number;
+            /**
+             * Format: int32
+             * @description Width in pixels.
+             */
+            width?: number;
+            /**
+             * Format: int32
+             * @description Height in pixels.
+             */
+            height?: number;
+        };
+        AdminImageAssetUploadResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminImageAsset"];
+            trace_id: components["schemas"]["TraceId"];
+        };
         AdminPageConfigDraftRequest: {
             /** @description The whole page; section shape contracts/home-schema.json `$defs/section`. */
             sections: {
@@ -19132,6 +19236,69 @@ export interface components {
             code: components["schemas"]["SuccessCode"];
             msg: string;
             data: components["schemas"]["AdminNotifySmsResult"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /**
+         * @description One send log row (app.notify_logs). No dedupe key, provider receipt id, message text or
+         *     phone number.
+         */
+        AdminNotifyLogListItem: {
+            id: components["schemas"]["Id"];
+            /** @description The recipient; null for an SMS alert to the station owner. */
+            user_id: string | null;
+            code: components["schemas"]["AdminNotifyTemplateCode"];
+            /**
+             * @description inbox / push / sms.
+             * @enum {string}
+             */
+            channel: "inbox" | "push" | "sms";
+            /**
+             * @description The stored status. success = written (inbox) or accepted by the provider (push, sms),
+             *     not delivered.
+             * @enum {string}
+             */
+            status: "queued" | "success" | "failed" | "suppressed";
+            /**
+             * @description The send was started and its result is not known (yet): a queued push already claimed, or
+             *     a failed SMS without a concluded attempt. Such a row shows as unconfirmed, not as its
+             *     status.
+             */
+            unconfirmed: boolean;
+            /**
+             * @description Why it was not sent (the user turned this kind of push off); null unless status=suppressed.
+             * @enum {string|null}
+             */
+            suppress_reason: "push_disabled" | null;
+            /**
+             * Format: date-time
+             * @description When it was due to be sent.
+             */
+            planned_at: string;
+            /**
+             * Format: date-time
+             * @description The stored time it was written or accepted, returned as is: always set for success, null
+             *     for queued and suppressed. A failed row may carry one.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the row was written.
+             */
+            created_at: string;
+        };
+        AdminNotifyLogPage: {
+            items: components["schemas"]["AdminNotifyLogListItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int32 */
+            total: number;
+        };
+        AdminNotifyLogPageResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminNotifyLogPage"];
             trace_id: components["schemas"]["TraceId"];
         };
         AdminDictSaveRequest: {
@@ -39758,6 +39925,71 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminUploadImageAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description What the picture is for; another value → 20001 with data.fields=[purpose]. */
+                purpose: "page_image" | "page_icon";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AdminImageAssetUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored file (the same url for the same content). */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminImageAssetUploadResponse"];
+                };
+            };
+            /** @description Request body above the global limit (20001 with data.fields=[body]). */
+            413: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 20001,
+                     *       "msg": "参数错误",
+                     *       "data": {
+                     *         "fields": [
+                     *           "body"
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Rejected (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminGetPageConfig: {
         parameters: {
             query?: never;
@@ -43221,6 +43453,97 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description Not enabled (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminListNotifyLogs: {
+        parameters: {
+            query: {
+                /** @description Page number of an admin list, from 1 (04 §5 后台分页). */
+                page?: components["parameters"]["AdminPage"];
+                /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
+                page_size?: components["parameters"]["AdminPageSize"];
+                /** @description Earliest created_at, inclusive (ISO 8601 with offset). */
+                from: string;
+                /** @description Latest created_at, exclusive (ISO 8601 with offset); at most 31 days after from. */
+                to: string;
+                /** @description Only rows sent to this user (station-owner alerts, which have no user, never match). */
+                user_id?: components["schemas"]["Id"];
+                /** @description Only rows of this template code. */
+                code?: components["schemas"]["AdminNotifyTemplateCode"];
+                /** @description Only rows of this channel. */
+                channel?: "inbox" | "push" | "sms";
+                /** @description Only rows in this stored status (`unconfirmed` is not a status; see the item). */
+                status?: "queued" | "success" | "failed" | "suppressed";
+            };
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of send log rows, newest first. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a02",
+                     *             "user_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c04",
+                     *             "code": "WD_SUCCESS",
+                     *             "channel": "push",
+                     *             "status": "suppressed",
+                     *             "unconfirmed": false,
+                     *             "suppress_reason": "push_disabled",
+                     *             "planned_at": "2026-12-28T10:20:00+08:00",
+                     *             "sent_at": null,
+                     *             "created_at": "2026-12-28T10:20:00+08:00"
+                     *           },
+                     *           {
+                     *             "id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a01",
+                     *             "user_id": null,
+                     *             "code": "UNION_AUTH_EXPIRING",
+                     *             "channel": "sms",
+                     *             "status": "success",
+                     *             "unconfirmed": false,
+                     *             "suppress_reason": null,
+                     *             "planned_at": "2026-12-28T09:00:00+08:00",
+                     *             "sent_at": "2026-12-28T09:00:02+08:00",
+                     *             "created_at": "2026-12-28T09:00:00+08:00"
+                     *           }
+                     *         ],
+                     *         "page": 1,
+                     *         "page_size": 20,
+                     *         "total": 2
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminNotifyLogPageResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not available (codes in contracts/error-codes.yaml). */
             "4XX": {
                 headers: {
                     "X-Trace-Id": components["headers"]["TraceId"];

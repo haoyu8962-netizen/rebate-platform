@@ -2055,6 +2055,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminUploadImageAsset",
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminGetPageConfig",
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
@@ -2498,6 +2508,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminEnableNotifySms",
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminListNotifyLogs",
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "gate": null,
     "sessionScopes": [
       "full"

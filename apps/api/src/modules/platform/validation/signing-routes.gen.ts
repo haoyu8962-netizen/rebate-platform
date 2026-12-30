@@ -1017,6 +1017,11 @@ export const CONTRACT_SIGNING_ROUTES = [
     "signed": false
   },
   {
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "signed": false
+  },
+  {
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "signed": false
@@ -1239,6 +1244,11 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "signed": false
   },
   {

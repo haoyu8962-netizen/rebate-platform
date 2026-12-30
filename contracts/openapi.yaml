@@ -104,7 +104,7 @@ tags:
   - name: admin-content
     description: Admin content operations; platform mark replacement images (permission point content.platform_icon, BR-TEXT-24).
   - name: admin-notify
-    description: Admin notification channels — per template code the push / SMS switches with SMS readiness, and the SMS signature and template CODE registration saved as pending with a synchronous test send to the operator's verify phone, retest, enable and discard (permission points content.article or notify.channels to read, notify.channels to write, fund codes also content.fund_terms to save or enable; 04 §3, §11.2; BR-TEXT-20, BR-TEXT-09).
+    description: Admin notification channels — per template code the push / SMS switches with SMS readiness, and the SMS signature and template CODE registration saved as pending with a synchronous test send to the operator's verify phone, retest, enable and discard (permission points content.article or notify.channels to read, notify.channels to write, fund codes also content.fund_terms to save or enable; 04 §3, §11.2; BR-TEXT-20, BR-TEXT-09); and the read-only send log (notify.channels; 01 F-ADM-15).
   - name: admin-config
     description: Admin configuration center and emergency switches (permission points config.* and switch.*, 04 §10, §10.2, §11.2; F1-10).
   - name: admin-risk
@@ -18893,6 +18893,132 @@ paths:
                   $ref: '#/components/examples/AdminTokenExpired'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /admin/v1/image-assets/{purpose}:
+    post:
+      operationId: adminUploadImageAsset
+      tags:
+        - admin-content
+      summary: Upload an operations picture or icon
+      description: |
+        Permission point `content.page`, no step-up (BR-TEXT-28 细则「权限与日志」); the permission is
+        checked before `purpose` and the body.
+        `multipart/form-data` with one part `file`. The server checks the file for the `purpose` in
+        the path and stores it in the OSS media bucket under its content SHA-256: the same content
+        uploaded again returns the same `url`. The upload changes no page version; the console
+        writes `url` into the page draft. Each upload writes one audit record.
+        `purpose=page_image` (banners and other operations pictures): PNG or JPEG, at most 1000000
+        bytes, both sides 1 to 4096 px. `purpose=page_icon` (icon grid and 「我的 · 更多服务」 icons,
+        BR-TEXT-30 细则「图标」): at most 102400 bytes, a PNG of exactly 120 × 120 px or an SVG. An
+        SVG is cleaned as in adminUploadPlatformIcon; `sha256`, `bytes` and `url` are those of the
+        cleaned file, and `width` and `height` are left out. The type is judged by the file content,
+        never by its name or declared type. Rejections are 20001 with `data.fields=[file]`
+        (`[purpose]` for another purpose) and, for a file that was read, an admin-only `data.reason`
+        (shown next to the field with admin text, not in the user dictionary): `format` (a type the
+        purpose does not take, or a file that cannot be parsed), `too_large` (above the size limit),
+        `dimensions` (sides outside the purpose's range) and `svg_unconvertible` (style sheet,
+        external reference or conversion limit hit, as `icon_svg_unconvertible` there). A request
+        body above the global limit stays 413 with `data.fields=[body]`.
+      x-auth: admin
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - name: purpose
+          in: path
+          required: true
+          description: What the picture is for; another value → 20001 with data.fields=[purpose].
+          schema:
+            type: string
+            enum:
+              - page_image
+              - page_icon
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AdminImageAssetUploadRequest'
+      responses:
+        '200':
+          description: The stored file (the same url for the same content).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminImageAssetUploadResponse'
+              examples:
+                picture:
+                  summary: PNG or JPEG (with its size)
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      url: https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png
+                      sha256: b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa
+                      bytes: 153600
+                      width: 1053
+                      height: 360
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+                svg:
+                  summary: SVG icon (cleaned, without a size)
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      url: https://media.example.test/88e2cce43eeadb36ce19668116709ef3f6f44b7b364d4d23fd545d2af826e6da.svg
+                      sha256: 88e2cce43eeadb36ce19668116709ef3f6f44b7b364d4d23fd545d2af826e6da
+                      bytes: 4096
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '413':
+          description: Request body above the global limit (20001 with data.fields=[body]).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 20001
+                msg: 参数错误
+                data:
+                  fields:
+                    - body
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Rejected (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                purposeInvalid:
+                  $ref: '#/components/examples/AdminImageAssetPurposeInvalid'
+                formatInvalid:
+                  $ref: '#/components/examples/AdminImageAssetFormatInvalid'
+                tooLarge:
+                  $ref: '#/components/examples/AdminPopupAssetTooLarge'
+                dimensionsInvalid:
+                  $ref: '#/components/examples/AdminImageAssetDimensionsInvalid'
+                svgUnconvertible:
+                  $ref: '#/components/examples/AdminImageAssetSvgUnconvertible'
+                noPermission:
+                  $ref: '#/components/examples/AdminPermissionDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /admin/v1/pages/{page_key}:
     get:
       operationId: adminGetPageConfig
@@ -23306,6 +23432,149 @@ paths:
                   $ref: '#/components/examples/AdminNotifySmsNoPending'
                 conflict:
                   $ref: '#/components/examples/AdminNotifyChannelConflict'
+                noPermission:
+                  $ref: '#/components/examples/AdminPermissionDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /admin/v1/notify-logs:
+    get:
+      operationId: adminListNotifyLogs
+      tags:
+        - admin-notify
+      summary: Send log of inbox messages, pushes and template SMS, newest first
+      description: |
+        The send log (app.notify_logs; 01 F-ADM-15, F-MSG-05; retention BR-ID-30): one row per
+        message and channel. Verification code SMS are not in it, and a template whose push is
+        closed in the console writes no push row (BR-TEXT-20 细则「短信渠道登记与后台渠道开关」).
+        Permission point `notify.channels`, read only, no step-up; lacking it is 10403 with
+        `data.reason=admin_permission_denied`. Reading does not write an audit record.
+        Lists only the console's app rows; rows of other apps never appear.
+        Rows are sorted by `created_at` descending, then by `id` descending.
+        `from` (inclusive) and `to` (exclusive) are required and bound `created_at`, ISO 8601 times
+        with offset (04 §5). `from` not earlier than `to` (equal included), or a window longer than
+        31 days, is 20001 with `data.fields=[from, to]`. The other filters are optional and combine
+        with AND: `user_id` (a value that is not UUID-shaped is 20001 with `data.fields=[user_id]`),
+        `code`, `channel` and `status`; one that names nothing is an empty page.
+        Pages with `page` (a page past the last one is `items=[]`) and `page_size` ≤ 200 (above
+        200 is 20001, as AdminPageSize); `total` counts all rows matching the filters.
+        `status=success` of push and sms means the provider accepted the message (for an SMS alert
+        also that its answer was unclear and it is not sent again), never that it was delivered.
+        The items carry no dedupe key, provider receipt id, message text or phone number.
+      x-auth: admin
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/AdminPage'
+        - $ref: '#/components/parameters/AdminPageSize'
+        - name: from
+          in: query
+          required: true
+          description: Earliest created_at, inclusive (ISO 8601 with offset).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Latest created_at, exclusive (ISO 8601 with offset); at most 31 days after from.
+          schema:
+            type: string
+            format: date-time
+        - name: user_id
+          in: query
+          required: false
+          description: Only rows sent to this user (station-owner alerts, which have no user, never match).
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: code
+          in: query
+          required: false
+          description: Only rows of this template code.
+          schema:
+            $ref: '#/components/schemas/AdminNotifyTemplateCode'
+        - name: channel
+          in: query
+          required: false
+          description: Only rows of this channel.
+          schema:
+            type: string
+            enum:
+              - inbox
+              - push
+              - sms
+        - name: status
+          in: query
+          required: false
+          description: Only rows in this stored status (`unconfirmed` is not a status; see the item).
+          schema:
+            type: string
+            enum:
+              - queued
+              - success
+              - failed
+              - suppressed
+      responses:
+        '200':
+          description: One page of send log rows, newest first.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminNotifyLogPageResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  items:
+                    - id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a02
+                      user_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c04
+                      code: WD_SUCCESS
+                      channel: push
+                      status: suppressed
+                      unconfirmed: false
+                      suppress_reason: push_disabled
+                      planned_at: '2026-12-28T10:20:00+08:00'
+                      sent_at: null
+                      created_at: '2026-12-28T10:20:00+08:00'
+                    - id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a01
+                      user_id: null
+                      code: UNION_AUTH_EXPIRING
+                      channel: sms
+                      status: success
+                      unconfirmed: false
+                      suppress_reason: null
+                      planned_at: '2026-12-28T09:00:00+08:00'
+                      sent_at: '2026-12-28T09:00:02+08:00'
+                      created_at: '2026-12-28T09:00:00+08:00'
+                  page: 1
+                  page_size: 20
+                  total: 2
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not available (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                pageSizeTooLarge:
+                  $ref: '#/components/examples/AdminPageSizeInvalid'
+                windowInvalid:
+                  $ref: '#/components/examples/AdminNotifyLogWindowInvalid'
                 noPermission:
                   $ref: '#/components/examples/AdminPermissionDenied'
                 tokenExpired:
@@ -36893,6 +37162,45 @@ components:
             - file
           reason: external_ref
         trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetPurposeInvalid:
+      summary: 20001 purpose is not page_image / page_icon
+      value:
+        code: 20001
+        msg: 参数错误
+        data:
+          fields:
+            - purpose
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetFormatInvalid:
+      summary: 20001 a type the purpose does not take, or a file that cannot be parsed
+      value:
+        code: 20001
+        msg: 文件格式不符
+        data:
+          fields:
+            - file
+          reason: format
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetDimensionsInvalid:
+      summary: 20001 sides outside the purpose's range
+      value:
+        code: 20001
+        msg: 图片尺寸不符
+        data:
+          fields:
+            - file
+          reason: dimensions
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetSvgUnconvertible:
+      summary: 20001 SVG with a style sheet, an external reference or over a conversion limit
+      value:
+        code: 20001
+        msg: SVG 无法转换，请换一份不含样式表或外部引用的文件，或改传 PNG
+        data:
+          fields:
+            - file
+          reason: svg_unconvertible
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminPageConfigConflict:
       summary: 20902 the page was changed by someone else (revision moved on)
       value:
@@ -37137,6 +37445,16 @@ components:
       value:
         code: 20902
         msg: 状态已变化，请刷新后重试
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminNotifyLogWindowInvalid:
+      summary: 20001 send log with from not earlier than to, or a window longer than 31 days
+      value:
+        code: 20001
+        msg: 参数错误
+        data:
+          fields:
+            - from
+            - to
         trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminNotifySmsCodeLocked:
       summary: 20001 the code may not send SMS, so no SMS registration (notify_channel_locked)
@@ -50298,6 +50616,64 @@ components:
             - $ref: '#/components/schemas/AdminPopupAssetImage'
         trace_id:
           $ref: '#/components/schemas/TraceId'
+    AdminImageAssetUploadRequest:
+      type: object
+      description: multipart/form-data body of an operations picture upload; one part `file`.
+      additionalProperties: false
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          description: The file as uploaded.
+    AdminImageAsset:
+      type: object
+      description: A stored operations picture; `width` and `height` are left out for an SVG.
+      additionalProperties: false
+      required:
+        - url
+        - sha256
+        - bytes
+      properties:
+        url:
+          $ref: '#/components/schemas/AdminPopupAssetUrl'
+        sha256:
+          $ref: '#/components/schemas/AdminPopupAssetSha256'
+        bytes:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Size of the stored file.
+        width:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 4096
+          description: Width in pixels.
+        height:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 4096
+          description: Height in pixels.
+    AdminImageAssetUploadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminImageAsset'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
     AdminPageConfigDraftRequest:
       type: object
       additionalProperties: false
@@ -52640,6 +53016,125 @@ components:
           type: string
         data:
           $ref: '#/components/schemas/AdminNotifySmsResult'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminNotifyLogListItem:
+      type: object
+      description: |
+        One send log row (app.notify_logs). No dedupe key, provider receipt id, message text or
+        phone number.
+      additionalProperties: false
+      required:
+        - id
+        - user_id
+        - code
+        - channel
+        - status
+        - unconfirmed
+        - suppress_reason
+        - planned_at
+        - sent_at
+        - created_at
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        user_id:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+          description: The recipient; null for an SMS alert to the station owner.
+        code:
+          $ref: '#/components/schemas/AdminNotifyTemplateCode'
+        channel:
+          type: string
+          description: inbox / push / sms.
+          enum:
+            - inbox
+            - push
+            - sms
+        status:
+          type: string
+          description: |
+            The stored status. success = written (inbox) or accepted by the provider (push, sms),
+            not delivered.
+          enum:
+            - queued
+            - success
+            - failed
+            - suppressed
+        unconfirmed:
+          type: boolean
+          description: |
+            The send was started and its result is not known (yet): a queued push already claimed, or
+            a failed SMS without a concluded attempt. Such a row shows as unconfirmed, not as its
+            status.
+        suppress_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - push_disabled
+            - null
+          description: Why it was not sent (the user turned this kind of push off); null unless status=suppressed.
+        planned_at:
+          type: string
+          format: date-time
+          description: When it was due to be sent.
+        sent_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: |
+            The stored time it was written or accepted, returned as is: always set for success, null
+            for queued and suppressed. A failed row may carry one.
+        created_at:
+          type: string
+          format: date-time
+          description: When the row was written.
+    AdminNotifyLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminNotifyLogListItem'
+        page:
+          type: integer
+          format: int32
+          minimum: 1
+        page_size:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+    AdminNotifyLogPageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminNotifyLogPage'
         trace_id:
           $ref: '#/components/schemas/TraceId'
     AdminDictSaveRequest:

@@ -772,6 +772,11 @@ export const ADMIN_STEP_UP = {
       "operation_id": "adminUploadPopupAsset"
     },
     {
+      "method": "POST",
+      "path": "/admin/v1/image-assets/:purpose",
+      "operation_id": "adminUploadImageAsset"
+    },
+    {
       "method": "GET",
       "path": "/admin/v1/pages/:page_key",
       "operation_id": "adminGetPageConfig"
@@ -995,6 +1000,11 @@ export const ADMIN_STEP_UP = {
       "method": "POST",
       "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
       "operation_id": "adminEnableNotifySms"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/v1/notify-logs",
+      "operation_id": "adminListNotifyLogs"
     },
     {
       "method": "GET",

@@ -1017,6 +1017,11 @@ export const CONTRACT_AUTH_ROUTES = [
     "auth": "admin"
   },
   {
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "auth": "admin"
+  },
+  {
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "auth": "admin"
@@ -1239,6 +1244,11 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "auth": "admin"
   },
   {

@@ -21,9 +21,11 @@
 #   域名内才交识别，BR-ATTR-29 ②(a)）。
 # 判定共用测试向量：specs/external-navigation.vectors.json（合成规则表，不依赖本文件的真实域名）。
 #
-# TODO(规划/05 B1-07): 首批（B1-07d，D10-2627 / D10-2630）已按有出处的样本填入；手机分享短链与淘口令、手机商品页、
-#   京东 / 拼多多 App 分享链与推广链、拼多多商品页仍缺真实样本（见缺样本清单） — blocked on 负责人提供样本。
-version: '1'
+# 第二批（B1-07e）：手机商品页、手机分享短链、京粉与进宝链接，只收有出处的形态。收进表里只表示能认出平台并交联盟识别，
+#   能不能识别出商品仍以联盟返回为准：淘宝短链与淘口令要 parse.third_party.enabled 打开才解析（默认关，返回 30132）；
+#   京东主站商品页与 3.cn 单品链接按官方说明要 sceneId=2 的权限。
+# TODO(规划/05 B1-07): 拼多多商品页的其他路径变体、京口令、各 App 当前版本的真实分享文案仍缺样本 — blocked on 负责人提供样本。
+version: '2'
 rules:
   # 出处：dataoke gz-58.md；staging 真实联盟返回
   - platform: taobao
@@ -40,6 +42,22 @@ rules:
     category: product
     hosts: [detail.tmall.com]
     path_patterns: ['/item.htm']
+  # 出处：天猫手机商品页，淘宝客服务端接口文档的链接示例
+  - platform: taobao
+    category: product
+    hosts: [detail.m.tmall.com]
+    path_patterns: ['/item.htm']
+  # 出处：淘宝手机商品页，淘宝客服务端接口文档的链接示例
+  - platform: taobao
+    category: product
+    hosts: [h5.m.taobao.com]
+    path_patterns: ['/awp/core/detail.htm']
+  # 出处：手机分享短链。m.tb.cn 见淘宝客服务端接口文档的返回示例与 dataoke api-42.md；
+  # e.tb.cn 见 contracts/openapi.yaml 的分享文案示例（路径同为 /h.<短码>）
+  - platform: taobao
+    category: promo
+    hosts: [m.tb.cn, e.tb.cn]
+    path_patterns: ['/h.*']
   # 出处：dataoke api-10.md
   - platform: taobao
     category: promo
@@ -60,6 +78,21 @@ rules:
     category: product
     hosts: [item.jd.com]
     path_patterns: ['/*.html']
+  # 出处：京东手机商品页，jd.union.open.promotion.byunionid.get.md
+  - platform: jd
+    category: product
+    hosts: [item.m.jd.com]
+    path_patterns: ['/product/*.html']
+  # 出处：联盟商品链接，jd.union.open.goods.jingfen.query.md 的 materialUrl
+  - platform: jd
+    category: product
+    hosts: [jingfen.jd.com]
+    path_patterns: ['/detail/*.html']
+  # 出处：联盟短链 u.jd.com 与单品短链 3.cn，jd.union.open.goods.query.md 的 keyword 说明
+  - platform: jd
+    category: promo
+    hosts: [u.jd.com, 3.cn]
+    path_patterns: ['/*']
   # 出处：jd.union.open.promotion.common.get.md
   - platform: jd
     category: promo
@@ -70,3 +103,13 @@ rules:
     category: union_host
     hosts: [pinduoduo.com, yangkeduo.com]
     path_patterns: []
+  # 出处：拼多多商品页，linking 转链回退使用的商品页地址；pdd.ddk.goods.search.md 的 keyword 支持商品页链接
+  - platform: pdd
+    category: product
+    hosts: [mobile.yangkeduo.com]
+    path_patterns: ['/goods.html']
+  # 出处：进宝短链，dataoke api-80.md；转链实测返回的 mobile_short_url
+  - platform: pdd
+    category: promo
+    hosts: [p.pinduoduo.com]
+    path_patterns: ['/*']

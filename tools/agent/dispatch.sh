@@ -22,6 +22,9 @@
 # A plain task (CT-06flow, tools/ops/delivery-plan.ts) is not dispatched: reason `direct-delivery`,
 # before anything is claimed or counted.
 #
+# A task worktree that is the trusted root itself (a link counts) is refused before all of that:
+# reason `worktree-is-trusted-root`, exit 2 (CT-06zzzzzzzzf).
+#
 # Preflight, in this order; the first failure stops everything:
 #   1. claim               node <TRUSTED>/tools/ops/state.ts claim <id> --owner <session>
 #                          The owner is COULI_SESSION when set, else a name unique to this
@@ -166,6 +169,16 @@ on_exit() {
 }
 trap on_exit EXIT
 last_error() { tail -n 1 "$ERR_FILE" 2>/dev/null || true; }
+
+# CT-06zzzzzzzzf: the worktree is never the source of its own gates. codex-run.sh refuses this too,
+# but it is started from that same checkout: it then has no independent state.ts and cannot give the
+# round back. So it is refused here, before a script of the trusted root's tools/ops runs and before
+# anything is claimed or counted. The worktree is resolved as codex-run.sh does it (resolve_worktree
+# and refuse_worktree_as_trusted there: keep the two alike). No such directory: step 4 reports it.
+WT_REAL="$(CDPATH='' cd "$WT" 2>/dev/null && pwd -P)" || WT_REAL=''
+if [ -n "$WT_REAL" ] && [ "$TRUSTED" -ef "$WT_REAL" ]; then
+  stop 2 worktree-is-trusted-root "the trusted root is the worktree under test: $TRUSTED (规划/11 §2.4: gates are never read from the branch under test); nothing was started, claimed or counted. Make $WT a worktree of its own, or set COULI_TRUSTED_ROOT to the main checkout or the trusted copy"
+fi
 
 # CT-06flow: a plain task has no test phase to dispatch. The session that works on it implements it
 # and writes its tests in its own branch (tools/ops/delivery-plan.ts); nothing is claimed or counted.
