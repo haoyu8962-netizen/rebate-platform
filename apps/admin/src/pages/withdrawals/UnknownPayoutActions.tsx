@@ -320,6 +320,7 @@ export function UnknownPayoutActions({
         onSubmit={resolve.verify}
         onClose={resolve.cancel}
         onVerified={resolve.onVerified}
+        confirmed={!resolve.again}
       />
     </>
   );

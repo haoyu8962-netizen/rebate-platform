@@ -25,6 +25,7 @@ import {
 } from '../../components/dialog/index.ts';
 import { PreChecks } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import {
   endsSession,
   keyConflict,
@@ -228,6 +229,7 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
   const [snapshot, setSnapshot] = useState<WithdrawalDetail>();
   const [overview, setOverview] = useState<OverviewState>({ status: 'loading' });
   const [again, setAgain] = useState(false);
+  const waived = useStepUpWaived();
   const [notice, setNotice] = useState<string>();
   const [result, setResult] = useState<PayoutBatchResult>();
   /** The body and key of the open operation; undefined: the next submit is a new one. */
@@ -547,7 +549,9 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
                 type="warning"
                 showIcon
                 message={t.unknownTitle}
-                description={t.executeUnknownDescription}
+                description={
+                  waived ? t.executeUnknownDescriptionWaived : t.executeUnknownDescription
+                }
               />
             ) : null}
             {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
@@ -564,6 +568,7 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );
@@ -605,6 +610,7 @@ function DetailManualPaid({
   const [entry, setEntry] = useState<Entry>(EMPTY_ENTRY);
   const [touched, setTouched] = useState<ReadonlySet<Field>>(new Set());
   const [again, setAgain] = useState(false);
+  const waived = useStepUpWaived();
   const [notice, setNotice] = useState<string>();
   const [result, setResult] = useState<ManualResult | 'none'>();
   /** The request body of the open submission, sent again unchanged (same object, same bytes). */
@@ -920,7 +926,7 @@ function DetailManualPaid({
                 type="warning"
                 showIcon
                 message={t.unknownTitle}
-                description={t.manualUnknownDescription}
+                description={waived ? t.manualUnknownDescriptionWaived : t.manualUnknownDescription}
               />
             ) : null}
             {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
@@ -937,6 +943,7 @@ function DetailManualPaid({
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

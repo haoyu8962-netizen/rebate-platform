@@ -101,6 +101,8 @@ export const usersTexts = {
     note: '完整号码只在本页显示，离开后需重新查看',
     cancel: '取消',
     submit: '验证并查看',
+    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
+    submitWaived: '确认查看',
     operation: '查看完整手机号',
     stepUpDetail: (uid: string): string => `用户 ${uid}`,
     stepUpAgain: '上一次验证已失效，请重新输入动态码。',
@@ -137,6 +139,7 @@ export const usersTexts = {
     cancel: '取消',
     close: '关闭',
     submit: '验证并保存',
+    submitWaived: '确认保存',
     /** 断网、超时或 5xx：这次写可能已经生效。 */
     unknown: '网络中断或服务异常，结果未知，操作可能已经生效，请刷新核对后再操作。',
     forbidden: '当前账号没有这项操作的权限，保存失败。',

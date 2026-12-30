@@ -14,6 +14,7 @@ import {
   useRevealNotices,
 } from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
@@ -73,8 +74,10 @@ export function ReverseDialog({
   const [attempt, setAttempt] = useState(0);
   const detail = useRead<AdjustmentDetail>(adjustmentUrl(item.adjust_id), undefined, attempt);
 
+  const waived = useStepUpWaived();
   const write = useAdjustmentWrite({
     operation: w.reverseOperation,
+    confirmed: true,
     clock,
     onDone: onReversed,
     onFailed: (cause) => {
@@ -189,7 +192,7 @@ export function ReverseDialog({
           {...plannedButtonProps(planned)}
           onClick={submit}
         >
-          {w.submit}
+          {waived ? w.reverse.submitWaived : w.submit}
         </Button>,
       ];
 

@@ -25,6 +25,8 @@ export interface StepUpRequest {
   readonly details?: readonly string[];
   /** The last write was refused because its token had expired. */
   readonly again?: boolean;
+  /** A dialog or form of this page has just confirmed it (StepUpModalProps.confirmed). */
+  readonly confirmed?: boolean;
   /** Runs the one write with the new token. */
   readonly run: (stepUpToken: string) => void;
   /** The dialog was closed without verifying. */
@@ -138,6 +140,7 @@ export function useStepUp(): StepUp {
           chooseTotp,
           onVerified,
         }}
+        confirmed={current.confirmed === true}
         operation={current.operation}
         details={[...(current.again === true ? [t.stepUpAgain] : []), ...(current.details ?? [])]}
       />

@@ -23,6 +23,7 @@ import {
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { DRAWER, drawerWidth, useRevealField } from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
@@ -119,8 +120,17 @@ export function CreateDrawer({
   /** The discard question is open (Esc pressed twice asks once). */
   const asking = useRef(false);
 
+  const fen = amountFen(draft.amount);
+  const user = draft.user.trim();
+  const booking =
+    user !== '' && draft.direction !== undefined && fen !== undefined && draft.reason !== undefined
+      ? ([user, directionLabel(draft.direction), yuanOf(fen), reasonLabel(draft.reason)] as const)
+      : undefined;
+  const waived = useStepUpWaived();
   const write = useAdjustmentWrite({
     operation: w.createOperation,
+    confirmDetails: booking === undefined ? [] : w.confirmDetails(...booking),
+    confirmWarning: w.confirmWarning,
     clock,
     onDone: onCreated,
     onFailed: (cause) => setWriteError(writeErrorText(cause)),
@@ -209,12 +219,7 @@ export function CreateDrawer({
     onCheck();
   };
 
-  const fen = amountFen(draft.amount);
-  const user = draft.user.trim();
-  const preview =
-    user !== '' && draft.direction !== undefined && fen !== undefined && draft.reason !== undefined
-      ? w.preview(user, directionLabel(draft.direction), yuanOf(fen), reasonLabel(draft.reason))
-      : undefined;
+  const preview = booking === undefined ? undefined : w.preview(...booking);
 
   const subjectShown = needsSubject(draft.reason);
   const platformShown = subjectShown && draft.subject === 'UNION_RECEIVABLE';
@@ -255,7 +260,7 @@ export function CreateDrawer({
         {...plannedButtonProps(planned)}
         onClick={submit}
       >
-        {w.submit}
+        {waived ? w.submitWaived : w.submit}
       </Button>
     </Flex>
   );
@@ -295,7 +300,7 @@ export function CreateDrawer({
       onClose={closeByMistake}
     >
       <Flex vertical gap={16}>
-        <Alert type="warning" showIcon role="note" message={w.oneStep} />
+        <Alert type="warning" showIcon role="note" message={waived ? w.oneStepWaived : w.oneStep} />
         <Form layout="vertical" component="div">
           <Flex vertical gap={16}>
             <Form.Item

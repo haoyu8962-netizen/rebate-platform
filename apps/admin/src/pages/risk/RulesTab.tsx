@@ -414,6 +414,7 @@ export function RulesTab(): ReactElement {
         onSubmit={verifyCode}
         onClose={cancel}
         onVerified={onVerified}
+        confirmed={pending?.again === false}
       />
     </>
   );

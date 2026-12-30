@@ -207,6 +207,7 @@ function WriteShell(props: ShellProps): ReactElement {
         onSubmit={write.verify}
         onClose={write.cancel}
         onVerified={write.onVerified}
+        confirmed={!write.again}
       />
     </>
   );

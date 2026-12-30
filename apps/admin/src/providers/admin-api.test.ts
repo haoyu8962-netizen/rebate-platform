@@ -46,13 +46,14 @@ afterEach(() => {
 function setup(
   options: {
     next?: 'totp' | 'change_password';
-    list?: () => Response;
-    me?: Record<string, unknown>;
+    list?: () => Response | Promise<Response>;
+    me?: Record<string, unknown> | (() => object);
   } = {},
 ) {
   const calls: { path: string; authorization: string | null }[] = [];
   const values = new Map<string, string>();
   let now = NOW;
+  let sessions = 0;
   const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -69,9 +70,18 @@ function setup(
       case '/admin/v1/auth/password':
         return Promise.resolve(rejected(400, 20001, { fields: ['new_password'] }));
       case '/admin/v1/auth/totp':
-        return Promise.resolve(ok(SESSION));
+        sessions += 1;
+        return Promise.resolve(
+          ok(
+            sessions === 1
+              ? SESSION
+              : { ...SESSION, admin_token: `${SESSION.admin_token}-${sessions}` },
+          ),
+        );
       case '/admin/v1/me/permissions':
-        return Promise.resolve(ok({ ...ME, ...options.me }));
+        return Promise.resolve(
+          ok({ ...ME, ...(typeof options.me === 'function' ? options.me() : options.me) }),
+        );
       case '/admin/v1/admins':
         return Promise.resolve(options.list?.() ?? ok({ items: [], total: 0 }));
       default:
@@ -102,7 +112,7 @@ function setup(
 async function signIn(api: AdminApi): Promise<void> {
   await api.auth.login({ step: 'credentials', username: 'ops-yi', password: 'pw' });
   await api.auth.login({ step: 'totp', code: '123456' });
-  expect(api.auth.getToken()).toBe(SESSION.admin_token);
+  expect(api.auth.getToken()).toContain(SESSION.admin_token);
 }
 
 const LIST = { resource: 'admins', pagination: { currentPage: 1, pageSize: 20 } } as const;
@@ -117,7 +127,7 @@ it('a successful data request (HTTP 200, code 0) extends the idle period', async
     authorization: `Bearer ${SESSION.admin_token}`,
   });
   advance(200 * 1000);
-  expect(api.auth.getToken()).toBe(SESSION.admin_token);
+  expect(api.auth.getToken()).toContain(SESSION.admin_token);
 });
 
 it('a refused data request (10403) does not extend the idle period and keeps the session', async () => {
@@ -234,14 +244,57 @@ it('[AC-F1-08cs-UNIT#10] the marker changes nothing in what is sent', async () =
   expect(marked).toEqual(plain);
 });
 
-it('loadPermissions keeps step_up_waived only when the server says true', async () => {
-  for (const [sent, kept] of [
-    [true, { stepUpWaived: true }],
-    [false, {}],
-  ] as const) {
-    const { api } = setup({ me: { step_up_waived: sent } });
-    await signIn(api);
-    const loaded = await api.loadPermissions();
-    expect('stepUpWaived' in loaded ? { stepUpWaived: loaded.stepUpWaived } : {}).toEqual(kept);
-  }
+it('two_factor_off and step_up_waived come only from /me/permissions; both are off without them', async () => {
+  let me: object = { two_factor_off: true, step_up_waived: true };
+  const { api } = setup({ me: () => me });
+  const heard = vi.fn();
+  api.stepUpWaiver.subscribe(heard);
+  await signIn(api);
+  expect(api.stepUpWaiver.get()).toBe(false);
+  await expect(api.loadPermissions()).resolves.toMatchObject({ twoFactorOff: true });
+  expect(api.stepUpWaiver.get()).toBe(true);
+  expect(heard).toHaveBeenCalledTimes(1);
+  me = {};
+  await expect(api.loadPermissions()).resolves.not.toHaveProperty('twoFactorOff');
+  expect(api.stepUpWaiver.get()).toBe(false);
+});
+
+it('the waiver ends when the server asks for a code, not on a missing verify phone', async () => {
+  let answer = rejected(403, 10003, { reason: 'verify_phone_missing' });
+  const { api } = setup({ me: () => ({ step_up_waived: true }), list: () => answer });
+  await signIn(api);
+  await api.loadPermissions();
+  await expect(api.data.getList(LIST)).rejects.toMatchObject({ code: 10003 });
+  expect(api.stepUpWaiver.get()).toBe(true);
+  answer = rejected(403, 10003, { tier: 'strict' });
+  // Asked before the refusal: that answer does not bring the waiver back.
+  const stale = api.loadPermissions();
+  await expect(api.data.getList(LIST)).rejects.toMatchObject({ code: 10003 });
+  await stale;
+  expect(api.stepUpWaiver.get()).toBe(false);
+});
+
+it('a late 10003 of an earlier session leaves the waiver of the account signed in now', async () => {
+  let answer: (response: Response) => void = () => {};
+  const late = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  const { api } = setup({ me: () => ({ step_up_waived: true }), list: () => late });
+  await signIn(api);
+  const pending = api.data.getList(LIST);
+  await api.auth.logout({});
+  await signIn(api);
+  await api.loadPermissions();
+  answer(rejected(403, 10003, { tier: 'strict' }));
+  await expect(pending).rejects.toMatchObject({ code: 10003 });
+  expect(api.stepUpWaiver.get()).toBe(true);
+});
+
+it('the waiver ends with the session', async () => {
+  const { api } = setup({ me: () => ({ step_up_waived: true }) });
+  await signIn(api);
+  await api.loadPermissions();
+  expect(api.stepUpWaiver.get()).toBe(true);
+  await api.auth.logout();
+  expect(api.stepUpWaiver.get()).toBe(false);
 });

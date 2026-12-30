@@ -9,6 +9,17 @@ type: impl
 # 冻结约束：登录第一页的步骤条被 admin-antd-stepup/login-steps、admin-antd/login、admin-auth/login 三处冻结用例钉住，照旧保留，只有刚关掉两步验证退回登录页时不显示；test/spec、test/acceptance 现有文件不改，须全绿。
 # 规则测试先写（新目录，Codex 写）：开关的显示与提交；session 一步登录；免验证时每个原弹窗处都出现普通确认且取消不发请求；未免验证时仍弹验证窗。
 # 评审：授权相关页面，严格档；界面改动提交前真实启动后台实际操作一遍、浏览器 Console 0 报错，1440 与 1280 截图随 Gemini 把关送审。
+# 代码评审第 1、2 轮（Codex，money）的三条 S1：
+#   ① 开关只收动态码：已改。本人登记了验证手机号时可改用短信，没有绑定验证器时只用短信（与主干 F1-10n 同一套机制）。
+#   ② 推广位启用（sudo）先弹动态码再提交、③ 手动打款补录（none）仍弹动态码：都是本任务之前就有的现状，由冻结用例钉住
+#     （admin-union-pids 的 [AC-F1-10gb-ACT#1]、[AC-F1-10gb-STEPUP#2]、[AC-F1-10gb-STEPUP#3]；admin-withdrawal-detail-payout 的 [AC-F1-08am-MANUAL#3]、
+#     admin-withdrawal-manual-paid 的 [AC-F1-08al-SUBMIT#1]），只会多验一次、不放宽权限。
+#     负责人 2026-12-30 决定（ops/approvals.yaml 第 313 条）：「先合开关，遗留另做」「旧弹窗另开任务改」。本单不改，另立 FU-ADMIN-STEPUP-UI-TIERS：
+#     后台原有的二次验证弹窗按 BR-ID-34 三档与本人已开启的方式收口（含 totp_unbound 时只用短信），同时改相应冻结用例。
+# 2026-12-30 合入主干后：顶栏账号名是菜单（#1396），「我的账号」放进菜单；后台账号抽屉用主干那一份，加两步验证的状态与开关。
+#   规则测试（Codex 写、独立复核）跟着改了这两个入口的点法；#1396 已让 useVerifiedWrite 在免验证时直接提交，导出完整手机号、改邀请人、调等级三条
+#   改为断言本单新增的按钮文案，解冻与重置淘宝授权两条（#39、#40）主干已完整交付、不能先红，移到 apps/admin/src/pages/waived-confirm.test.tsx。共 60 条。
+#   Codex 调用满 10 次后，users.test.ts 最后一处改动与最后一轮代码评审由独立 Claude 做（ops/approvals.yaml 第 314 条）。
 refs: [BR-ID-34, BR-ID-43]
 refs_hash:
   BR-ID-34: 781dd24dcf8f
@@ -29,4 +40,5 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/frontend/admin-*/**']
-status: todo
+status: done
+pr: 1446

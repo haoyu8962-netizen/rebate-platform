@@ -6,6 +6,7 @@ import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -39,6 +40,7 @@ export function CredentialDialog({
   onSaved,
 }: CredentialDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const credentialId = useId();
   const expiresId = useId();
   const reasonId = useId();
@@ -125,6 +127,7 @@ export function CredentialDialog({
     };
     stepUp.ask({
       operation: t.credential.operation(account.account_name),
+      confirmed: true,
       run: (token) => void put(payload, token),
     });
   };
@@ -158,7 +161,7 @@ export function CredentialDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {t.credential.submit}
+            {waived ? t.credential.submitWaived : t.credential.submit}
           </Button>
         </Flex>
       }

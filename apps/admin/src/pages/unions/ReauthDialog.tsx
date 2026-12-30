@@ -7,6 +7,7 @@ import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -62,6 +63,7 @@ export function ReauthDialog({
   onSucceeded,
 }: ReauthDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
@@ -170,6 +172,7 @@ export function ReauthDialog({
     stepUp.ask({
       operation: t.reauth.operation(account.account_name),
       details: note === '' ? [] : [note],
+      confirmed: true,
       run: (token) => void start(token, note),
     });
   };
@@ -179,7 +182,9 @@ export function ReauthDialog({
     const reasonError = phase.kind === 'form' ? phase.reasonError : undefined;
     body = (
       <Flex vertical gap={12}>
-        <Typography.Paragraph style={{ margin: 0 }}>{t.reauth.intro}</Typography.Paragraph>
+        <Typography.Paragraph style={{ margin: 0 }}>
+          {waived ? t.reauth.introWaived : t.reauth.intro}
+        </Typography.Paragraph>
         {phase.kind === 'form' && phase.message !== undefined ? (
           <Alert type="error" showIcon message={phase.message} />
         ) : null}
@@ -268,7 +273,7 @@ export function ReauthDialog({
       )}
       {phase.kind === 'form' || starting ? (
         <Button type="primary" disabled={starting} onClick={submit}>
-          {t.reauth.submit}
+          {waived ? t.reauth.submitWaived : t.reauth.submit}
         </Button>
       ) : null}
     </Flex>

@@ -334,6 +334,7 @@ export function UserDetailView({
         onSubmit={verifyCode}
         onClose={cancelReveal}
         onVerified={onVerified}
+        confirmed={!reveal.again}
       />
     </Flex>
   );

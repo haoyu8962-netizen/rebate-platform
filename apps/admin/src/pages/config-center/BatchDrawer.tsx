@@ -18,6 +18,7 @@ import {
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { DRAWER, drawerWidth, useDiscard, useRevealField } from '../../components/dialog/index.ts';
 import { ListEmpty } from '../../components/list-state/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
@@ -97,7 +98,8 @@ export function BatchDrawer({
   const [search, setSearch] = useState('');
   const permission = chosen !== undefined && permissions.includes(chosen) ? chosen : permissions[0];
   const listed = rows.filter((row) => row.permission === permission);
-  const stepUp = permission !== undefined && needsStepUp(permission);
+  const waived = useStepUpWaived();
+  const stepUp = permission !== undefined && needsStepUp(permission) && !waived;
   const values = Form.useWatch('values', { form, preserve: true }) as
     FormValues['values'] | undefined;
   const changed = new Set(

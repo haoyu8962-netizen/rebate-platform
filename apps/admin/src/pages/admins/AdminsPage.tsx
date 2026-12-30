@@ -31,6 +31,8 @@ export interface AdminsPageProps {
   readonly now?: () => Date;
   /** The signed-in account, once known: its own verifier is not reset here. */
   readonly selfId?: string | undefined;
+  /** Opens 「我的账号」, where the own two-step verification is changed. */
+  readonly onOpenOwn?: (() => void) | undefined;
 }
 
 const PAGE_SIZE = 20;
@@ -156,7 +158,7 @@ const PERMISSION_COLUMNS: TableColumnsType<{ readonly permission: string }> = [
   },
 ];
 
-export function AdminsPage({ now, selfId }: AdminsPageProps): ReactElement {
+export function AdminsPage({ now, selfId, onOpenOwn }: AdminsPageProps): ReactElement {
   const loadingClock = useLoadingClock();
   const getDataProvider = useDataProvider();
   const [current, setCurrent] = useState(1);
@@ -280,6 +282,14 @@ export function AdminsPage({ now, selfId }: AdminsPageProps): ReactElement {
           key={opened.admin_id}
           account={opened}
           self={opened.admin_id === selfId}
+          onOpenOwn={
+            onOpenOwn === undefined
+              ? undefined
+              : () => {
+                  setOpened(undefined);
+                  onOpenOwn();
+                }
+          }
           now={now?.() ?? new Date()}
           onClose={() => setOpened(undefined)}
           onSaved={update}

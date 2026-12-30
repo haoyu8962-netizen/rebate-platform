@@ -9,6 +9,9 @@
 //   没登记手机号、改用动态码），验证发 {tier:'totp', code}。此后本实例的每次验证——取消后再提交、写入回 10003、结果未知后的
 //   【重试】——都直接弹动态码、不再发码；仍是每次提交都验。关掉表单重新打开是新实例：重新先发码、换新键。
 //   幂等键、请求体与结果未知的处理与短信档完全相同（只换了取凭证的方式）。
+// - 服务端对本账号免二次验证时（/me/permissions step_up_waived）：只免动态码，不免确认。不发码；调用方的对话框
+//   已写明操作的（`confirmed`）直接只发一次写请求，否则先在 StepUpModal 的确认框里确认。确认框打开期间不再免的，
+//   改为发码验证；服务端仍回 10003 时照下一条之后的规则重新验证（发码、弹框），不再直接发送。
 // - 写入时收到 10003 data.reason=verify_phone_missing（不在结果未知）：不再验证、不发写请求，表单显示先登记
 //   验证手机号的提示，此后本次表单不再提交。
 // - 写入返回 10003（验证已失效）：重新验证（短信档重新发码；动态码档直接弹动态码），用新的验证重放同一请求体
@@ -39,8 +42,9 @@
 // 改体后又改回原体、原键重放得到确定结果时，释放的正是原提交的标记（状态表第 10 节 C4、C5）；改体的回答只作用于改体。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider, type BaseRecord } from '@refinedev/core';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import {
   endsSession,
   keyConflict,
@@ -75,6 +79,14 @@ export interface AdjustmentWriteOptions<R extends BaseRecord = Executed> {
   readonly url?: string;
   /** false: the write needs no step-up (adminRejectAdjustment); the sms tier when left out. */
   readonly verify?: boolean;
+  /**
+   * The form is a dialog that names the operation, so its submit is the confirmation. Otherwise an
+   * account whose step-up is waived is asked to confirm before the write.
+   */
+  readonly confirmed?: boolean;
+  /** What that confirmation says under the operation. */
+  readonly confirmDetails?: readonly string[];
+  readonly confirmWarning?: string;
   readonly onDone: (result: R) => void;
   /**
    * A failed submission; `stillUnknown`: the earlier result under this key is still unknown (a
@@ -148,6 +160,9 @@ export function useAdjustmentWrite<
   operation,
   url = ADJUSTMENTS_URL,
   verify: needsStepUp = true,
+  confirmed = false,
+  confirmDetails = [],
+  confirmWarning,
   onDone,
   onFailed,
   onUnknown,
@@ -155,6 +170,7 @@ export function useAdjustmentWrite<
 }: AdjustmentWriteOptions<R>): AdjustmentWrite<B> {
   const getProvider = useDataProvider();
   const marker = useUnknownMarker(MARKER_PAGE, clock);
+  const waived = useStepUpWaived();
   const [phase, setPhaseValue] = useState<Phase>('idle');
   const phaseRef = useRef<Phase>('idle');
   const [missing, setMissingValue] = useState(false);
@@ -165,6 +181,8 @@ export function useAdjustmentWrite<
    */
   const [totp, setTotpValue] = useState(false);
   const totpRef = useRef(false);
+  /** The waived account's confirmation is open: no code was sent for it. */
+  const confirmingRef = useRef(false);
   const [unknown, setUnknownValue] = useState(false);
   const unknownRef = useRef(false);
   /**
@@ -262,11 +280,26 @@ export function useAdjustmentWrite<
     void requestCode();
   };
 
-  /** Verify first (every submission, strict); without step-up: write right away. */
+  // The waiver ended while its confirmation was open: the write needs a code after all.
+  const askForCode = useEffectEvent(() => {
+    if (!confirmingRef.current || phaseRef.current !== 'verify') return;
+    confirmingRef.current = false;
+    verifyAgain();
+  });
+  useEffect(() => {
+    if (!waived) askForCode();
+  }, [waived]);
+
+  /** Verify first (every submission, strict); waived: confirm only; without step-up: write. */
   const start = (body: B, key: string) => {
     setLastUndetermined(false);
-    if (needsStepUp) {
+    if (needsStepUp && !waived) {
       verifyAgain();
+      return;
+    }
+    if (needsStepUp && !confirmed) {
+      confirmingRef.current = true;
+      setPhase('verify');
       return;
     }
     setPhase('writing');
@@ -446,12 +479,16 @@ export function useAdjustmentWrite<
     const body = bodyRef.current;
     const key = keyRef.current;
     if (phaseRef.current !== 'verify' || body === undefined || key === undefined) return;
+    confirmingRef.current = false;
     setPhase('writing');
-    void write(body, key, stepUpToken);
+    // Empty: confirmed without a code.
+    void write(body, key, stepUpToken === '' ? undefined : stepUpToken);
   };
 
   const cancel = () => {
-    if (phaseRef.current === 'verify') setPhase('idle');
+    if (phaseRef.current !== 'verify') return;
+    confirmingRef.current = false;
+    setPhase('idle');
   };
 
   const stepUp = totp ? (
@@ -459,7 +496,8 @@ export function useAdjustmentWrite<
       open={phase === 'verify'}
       tier="totp"
       operation={operation}
-      details={[adjustmentsTexts.write.totpFallback]}
+      details={waived ? confirmDetails : [adjustmentsTexts.write.totpFallback]}
+      {...(confirmWarning === undefined ? {} : { warning: confirmWarning })}
       onSubmit={verify}
       onClose={cancel}
       onVerified={onVerified}
@@ -469,6 +507,8 @@ export function useAdjustmentWrite<
       open={phase === 'verify'}
       tier="sms"
       operation={operation}
+      {...(waived ? { details: confirmDetails } : {})}
+      {...(confirmWarning === undefined ? {} : { warning: confirmWarning })}
       maskedPhone={adjustmentsTexts.write.verifyPhone}
       onSubmit={verify}
       onResend={resend}

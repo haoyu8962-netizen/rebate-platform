@@ -785,6 +785,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
         onSubmit={verifyCode}
         onClose={cancelFlow}
         onVerified={onVerified}
+        confirmed={flow.phase === 'verify' && !flow.again}
       />
     </Flex>
   );
