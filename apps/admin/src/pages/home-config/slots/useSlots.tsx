@@ -17,6 +17,8 @@ export interface SlotsOptions {
   readonly disabled: boolean;
   /** Paths of the last refused save that still point into the text. */
   readonly refused: readonly string[];
+  /** A form is about to cover the page. */
+  readonly onOpen: () => void;
   readonly onApply: (text: string, refused: readonly string[]) => void;
 }
 
@@ -34,8 +36,19 @@ export interface Slots {
   readonly drawer: ReactElement | null;
 }
 
-export function useSlots({ pageKey, text, disabled, refused, onApply }: SlotsOptions): Slots {
+export function useSlots({
+  pageKey,
+  text,
+  disabled,
+  refused,
+  onOpen,
+  onApply,
+}: SlotsOptions): Slots {
   const [open, setOpen] = useState<Open>();
+  const start = (next: Open) => {
+    onOpen();
+    setOpen(next);
+  };
   const sections = useMemo((): readonly unknown[] | undefined => {
     const parsed = parseSections(text);
     return parsed.ok ? parsed.sections : undefined;
@@ -90,7 +103,7 @@ export function useSlots({ pageKey, text, disabled, refused, onApply }: SlotsOpt
       <Flex vertical gap={4}>
         <Flex wrap>
           {button(t.edit, slot === undefined, () => {
-            if (slot !== undefined && isRecord(section)) setOpen({ slot, section, index });
+            if (slot !== undefined && isRecord(section)) start({ slot, section, index });
           })}
           {button(t.up, index === 0, move(-1))}
           {button(t.down, index >= now.length - 1, move(1))}
@@ -130,7 +143,7 @@ export function useSlots({ pageKey, text, disabled, refused, onApply }: SlotsOpt
           }),
           onClick: ({ key }) => {
             const slot = offered.find((one) => one.kind === key);
-            if (slot !== undefined) setOpen({ slot, section: newSection(slot, now), index: null });
+            if (slot !== undefined) start({ slot, section: newSection(slot, now), index: null });
           },
         }}
       >

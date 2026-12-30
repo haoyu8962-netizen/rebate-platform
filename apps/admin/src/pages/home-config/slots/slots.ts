@@ -160,6 +160,13 @@ export function placeOfNew(sections: readonly unknown[]): number {
   return feed === -1 ? sections.length : feed;
 }
 
+/** The promotion label users see: the server writes it on search, on home the section's own counts. */
+export function adLabelOf(slot: Slot, section: Json): string | undefined {
+  if (slot.type !== 'banner') return undefined;
+  const label = slot.page === SEARCH_KEY ? t.promotion : section['ad_label'];
+  return typeof label === 'string' ? label : undefined;
+}
+
 const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /** The two ends of the daily window as typed; undefined for a shape the form does not know. */

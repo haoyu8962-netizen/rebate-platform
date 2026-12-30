@@ -546,3 +546,221 @@ it('[AC-F1-16a#43] 没有输入框的参数只查类型：取值不在契约里�
     cleanup();
   }
 });
+
+const slotNamed = (kind: (typeof SLOTS)[number]['kind']) => SLOTS.find((one) => one.kind === kind)!;
+const JUMP = { route: 'Rules' };
+const withStatic = (kind: Parameters<typeof slotNamed>[0], items: readonly unknown[]): Json => ({
+  id: 'one',
+  ...slotNamed(kind).start,
+  data_source: { kind: 'static', items },
+});
+function mountDrawer(
+  kind: Parameters<typeof slotNamed>[0],
+  section: Json,
+  refused: readonly string[] = [],
+) {
+  const onFill = vi.fn();
+  mount(
+    <SlotDrawer
+      added
+      slot={slotNamed(kind)}
+      section={section}
+      refused={refused}
+      onClose={vi.fn()}
+      onFill={onFill}
+    />,
+  );
+  return onFill;
+}
+
+/** Every element scrolled into view, in order; antd draws the red text a moment later. */
+function watchScroll(): Element[] {
+  const seen: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    seen.push(this);
+  };
+  return seen;
+}
+const shows = (element: Element | undefined, text: string, kind?: string) =>
+  waitFor(() => expect(element?.textContent, kind).toContain(text));
+afterEach(() => {
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});
+
+it('[AC-F1-16a#44] 填入没通过时滚到第一处出错的字段，每点一次滚一次，输入时不滚', async () => {
+  const seen = watchScroll();
+  const good = { image: 'I', action: JUMP };
+  const bad = (product_key: string) => ({
+    image: 'I',
+    action: { route: 'ProductDetail', params: { platform: 'jd', product_key } },
+  });
+  const onFill = mountDrawer('banner', withStatic('banner', [good, bad('12'), bad('1')]));
+  expect(seen).toEqual([]);
+  const short = homeConfigTexts.target.errors.short(3);
+  await press(button(t.fill));
+  expect(seen).toHaveLength(1);
+  await shows(seen[0], short);
+  await press(button(t.fill));
+  expect(seen).toHaveLength(2);
+  const [second, third] = screen.getAllByLabelText(homeConfigTexts.target.names['product_key']!);
+  await type(second!, '');
+  await type(second!, '123');
+  await type(third!, '');
+  expect(seen).toHaveLength(2);
+  await press(button(t.fill));
+  expect(seen).toHaveLength(3);
+  expect(seen[2]!.contains(third!)).toBe(true);
+  await shows(seen[2], homeConfigTexts.target.errors.param);
+  await type(third!, '123');
+  await press(button(t.fill));
+  expect(seen).toHaveLength(3);
+  expect(onFill).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-F1-16a#45] 各种表单没填对时都滚到标红的位置', async () => {
+  const seen = watchScroll();
+  const range = { start_at: '2027-02-10T00:00:00+08:00', end_at: '2027-02-01T00:00:00+08:00' };
+  const badge = { kind: 'text', text: '超值购' };
+  const item = { icon: 'builtin:a', title: '一', action: JUMP };
+  const popup = { image: 'I', daily_max: 1, time_window: ['23:00', '22:00'] };
+  const cases: readonly (readonly [Parameters<typeof slotNamed>[0], Json, string])[] = [
+    ['banner', withStatic('banner', []), t.errors.empty],
+    ['icons', withStatic('icons', [item, { ...item, badge }]), t.errors.badge],
+    ['popup', { ...withStatic('popup', []), props: popup }, t.errors.window],
+    ['popup', withStatic('popup', []), t.errors.image],
+    ['notice', { id: 'one', ...slotNamed('notice').start, ...range }, t.errors.order],
+    ['services', withStatic('services', [{ ...item, title: undefined }]), t.errors.title],
+    [
+      'searchBanner',
+      withStatic('searchBanner', [{ image: 'I', action: JUMP, ...range }]),
+      t.errors.order,
+    ],
+  ];
+  for (const [kind, section, text] of cases) {
+    seen.length = 0;
+    const onFill = mountDrawer(kind, section);
+    await press(button(t.fill));
+    expect(seen, kind).toHaveLength(1);
+    await shows(seen[0], text, kind);
+    expect(onFill).not.toHaveBeenCalled();
+    cleanup();
+  }
+});
+
+it('[AC-F1-16a#46] 上次保存被拒的字段不拦填入：滚到后面真正拦住的那一处', async () => {
+  const seen = watchScroll();
+  mountDrawer(
+    'banner',
+    withStatic('banner', [{ image: 'I', alt: '甲', action: JUMP }, { action: JUMP }]),
+    ['data_source.items.0.alt'],
+  );
+  expect(screen.getByText(t.errors.refused)).toBeTruthy();
+  await press(button(t.fill));
+  expect(seen).toHaveLength(1);
+  await shows(seen[0], t.errors.image);
+});
+
+it('[AC-F1-16a#47] 手填的页面代号正好是能选的页面：离开输入框后列出它的参数，缺的能标红', async () => {
+  const seen = watchScroll();
+  const target = homeConfigTexts.target;
+  mountDrawer('banner', withStatic('banner', [{ image: 'I', action: { route: 'Later' } }]));
+  const route = screen.getByLabelText(target.route);
+  await type(route, 'ProductDetail');
+  expect(screen.queryByLabelText(target.names['product_key']!)).toBeNull();
+  await act(async () => {
+    fireEvent.blur(route);
+  });
+  expect(screen.getByLabelText(target.names['product_key']!)).toBeTruthy();
+  await press(button(t.fill));
+  await shows(seen[0], target.errors.param);
+});
+
+it('[AC-F1-16a#48] 搜索词按字数算 100 个：含扩展汉字时输入框不截断，101 个填入时拦下', async () => {
+  const onFill = mountDrawer(
+    'banner',
+    withStatic('banner', [{ image: 'I', action: { route: 'Search' } }]),
+  );
+  const box = screen.getByLabelText<HTMLInputElement>(homeConfigTexts.target.names['q']!);
+  // jsdom does not cut a set value, so the attribute that cuts in a browser is checked itself.
+  expect(box.maxLength).toBe(-1);
+  const full = `${'字'.repeat(99)}𠮷`;
+  await type(box, `${full}字`);
+  await press(button(t.fill));
+  expect(screen.getByText(homeConfigTexts.target.errors.long(100))).toBeTruthy();
+  expect(onFill).not.toHaveBeenCalled();
+  await type(box, full);
+  await press(button(t.fill));
+  expect(onFill.mock.calls).toEqual([
+    [withStatic('banner', [{ image: 'I', action: { route: 'Search', params: { q: full } } }])],
+  ]);
+});
+
+it('[AC-F1-16a#49] 必填的跳转带必填标记，弹窗的跳转可以不填、不带', () => {
+  const marked = () =>
+    screen.getByText(homeConfigTexts.target.label).classList.contains('ant-form-item-required');
+  for (const kind of ['banner', 'icons', 'services', 'searchBanner'] as const) {
+    mountDrawer(kind, withStatic(kind, [{}]));
+    expect(marked(), kind).toBe(true);
+    cleanup();
+  }
+  mountDrawer('popup', withStatic('popup', []));
+  expect(marked()).toBe(false);
+});
+
+it('[AC-F1-16a#50] 旧写法的图标：说明上传后会换成新图标，上传后旧地址确实被替换', async () => {
+  onWrite = () => answer({ url: 'new', sha256: 'n', bytes: 9 });
+  const item = { title: '一', action: JUMP };
+  const onFill = mountDrawer('icons', withStatic('icons', [{ ...item, image: 'old' }]));
+  expect(screen.getByText('old')).toBeTruthy();
+  expect(screen.getByText(t.rawIcon)).toBeTruthy();
+  expect(screen.queryByText(t.raw)).toBeNull();
+  await choose(new File(['<svg viewBox="0 0 1 1"/>'], 'a.svg'));
+  await waitFor(() => expect(screen.queryByText(t.rawIcon)).toBeNull());
+  await waitFor(() => expect(button(t.fill).disabled).toBe(false));
+  await press(button(t.fill));
+  expect(onFill.mock.calls).toEqual([
+    [withStatic('icons', [{ ...item, icon: { url: 'new', sha256: 'n' } }])],
+  ]);
+});
+
+it('[AC-F1-16a#51] 轮播和搜索置顶图说明带「推广」标识；首页原来没有标识的轮播不说', () => {
+  const note = t.adLabel(t.promotion);
+  const says = (kind: Parameters<typeof slotNamed>[0], section: Json) => {
+    mountDrawer(kind, section);
+    const shown = screen.queryByText(note) !== null;
+    cleanup();
+    return shown;
+  };
+  const bare = { ad_label: undefined };
+  expect(says('banner', withStatic('banner', []))).toBe(true);
+  expect(says('banner', { ...withStatic('banner', []), ...bare })).toBe(false);
+  // The server writes it on search whatever is stored.
+  expect(says('searchBanner', { ...withStatic('searchBanner', []), ...bare })).toBe(true);
+  expect(says('icons', withStatic('icons', []))).toBe(false);
+});
+
+it('[AC-F1-16a#52] 「已填入」的提示在再次打开抽屉或开始保存时收起', async () => {
+  // jsdom ends no animation: with motion the closed message would stay.
+  mount(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <HomeConfigPage access={{ can: () => true } as never} />
+    </ConfigProvider>,
+  );
+  await waitFor(() => expect(sections()).toEqual(SECTIONS));
+  const edit = async () => {
+    await press(button(t.rowAction(t.edit, GRID)));
+    await type(screen.getAllByLabelText(t.fields.title)[0]!, `名${String(writes.length)}`);
+  };
+  const gone = () => waitFor(() => expect(screen.queryByText(t.applied)).toBeNull());
+  await edit();
+  await press(button(t.fill));
+  expect(await screen.findByText(t.applied)).toBeTruthy();
+  await edit();
+  await gone();
+  await press(button(t.fill));
+  expect(await screen.findByText(t.applied)).toBeTruthy();
+  onWrite = () => answer({ fields: ['sections.0.data_source'] }, 20001);
+  await press(button(homeConfigTexts.actions.save));
+  await gone();
+  expect(screen.getByText(homeConfigTexts.errors.invalid)).toBeTruthy();
+});

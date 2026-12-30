@@ -140,7 +140,7 @@ export function AssetUpload<T extends BaseRecord>({
     .filter((one) => one !== undefined)
     .join(' ');
   return (
-    <Flex vertical gap={8} align="flex-start">
+    <Flex vertical gap={8} align="flex-start" data-error={error}>
       {children}
       <Flex gap={8} align="center">
         <Upload

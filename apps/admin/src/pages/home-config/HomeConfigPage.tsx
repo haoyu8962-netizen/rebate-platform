@@ -418,6 +418,7 @@ export function HomeConfigPage({
     setWriting(true);
     setNotice(undefined);
     setRefusal(undefined);
+    toast.destroy('done');
     if (op.kind === 'save') setRefusedPaths([]);
     try {
       let result: unknown;
@@ -580,6 +581,7 @@ export function HomeConfigPage({
     text,
     disabled: writing || switching,
     refused: refusedPaths,
+    onOpen: () => toast.destroy('done'),
     onApply: (next, refused) => {
       setTextError(undefined);
       applyText(next);

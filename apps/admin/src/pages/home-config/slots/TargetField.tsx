@@ -18,6 +18,7 @@ export interface TargetFieldProps {
   /** The target as stored; undefined for none. */
   readonly value: Json | undefined;
   readonly onChange: (value: Json | undefined) => void;
+  readonly required?: boolean;
   /** Whether pages outside the App may be chosen (BR-TEXT-30). */
   readonly allowExternal: boolean;
   readonly disabled?: boolean | undefined;
@@ -28,6 +29,7 @@ export interface TargetFieldProps {
 export function TargetField({
   value,
   onChange,
+  required = false,
   allowExternal,
   disabled = false,
   errors = {},
@@ -50,7 +52,7 @@ export function TargetField({
   const ownError = errorAt(errors, 'route') ?? errors[''] ?? errors['params'];
   return (
     <Flex vertical gap={12}>
-      <Field label={t.label} error={typed ? undefined : ownError}>
+      <Field label={t.label} required={required} error={typed ? undefined : ownError}>
         {(id, describedBy) => (
           <Select<string>
             {...inputProps(id, describedBy)}
@@ -86,6 +88,8 @@ export function TargetField({
                 {...inputProps(id, describedBy)}
                 value={typeof route === 'string' ? route : ''}
                 disabled={disabled}
+                // An offered name typed to its end gets its fields, which show what they lack.
+                onBlur={() => setTyping(false)}
                 onChange={(event) => {
                   setTyping(true);
                   onChange({ ...value, route: event.target.value.trim() });
@@ -136,13 +140,13 @@ function ParamField({
   const label = t.names[name] ?? name;
   const control = (id: string, describedBy: string | undefined) => {
     if (value !== undefined && typeof value !== 'string') return <RawValue value={value} />;
+    // No maxLength: it counts UTF-16 units and would cut what the check in code points accepts.
     const shared = { ...inputProps(id, describedBy), disabled };
     if (name !== 'platform')
       return (
         <Input
           {...shared}
           value={value ?? ''}
-          {...(rule.max === undefined ? {} : { maxLength: rule.max })}
           onChange={(event) =>
             onChange(name === 'url' ? event.target.value.trim() : event.target.value)
           }

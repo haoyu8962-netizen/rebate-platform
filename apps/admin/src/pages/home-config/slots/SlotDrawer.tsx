@@ -1,7 +1,7 @@
 // The form of one section. It works on the section as it was read and gives it back changed; the
 // caller writes it into the JSON text, and saving and publishing stay with the page.
 import { Alert, Button, Drawer, Flex, Form, Typography, theme } from 'antd';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react';
 import { DRAWER, drawerWidth, useDiscard } from '../../../components/dialog/index.ts';
 import { useHoldPage } from '../../../components/unsaved/index.ts';
 import { homeConfigTexts } from '../../../texts/home-config.ts';
@@ -9,7 +9,7 @@ import { isRecord, itemsOf, moved, stillRefused, under, withItems, type Json } f
 import { RangeFields } from './Field.tsx';
 import { ItemsField } from './ItemsField.tsx';
 import { PopupFields } from './PopupFields.tsx';
-import { blockingErrors, slotErrors, type Slot } from './slots.ts';
+import { adLabelOf, blockingErrors, slotErrors, type Slot } from './slots.ts';
 
 const t = homeConfigTexts.slots;
 
@@ -47,7 +47,10 @@ export function SlotDrawer({
 }: SlotDrawerProps): ReactElement {
   const { token } = theme.useToken();
   const [draft, setDraft] = useState(() => draftOf(read));
-  const [tried, setTried] = useState(false);
+  /** How often 【填入】 was stopped by the checks. */
+  const [stops, setStops] = useState(0);
+  const tried = stops > 0;
+  const body = useRef<HTMLDivElement>(null);
   const [uploads, setUploads] = useState(0);
   const { section, keys } = draft;
   const items = itemsOf(section) ?? [];
@@ -78,11 +81,29 @@ export function SlotDrawer({
     ...stillRefused(refused, read, section, places, t.errors.refused),
     ...(tried ? problems : {}),
   };
+  // useRevealField of the dialogs takes an id known beforehand; here the first field in the order of
+  // the form is only known once the errors are drawn. A refusal of the last save or of an upload
+  // stops nothing, so a field that shows one is passed over; it is taken when it hides the check's
+  // own text and nothing else is marked.
+  const reveal = useEffectEvent(() => {
+    const texts = Object.values(problems);
+    const marked = [...(body.current?.querySelectorAll<HTMLElement>('[data-error]') ?? [])];
+    const first = marked.find((one) => texts.includes(one.dataset['error'] ?? '')) ?? marked[0];
+    // jsdom has no scrollIntoView.
+    first?.scrollIntoView?.({ block: 'center' });
+  });
+  useEffect(() => {
+    if (stops > 0) reveal();
+  }, [stops]);
   const fill = () => {
-    setTried(true);
-    if (uploading || Object.keys(problems).length > 0) return;
+    if (uploading) return;
+    if (Object.keys(problems).length > 0) {
+      setStops((count) => count + 1);
+      return;
+    }
     onFill(slot.removedWhenEmpty === true && items.length === 0 ? null : section);
   };
+  const label = adLabelOf(slot, section);
   const discard = useDiscard({
     dirty,
     text: homeConfigTexts.actions.cancel,
@@ -110,10 +131,13 @@ export function SlotDrawer({
       }
     >
       <Form layout="vertical" component="div">
-        <Flex vertical gap={16}>
+        <Flex vertical gap={16} ref={body}>
           {tried && Object.keys(problems).length > 0 ? (
             <Alert type="error" showIcon message={t.incomplete} />
           ) : null}
+          {label === undefined ? null : (
+            <Typography.Text type="secondary">{t.adLabel(label)}</Typography.Text>
+          )}
           {slot.type === 'notice_bar' ? <Alert type="info" showIcon message={t.notice} /> : null}
           {slot.type === 'popup' ? (
             <PopupFields

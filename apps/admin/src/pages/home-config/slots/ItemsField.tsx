@@ -89,7 +89,7 @@ export function ItemsField({
         );
       })}
       {error === undefined ? null : (
-        <Typography.Text type="danger" role="alert">
+        <Typography.Text type="danger" role="alert" data-error={error}>
           {error}
         </Typography.Text>
       )}
@@ -165,6 +165,7 @@ function ItemFields({
         </>
       )}
       <ItemTarget
+        required
         value={item['action']}
         allowExternal={slot.allowExternal}
         errors={under(errors, 'action')}
@@ -185,11 +186,13 @@ function ItemFields({
 /** A TargetField, or the value as written when it is no target. */
 export function ItemTarget({
   value,
+  required = false,
   allowExternal,
   errors,
   onChange,
 }: {
   readonly value: unknown;
+  readonly required?: boolean;
   readonly allowExternal: boolean;
   readonly errors: Errors;
   readonly onChange: (value: Json | undefined) => void;
@@ -198,13 +201,14 @@ export function ItemTarget({
     return (
       <TargetField
         value={value}
+        required={required}
         allowExternal={allowExternal}
         errors={errors}
         onChange={onChange}
       />
     );
   return (
-    <Field label={homeConfigTexts.target.label} error={errors['']}>
+    <Field label={homeConfigTexts.target.label} required={required} error={errors['']}>
       {() => <RawValue value={value} />}
     </Field>
   );
@@ -260,7 +264,9 @@ function IconField({
     <Field label={t.fields.icon} required>
       {(id) => (
         <Flex vertical gap={8}>
-          {value === undefined || typeof url === 'string' ? null : <RawValue value={value} />}
+          {value === undefined || typeof url === 'string' ? null : (
+            <RawValue value={value} hint={t.rawIcon} />
+          )}
           <ImageField
             id={id}
             purpose="page_icon"

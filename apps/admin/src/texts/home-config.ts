@@ -209,10 +209,14 @@ export const homeConfigTexts = {
     removeNote: '先从编辑内容里删掉，保存草稿并发布后用户才看不到。',
     jsonOnly: '请用 JSON 修改',
     jsonFields: '人群条件和最低版本请用 JSON 修改，已有的会原样保留。',
+    /** 金刚区旧写法的图标：上传后由新图标替换。 */
+    rawIcon: '这是旧写法的图标，不改会原样保留；点【选择文件】上传后换成新图标',
     raw: '表单不认识这个写法，会原样保留；要改请用 JSON',
     fill: '填入',
     applied: '已填入页面内容，保存草稿后生效',
     incomplete: '还有内容没填对，请按标出的位置修改',
+    /** BR-TEXT-17；搜索置顶图由服务端固定写入，首页轮播取自区块的 ad_label。 */
+    adLabel: (label: string): string => `用户看到的图片上带「${label}」标识。`,
     notice: '公告内容取自已发布的公告文章，请到【内容管理】修改。',
     addItem: '添加一条',
     count: (n: number, max: number): string => `${n} / ${max}`,

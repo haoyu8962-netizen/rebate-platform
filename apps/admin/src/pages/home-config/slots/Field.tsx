@@ -13,6 +13,7 @@ const t = homeConfigTexts.slots;
 export interface FieldProps {
   readonly label: string;
   readonly required?: boolean;
+  /** Also written on the element as `data-error`, for SlotDrawer to find it. */
   readonly error?: string | undefined;
   readonly hint?: string | undefined;
   /** `describedBy` is there while an error shows. */
@@ -30,6 +31,7 @@ export function Field({
   return (
     <Form.Item
       label={label}
+      data-error={error}
       htmlFor={id}
       required={required}
       style={{ marginBottom: 0 }}
@@ -51,14 +53,20 @@ export function inputProps(id: string, describedBy: string | undefined) {
 }
 
 /** A value the form does not know: shown as written, kept as it is. */
-export function RawValue({ value }: { readonly value: unknown }): ReactElement {
+export function RawValue({
+  value,
+  hint = t.raw,
+}: {
+  readonly value: unknown;
+  readonly hint?: string;
+}): ReactElement {
   const { token } = theme.useToken();
   return (
     <Flex vertical gap={4}>
       <Typography.Text style={{ fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' }}>
         {typeof value === 'string' ? value : JSON.stringify(value)}
       </Typography.Text>
-      <Typography.Text type="secondary">{t.raw}</Typography.Text>
+      <Typography.Text type="secondary">{hint}</Typography.Text>
     </Flex>
   );
 }
