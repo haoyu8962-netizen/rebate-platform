@@ -1,0 +1,93 @@
+{
+  "task": "F1-08czq",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "07f2ad801238d4a726dc54481dd02fc370bb212a",
+  "red_tests": [
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#1] 列表和详情显示发布人的当前显示名，改名不改变编号",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#2] 显示名为 null 或空字符串时，列表和详情都用登录名",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#3] 同页两版由同一人起草、不同人发布，按各自发布人显示",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#4] 草稿和系统种子版在列表和详情中明确返回空的发布人",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#5] 只有 fund.view 的账号也能在列表和详情看到发布人的名字",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#6] 保存、发布、撤销不返回名字，撤销后再读仍有名字",
+    "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#7] 契约将 publisher_name 声明为可省略的字符串或 null",
+    "test/spec/frontend/admin-commission-rules-publisher/publisher.test.ts > [AC-F1-08czq#8] 修改记录按行显示名字，名字为空或缺失时保留编号，种子版仍显示系统初始值",
+    "test/spec/frontend/admin-commission-rules-publisher/publisher.test.ts > [AC-F1-08czq#9] 查看时修改人取详情里的新名字，无名字时保留编号或系统初始值"
+  ],
+  "risk_note": "Display only: the list and the detail of commission rule versions also return publisher_name (display_name, else the login name; null without a publisher or when the account is gone), read by app and account id through admin's existing name reader. No ratio, amount, status or point in time is read or written differently. The answers to saving, publishing and revoking leave the name out, so that a committed change is never reported as failed because a name could not be read. The page shows the name and falls back to the id. Not verified: the test environment.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "07f2ad801238d4a726dc54481dd02fc370bb212a",
+      "tree": "535529398684c052e52b66a3a13a4195a95ca90e",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-30T21:25:18Z",
+      "finished_at": "2026-12-30T21:27:28Z",
+      "red_tests": [
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#1] 列表和详情显示发布人的当前显示名，改名不改变编号",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#2] 显示名为 null 或空字符串时，列表和详情都用登录名",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#3] 同页两版由同一人起草、不同人发布，按各自发布人显示",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#4] 草稿和系统种子版在列表和详情中明确返回空的发布人",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#5] 只有 fund.view 的账号也能在列表和详情看到发布人的名字",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#6] 保存、发布、撤销不返回名字，撤销后再读仍有名字",
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts > [AC-F1-08czq#7] 契约将 publisher_name 声明为可省略的字符串或 null",
+        "test/spec/frontend/admin-commission-rules-publisher/publisher.test.ts > [AC-F1-08czq#8] 修改记录按行显示名字，名字为空或缺失时保留编号，种子版仍显示系统初始值",
+        "test/spec/frontend/admin-commission-rules-publisher/publisher.test.ts > [AC-F1-08czq#9] 查看时修改人取详情里的新名字，无名字时保留编号或系统初始值"
+      ],
+      "expected": [
+        "test/spec/commission/admin-rules-publisher-name/publisher.int.test.ts",
+        "test/spec/frontend/admin-commission-rules-publisher/publisher.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "1f025049e51d4307f5514c9ceb6af688e813765ef1fce66df861e1b38595a7f3"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "4d348957fa6217d57eebcbba39f44f4efdb3ac99ed20f888e0402d0d16f8c30f"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Read-only review of the implementation by Codex (gpt-6.3-astra, effort low): no findings. After it only the typing and the waiting of the page rule test changed; the implementation is the same."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (gpt-6.3-astra) in a worktree without the implementation. Reviewed by an independent Claude subagent that wrote neither side, by reading. Round 1 pass with two S2: the detail page was asserted without waiting, and the empty display name is imitated by the column name of the existing reader. The red check then found a type error in the page test; Codex fixed the typing and added the waiting, no assertion changed. Round 2 pass."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "cbe940ebe822306f2653cb4cbcec84e73290a348",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
