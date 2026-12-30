@@ -1,0 +1,317 @@
+// The three cards of the hot words view: saved one by one, each with its own version; a conflict
+// or an unknown result keeps the input and is never resent; a refused path is marked at its row.
+import { Refine } from '@refinedev/core';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PlannedOperationsContext } from '../../../components/planned/index.ts';
+import { createDataProvider } from '../../../providers/data/index.ts';
+import { searchWordsTexts as t } from '../../../texts/search.ts';
+import { plannedTexts } from '../../../texts/shell.ts';
+import { SearchWordsView } from './index.ts';
+import {
+  HOT_WORDS,
+  KEYWORD_ROUTES,
+  SETTINGS_URL,
+  sameValue,
+  type SearchSettings,
+} from './model.ts';
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const URL_OF_PAGE = 'https://example.test/a';
+const SETTINGS: SearchSettings = {
+  hot_words: [{ text: 'alpha' }, { text: 'beta' }],
+  hot_words_version: 3,
+  keyword_routes: [
+    { keyword: 'rank', target: { route: 'HotRankList', params: {} } },
+    {
+      keyword: 'page',
+      target: { route: 'ExternalPage', params: { title: 'x', url: URL_OF_PAGE } },
+    },
+  ],
+  keyword_routes_version: 1,
+  default_word: 'gamma',
+  default_word_version: 5,
+};
+
+interface Call {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Record<string, unknown> | undefined;
+}
+let online: SearchSettings;
+let calls: Call[];
+let onWrite: (call: Call) => Response;
+
+const answer = (data: unknown, code = 0, status = 200): Response =>
+  Response.json({ code, msg: '', data, trace_id: 't' }, { status });
+const server: typeof globalThis.fetch = async (input, init) => {
+  const call: Call = {
+    method: init?.method ?? 'GET',
+    path: new URL(String(input)).pathname,
+    body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+  };
+  calls.push(call);
+  return call.method === 'GET' ? answer(online) : onWrite(call);
+};
+const writes = () => calls.filter((call) => call.method !== 'GET');
+
+beforeEach(() => {
+  online = SETTINGS;
+  calls = [];
+  onWrite = () => answer(online);
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: false,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function mount(planned: ReadonlySet<string> = new Set()): void {
+  render(
+    <Refine
+      dataProvider={createDataProvider({
+        baseUrl: 'https://admin.example.test',
+        fetch: server,
+        getToken: () => 'admin-token',
+        onError: () => {},
+      })}
+      options={{ disableTelemetry: true }}
+    >
+      <PlannedOperationsContext value={planned}>
+        <MemoryRouter>
+          <SearchWordsView onBack={() => {}} />
+        </MemoryRouter>
+      </PlannedOperationsContext>
+    </Refine>,
+  );
+}
+async function open(): Promise<void> {
+  mount();
+  await screen.findByLabelText(t.hotWords.label(1));
+}
+const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const type = (element: HTMLElement, value: string) =>
+  act(async () => {
+    fireEvent.change(element, { target: { value } });
+  });
+const press = (name: string) =>
+  act(async () => {
+    fireEvent.click(button(name));
+  });
+
+it('[AC-F1-17a#1] 保存一张卡只送它自己的内容和版本号；其他卡没保存的输入不动，各用各的版本号', async () => {
+  await open();
+  await type(field(t.hotWords.label(1)), ' delta ');
+  await press(t.hotWords.down(1));
+  await type(field(t.defaultWord.label), 'typed');
+  onWrite = ({ body }) => {
+    online = {
+      ...online,
+      hot_words: body!['hot_words'] as SearchSettings['hot_words'],
+      hot_words_version: 4,
+      default_word: 'changed elsewhere',
+      default_word_version: 9,
+    };
+    return answer(online);
+  };
+  await press(t.hotWords.save);
+  await waitFor(() => expect(field(t.hotWords.label(2)).value).toBe('delta'));
+  expect(writes()).toEqual([
+    {
+      method: 'PUT',
+      path: '/admin/v1/search/hot-words',
+      body: { hot_words: [{ text: 'beta' }, { text: 'delta' }], expected_version: 3 },
+    },
+  ]);
+  expect(button(t.hotWords.save).disabled).toBe(true);
+  expect(field(t.defaultWord.label).value).toBe('typed');
+
+  onWrite = () => answer(online);
+  await press(t.defaultWord.save);
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes()[1]!.body).toEqual({ default_word: 'typed', expected_version: 5 });
+});
+
+it('[AC-F1-17a#2] 20902：重读一次、保留输入、显示线上现值；再点保存才用新版本号重发', async () => {
+  await open();
+  await type(field(t.hotWords.label(1)), 'mine');
+  onWrite = () => {
+    online = { ...SETTINGS, hot_words: [{ text: 'theirs' }], hot_words_version: 4 };
+    return answer({ resource: 'config_item' }, 20902, 409);
+  };
+  await press(t.hotWords.save);
+  expect(await screen.findByText(t.errors.conflict)).toBeTruthy();
+  expect(screen.getByText('theirs')).toBeTruthy();
+  expect(field(t.hotWords.label(1)).value).toBe('mine');
+  expect(writes()).toHaveLength(1);
+
+  onWrite = () => answer(online);
+  await waitFor(() => expect(button(t.hotWords.save).disabled).toBe(false));
+  await press(t.hotWords.save);
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes()[1]!.body).toEqual({
+    hot_words: [{ text: 'mine' }, { text: 'beta' }],
+    expected_version: 4,
+  });
+});
+
+it.each([
+  { id: 3, applied: false, text: t.errors.unknownNotApplied },
+  { id: 4, applied: true, text: t.errors.unknownApplied },
+])(
+  '[AC-F1-17a#$id] 结果未知：重读核对、不自动重发，输入还在（已生效：$applied）',
+  async ({ applied, text }) => {
+    await open();
+    await type(field(t.defaultWord.label), 'mine');
+    onWrite = () => {
+      if (applied) online = { ...SETTINGS, default_word: 'mine', default_word_version: 6 };
+      throw new TypeError('connection reset');
+    };
+    await press(t.defaultWord.save);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(writes()).toHaveLength(1);
+    expect(calls.filter((call) => call.path === SETTINGS_URL)).toHaveLength(2);
+    expect(field(t.defaultWord.label).value).toBe('mine');
+    await waitFor(() => expect(field(t.defaultWord.label).disabled).toBe(false));
+    expect(button(t.defaultWord.save).disabled).toBe(applied);
+  },
+);
+
+it('[AC-F1-17a#5] 默认词清空后保存，传 null', async () => {
+  await open();
+  await type(field(t.defaultWord.label), ' ');
+  await press(t.defaultWord.save);
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]!.body).toEqual({ default_word: null, expected_version: 5 });
+});
+
+it('[AC-F1-17a#6] 去首尾空格后重复、空白、超过 20 个字的热词在本地拦下，不发请求', async () => {
+  await open();
+  await type(field(t.hotWords.label(2)), ' alpha ');
+  await press(t.hotWords.save);
+  expect(screen.getByText(t.check.duplicate(1))).toBeTruthy();
+  expect(field(t.hotWords.label(2)).getAttribute('aria-invalid')).toBe('true');
+
+  // The duplicate is about two rows: an edit of the other one, a move and a removal clear it too.
+  const cleared = () => {
+    expect(screen.queryByText(t.check.duplicate(1))).toBeNull();
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+  };
+  await type(field(t.hotWords.label(1)), 'other');
+  cleared();
+  await type(field(t.hotWords.label(1)), 'alpha');
+  for (const edit of [t.hotWords.down(1), t.hotWords.up(2), t.hotWords.remove(1)]) {
+    await press(t.hotWords.save);
+    expect(screen.getByText(t.check.duplicate(1))).toBeTruthy();
+    await press(edit);
+    cleared();
+  }
+  expect(writes()).toHaveLength(0);
+
+  const problems = (text: string) => Object.values(HOT_WORDS.check([{ key: 'a', text }]));
+  expect(problems('  ')).toEqual([t.check.required]);
+  // Counted in characters, as the contract does: this one takes two UTF-16 units.
+  expect(problems('𠮷'.repeat(20))).toEqual([]);
+  expect(problems('𠮷'.repeat(21))).toEqual([t.check.tooLong(20)]);
+});
+
+it('[AC-F1-17a#7] 20001 的路径标到对应行，同时保留原始路径；认不出的路径原样列出', async () => {
+  await open();
+  await type(field(t.hotWords.label(1)), 'other');
+  onWrite = () => answer({ fields: ['hot_words.1.text', 'something.else'] }, 20001, 400);
+  await press(t.hotWords.save);
+  const place = t.errors.located(t.hotWords.label(2), 'hot_words.1.text');
+  expect(await screen.findByText(place)).toBeTruthy();
+  expect(screen.getByText('something.else')).toBeTruthy();
+  expect(field(t.hotWords.label(2)).getAttribute('aria-invalid')).toBe('true');
+  expect(field(t.hotWords.label(1)).getAttribute('aria-invalid')).toBeNull();
+
+  const rows = KEYWORD_ROUTES.draftOf(SETTINGS);
+  const keyOf = (path: string) => KEYWORD_ROUTES.locate(path, rows)?.key;
+  expect(keyOf('keyword_routes.1.keyword')).toBe(`${rows[1]!.key}.keyword`);
+  expect(keyOf('keyword_routes.0.target.params.url')).toBe(`${rows[0]!.key}.target`);
+  expect(keyOf('keyword_routes.7.target')).toBeUndefined();
+});
+
+it('[AC-F1-17a#8] 关键词直达：改外部网页地址时其余参数保留；地址不是 https 或参数不是对象时不发请求', async () => {
+  await open();
+  const row = within(screen.getByRole('group', { name: t.routes.row(2) }));
+  const url = row.getByLabelText(t.target.url);
+  await type(url, 'example.test');
+  await press(t.routes.save);
+  expect(row.getByText(t.check.url)).toBeTruthy();
+
+  const next = `${URL_OF_PAGE}/b`;
+  await type(url, next);
+  const params = within(screen.getByRole('group', { name: t.routes.row(1) })).getByLabelText(
+    t.target.params,
+  );
+  await type(params, '[');
+  await press(t.routes.save);
+  expect(screen.getByText(t.target.paramsInvalid)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+
+  await type(params, '{}');
+  await press(t.routes.save);
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]!.body).toEqual({
+    keyword_routes: [
+      SETTINGS.keyword_routes[0],
+      { keyword: 'page', target: { route: 'ExternalPage', params: { title: 'x', url: next } } },
+    ],
+    expected_version: 1,
+  });
+  expect(sameValue({ a: 1, b: [2] }, { b: [2], a: 1 })).toBe(true);
+});
+
+it('[AC-F1-17a#9] 接口还没上线时显示通用占位，不发请求', async () => {
+  mount(new Set(['adminGetSearchSettings']));
+  expect(await screen.findByText(plannedTexts.title)).toBeTruthy();
+  expect(calls).toEqual([]);
+});
+
+it('[AC-F1-17a#10] 跳转目标的下拉不列非页面和各端都没上线的路由；已存的这类值照样显示、可保存', async () => {
+  const stored = { keyword: 'level', target: { route: 'LevelUpgrade', params: {} } };
+  online = { ...SETTINGS, keyword_routes: [stored] };
+  await open();
+  const row = within(screen.getByRole('group', { name: t.routes.row(1) }));
+  expect(row.getByText('LevelUpgrade')).toBeTruthy();
+  await type(row.getByLabelText(t.routes.keyword), 'grade');
+  await press(t.routes.save);
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]!.body).toEqual({
+    keyword_routes: [{ ...stored, keyword: 'grade' }],
+    expected_version: 1,
+  });
+
+  await waitFor(() => expect(button(t.routes.add).disabled).toBe(false));
+  await press(t.routes.add);
+  const added = within(screen.getByRole('group', { name: t.routes.row(2) }));
+  await act(async () => {
+    fireEvent.mouseDown(added.getByRole('combobox', { name: t.target.route }));
+  });
+  const offered = [...document.querySelectorAll('.ant-select-item-option')].map(
+    (option) => option.textContent,
+  );
+  expect(offered).toEqual(expect.arrayContaining(['Home', 'Search', 'ExternalPage']));
+  for (const name of [
+    'ForceUpdate',
+    'Launch',
+    'InviteLink',
+    'AuthSheet',
+    'JumpTip',
+    'InvitedFriends',
+    'LevelUpgrade',
+  ])
+    expect(offered).not.toContain(name);
+});
