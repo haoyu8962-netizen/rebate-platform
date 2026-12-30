@@ -2814,55 +2814,156 @@ it(
   },
 );
 
+/**
+ * [AC-CT-06zzzzzzzzf#2]: the trusted root as a checkout of the task's branch. Each of its gates logs
+ * its calls (state.ts does already, behind the shim), so an empty log says that none of them ran.
+ */
+function trustedAsWorktree(name: string): Fixture {
+  const fx = refusalFixture(name);
+  const ops = join(fx.trusted, 'tools', 'ops');
+  writeStub(join(ops, 'task.ts'), 'task');
+  writeStub(join(ops, 'delivery-plan.ts'), 'plan');
+  writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate');
+  gitIn(fx.trusted, ['init', '-q', '-b', `task/${TASK}`]);
+  gitIn(fx.trusted, ['commit', '-q', '--allow-empty', '-m', 'init']);
+  return fx;
+}
+
+/**
+ * Counts two rounds as callers do, runs the call and expects the refusal with nothing of the trusted
+ * root run. `released`: exactly the later round is given back, for this call; else both stay.
+ */
+function expectTrustedRefused(
+  fx: Fixture,
+  bump: Bump,
+  run: () => RunResult,
+  released: boolean,
+): RunResult {
+  rmSync(join(fx.runs, 'state', `${TASK}.json`), { force: true });
+  bumpThenClear(fx, bump);
+  bumpThenClear(fx, bump);
+  const res = run();
+  expect(res.status, res.stderr).toBe(2);
+  expect(stubCalls(fx), res.stderr).toEqual([]);
+  expect(res.stderr).toContain('the trusted root is the worktree under test');
+  expect(res.stderr).toContain('nothing was started');
+  expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
+  const state = trustedTaskState(fx);
+  expect(state?.attempts[bump.kind], res.stderr).toBe(released ? 1 : 2);
+  expect(state?.pending_bumps.map((b) => b['outcome'])).toEqual([
+    null,
+    released ? 'refused' : null,
+  ]);
+  if (released) expect(String(state?.pending_bumps.at(-1)?.['call'] ?? '')).not.toBe('');
+  return res;
+}
+
 it(
-  '[AC-CT-06zzzzzzzzf#2] a trusted root that is the worktree under test is refused wherever it lies, also through a symlink, before any of its scripts runs',
+  '[AC-CT-06zzzzzzzzf#2] a trusted root that is the worktree under test is refused before any of its scripts runs, however the path is written; the state.ts next to the script gives the round back',
   LONG,
   () => {
-    const fx = refusalFixture('trusted-is-worktree');
-    // Every gate of that directory logs its calls (state.ts does already, behind the shim).
-    const ops = join(fx.trusted, 'tools', 'ops');
-    writeStub(join(ops, 'task.ts'), 'task');
-    writeStub(join(ops, 'delivery-plan.ts'), 'plan');
-    writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate');
-    gitIn(fx.trusted, ['init', '-q', '-b', `task/${TASK}`]);
-    gitIn(fx.trusted, ['commit', '-q', '--allow-empty', '-m', 'init']);
+    const fx = trustedAsWorktree('trusted-is-worktree');
     const link = join(fx.root, 'link-to-trusted');
     symlinkSync(fx.trusted, link);
+    // `cd` enters <root>/trusted for `<root>/sub-link/../trusted`; the file system reads the same
+    // path as <root>/other/trusted, which exists as well.
+    mkdirSync(join(fx.root, 'other', 'sub'), { recursive: true });
+    mkdirSync(join(fx.root, 'other', 'trusted'));
+    symlinkSync(join(fx.root, 'other', 'sub'), join(fx.root, 'sub-link'));
+    const dotted = `${fx.root}/sub-link/../trusted`;
+    expect(realpathSync.native(dotted)).toBe(join(fx.root, 'other', 'trusted'));
 
-    const expectNothingRan = (bump: Bump, args: string[], env: Record<string, string> = {}) => {
-      // The refused rounds stay counted: start afresh, or the limit of rounds is reached.
-      rmSync(join(fx.runs, 'state', `${TASK}.json`), { force: true });
-      const before = bumpThenClear(fx, bump);
-      const res = codexRun(fx, args, env);
-      expect(res.status, res.stderr).toBe(2);
-      expect(stubCalls(fx), args.join(' ')).toEqual([]);
-      expect(res.stderr).toContain('the trusted root is the worktree under test');
-      expect(res.stderr).toContain('nothing was started');
-      expect(res.stderr).toContain('was not given back');
-      expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
-      // The round stays as the caller counted it.
-      const state = trustedTaskState(fx);
-      expect(state?.attempts[bump.kind]).toBe(before + 1);
-      expect(state?.pending_bumps.map((b) => b['outcome'])).not.toContain('refused');
+    const refusedAndGivenBack = (
+      bump: Bump,
+      args: string[],
+      env: Record<string, string> = {},
+    ): void => {
+      const res = expectTrustedRefused(fx, bump, () => codexRun(fx, args, env), true);
+      expect(res.stderr).toContain('was given back');
+      expect(res.stderr).not.toContain('was not given back');
     };
-    for (const worktree of [fx.trusted, link]) {
+    const places = [
+      fx.trusted,
+      link,
+      `${fx.trusted}/`,
+      relative(process.cwd(), fx.trusted),
+      dotted,
+    ];
+    for (const worktree of places) {
       const impl = ['impl', TASK, '--worktree', worktree];
       const review = ['review', TASK, '--worktree', worktree, '--base', 'HEAD'];
-      expectNothingRan(TEST_ROUND, impl);
-      expectNothingRan(GENERAL_ROUND, review);
-      expectNothingRan(TEST_ROUND, [...impl, '--dry-run']);
-      expectNothingRan(GENERAL_ROUND, [...review, '--dry-run']);
-      // Two account variables at once are refused with a release: this check comes first.
-      expectNothingRan(GENERAL_ROUND, review, {
+      refusedAndGivenBack(TEST_ROUND, impl);
+      refusedAndGivenBack(GENERAL_ROUND, review);
+      // A dry run is refused as well; it counts no round and gives none back.
+      const dry = [...review, '--dry-run'];
+      const res = expectTrustedRefused(fx, GENERAL_ROUND, () => codexRun(fx, dry), false);
+      expect(res.stderr).not.toContain('given back');
+    }
+    // Two account variables at once are refused with a release by the trusted root: this check
+    // comes first.
+    refusedAndGivenBack(
+      GENERAL_ROUND,
+      ['review', TASK, '--worktree', fx.trusted, '--base', 'HEAD'],
+      {
         CODEX_HOME: join(fx.root, 'home'),
         COULI_CODEX_ACCOUNT_DIR: join(fx.root, 'account'),
-      });
-    }
+      },
+    );
     // Without --worktree: the task's default place is a link to the trusted root.
     gitIn(fx.main, ['worktree', 'remove', '--force', fx.worktree]);
     symlinkSync(fx.trusted, fx.worktree);
-    expectNothingRan(TEST_ROUND, ['impl', TASK]);
-    expectNothingRan(GENERAL_ROUND, ['review', TASK, '--base', 'HEAD']);
+    refusedAndGivenBack(TEST_ROUND, ['impl', TASK]);
+    refusedAndGivenBack(GENERAL_ROUND, ['review', TASK, '--base', 'HEAD']);
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#2] a script that lies in the refused worktree itself runs nothing: the round stays counted and stderr says so',
+  LONG,
+  () => {
+    const fx = trustedAsWorktree('trusted-is-self');
+    // A second copy of the tools further down in the worktree is the branch's own just as well.
+    const nested = join(fx.trusted, 'nested');
+    cpSync(join(fx.trusted, 'tools'), join(nested, 'tools'), { recursive: true });
+    const runs: [string, Record<string, string>][] = [
+      [fx.trusted, {}],
+      [fx.trusted, { COULI_TRUSTED_ROOT: '' }],
+      [nested, {}],
+    ];
+    for (const [checkout, env] of runs) {
+      const script = relative(AGENT_DIR, join(checkout, 'tools', 'agent', 'codex-run.sh'));
+      for (const [bump, args] of [
+        [TEST_ROUND, ['impl', TASK, '--worktree', fx.trusted]],
+        [GENERAL_ROUND, ['review', TASK, '--worktree', fx.trusted, '--base', 'HEAD']],
+      ] as const) {
+        const run = () => runScript(script, args, fx.env, env);
+        const res = expectTrustedRefused(fx, bump, run, false);
+        expect(res.stderr).toContain('was not given back');
+        expect(res.stderr).toContain(`state.ts release ${TASK}`);
+      }
+    }
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#2] the directory that is compared is the one that is reviewed: a link/.. path that only the file system reads as the trusted root goes ahead',
+  LONG,
+  () => {
+    const fx = trustedAsWorktree('trusted-dotted');
+    const place = join(fx.root, 'place');
+    mkdirSync(place);
+    gitIn(place, ['init', '-q', '-b', `task/${TASK}`]);
+    gitIn(place, ['commit', '-q', '--allow-empty', '-m', 'init']);
+    symlinkSync(join(fx.trusted, 'tools'), join(place, 'link'));
+    const dotted = `${place}/link/..`;
+    expect(realpathSync.native(dotted)).toBe(fx.trusted);
+    const args = ['review', TASK, '--worktree', dotted, '--base', 'HEAD', '--dry-run'];
+    const res = codexRun(fx, args);
+    expect(res.status, res.stderr).toBe(0);
+    const argv = decodeDryRun(res.stdout);
+    expect(argv[argv.indexOf('-C') + 1]).toBe(place);
+    // The delivery plan is asked about the same directory.
+    expect(stubCalls(fx, 'plan')).toEqual([['plan', TASK, '--worktree', place, '--json']]);
   },
 );
 

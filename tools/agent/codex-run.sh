@@ -127,6 +127,9 @@ TASK_PATHS=''
 TASK_TEST_PATHS=''
 PREV_HEAD=''
 WT_ARG=''
+# The task worktree as given and the directory it was resolved to, once (resolve_worktree).
+WT=''
+WT_REAL=''
 REVIEW_TYPE=''
 REVIEW_EFFORT=''
 # Review scope of this round (build_previous_round): full or incremental, why a full review
@@ -156,6 +159,7 @@ PLAN_JSON=''
 ARGS_PARSED=0
 ROOTS_RESOLVED=0
 ROUND_RELEASED=0
+ROUND_GIVEN_BACK=0
 # CT-06zzzu: the id of this call (UTC time and pid; never starts with `-`), given to every
 # release as --call, so that a repeated release of the same refused call gives back nothing more.
 CALL_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -221,15 +225,16 @@ EOF
 # trusted root has state.ts; at most once per call. A failing release is a warning: the exit code
 # stays 2. CT-06zzzu: the release names this call (--call "$CALL_ID"), and the refusals that exit 2
 # directly once the trusted root is resolved go through refuse_start; the one exception is
-# refuse_worktree_as_trusted, which runs nothing of that root.
+# refuse_worktree_as_trusted, which runs nothing of that root and names another checkout ($2,
+# default the trusted root) as the source of state.ts. ROUND_GIVEN_BACK=1: state.ts did its work.
 release_refused_round() {
   # CT-06zzzza: a canary review counted no round, so it gives none back.
   [ -z "${COULI_CANARY_RUN:-}" ] || return 0
   [ "$ROUND_RELEASED" = 0 ] && [ "$ARGS_PARSED" = 1 ] && [ "$ROOTS_RESOLVED" = 1 ] &&
     [ "$DRY_RUN" = 0 ] || return 0
   ROUND_RELEASED=1
-  [ -f "$TRUSTED/tools/ops/state.ts" ] || return 0
-  local reason="${1%%;*}" kind_args
+  local reason="${1%%;*}" kind_args state_ts="${2:-$TRUSTED}/tools/ops/state.ts"
+  [ -f "$state_ts" ] || return 0
   # No leading dash or blank: the value must not read as an option.
   reason="${reason#"${reason%%[!- ]*}"}"
   [ -n "$reason" ] || reason=refused
@@ -238,9 +243,12 @@ release_refused_round() {
   else
     kind_args=(review --review-type "${REVIEW_TYPE:-general}")
   fi
-  node "$TRUSTED/tools/ops/state.ts" release "$TASK" "${kind_args[@]}" \
-    --engine "$AGENT_ENGINE" --reason "$reason" --call "$CALL_ID" >&2 ||
+  if node "$state_ts" release "$TASK" "${kind_args[@]}" \
+    --engine "$AGENT_ENGINE" --reason "$reason" --call "$CALL_ID" >&2; then
+    ROUND_GIVEN_BACK=1
+  else
     log "warning: the refused round was not released (tools/ops/state.ts release failed); it stays counted"
+  fi
 }
 
 fail_usage() {
@@ -556,8 +564,8 @@ resolve_codex_account() {
   fi
   # As they were before any `$(…)`: SELF_DIR, not SELF_REPO; TRUSTED_GIVEN, not TRUSTED.
   places=("$SELF_DIR" "$TRUSTED_GIVEN" "$RUNS")
-  # The worktree run_task uses (its WT) and the run directory; selfcheck has no task.
-  if [ -n "$TASK" ]; then places+=("${WT_ARG:-$RUNS/worktrees/$TASK}" "$RUNS/$TASK"); fi
+  # The worktree as given and the run directory; selfcheck has no task.
+  if [ -n "$TASK" ]; then places+=("$WT" "$RUNS/$TASK"); fi
   for root in "${places[@]}"; do
     if agent_path_has_newline "$root"; then
       refuse "COULI_CODEX_ACCOUNT_DIR cannot be used: the repository, the trusted root, the task worktree or the run-state directory has a newline in its path"
@@ -570,7 +578,7 @@ resolve_codex_account() {
     fail_usage "COULI_CODEX_ACCOUNT_DIR cannot be resolved: $name"
   name="$(basename "$dir")"
   roots=("$SELF_REPO" "$TRUSTED" "$RUNS")
-  if [ -n "$TASK" ]; then roots+=("${WT_ARG:-$RUNS/worktrees/$TASK}"); fi
+  if [ -n "$WT_REAL" ]; then roots+=("$WT_REAL"); fi
   # The same rule as for the codex binary, and by identity below like the other places.
   if is_under_tmp "$dir"; then in_tmp=1; fi
   tmp_roots=(/tmp)
@@ -626,21 +634,46 @@ claude_child_env() {
   if [ -n "$CLAUDE_ACCOUNT_DIR" ]; then export CLAUDE_CONFIG_DIR="$CLAUDE_ACCOUNT_DIR"; fi
 }
 
+# Sets WT (the worktree as given, or the task's default place) and WT_REAL, the directory `cd`
+# enters for it; empty when there is none (assert_position refuses that), and for selfcheck, which
+# has no task. Resolved here only: `cd` takes `link/..` by its text and the file system does not,
+# so a path that is read twice may name two directories. Everything after this uses WT_REAL.
+resolve_worktree() {
+  [ -n "$TASK" ] || return 0
+  WT="${WT_ARG:-$RUNS/worktrees/$TASK}"
+  [ -d "$WT" ] || return 0
+  WT_REAL="$(CDPATH='' cd "$WT" 2>/dev/null && pwd -P)" || WT_REAL=''
+}
+
 # CT-06zzzzzzzzf: agent_is_task_worktree knows a task worktree by its place only. Wherever the
 # worktree is, it is never the source of its own gates; compared by identity (-ef), not by text.
-# Called before any script of the trusted root runs, --dry-run and canary included. It does not go
-# through refuse_start: the state.ts that would give the round back is the branch's own here.
-# A worktree that does not exist is left to assert_position; selfcheck has no task.
+# Called before any script of the trusted root runs, --dry-run and canary included. The state.ts of
+# that root is the branch's own, so the round is given back by the one next to this script, which is
+# as trusted as the script itself and works on the same state (COULI_RUNS, or the same search from
+# this checkout). A script that lies in the worktree too has no independent copy: nothing runs.
 refuse_worktree_as_trusted() {
-  [ -n "$TASK" ] || return 0
-  [ "$TRUSTED" -ef "${WT_ARG:-$RUNS/worktrees/$TASK}" ] || return 0
-  log "the trusted root is the worktree under test: $TRUSTED (规划/11 §2.4: gates are never read from the branch under test); nothing was started. Run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
-  log "a round counted for this call was not given back: release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK ...)"
+  [ -n "$WT_REAL" ] && [ "$TRUSTED" -ef "$WT_REAL" ] || return 0
+  local why="the trusted root is the worktree under test: $TRUSTED" at="$SELF_DIR"
+  log "$why (规划/11 §2.4: gates are never read from the branch under test); nothing was started. Run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
+  while :; do
+    if [ "$at" -ef "$WT_REAL" ]; then
+      log "a round counted for this call was not given back: this script lies in that worktree too. Release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK ...)"
+      exit 2
+    fi
+    [ "$at" != / ] || break
+    at="$(dirname "$at")"
+  done
+  ROOTS_RESOLVED=1
+  release_refused_round "$why" "$SELF_REPO"
+  if [ "$ROUND_GIVEN_BACK" = 1 ]; then
+    log "any round counted for this call was given back with tools/ops/state.ts of this script's own checkout, $SELF_REPO (its answer is above)"
+  fi
   exit 2
 }
 
 resolve_roots() {
   agent_resolve_roots || exit 2
+  resolve_worktree
   # First: every refusal below runs state.ts of the trusted root.
   refuse_worktree_as_trusted
   ROOTS_RESOLVED=1
@@ -666,10 +699,9 @@ resolve_roots() {
 read_delivery_plan() {
   TASK_DELIVERY=''
   PLAN_JSON=''
-  local wt="${WT_ARG:-$RUNS/worktrees/$TASK}"
-  [ "$MODE" = review ] && [ "$REVIEW_TYPE" != spec-test ] && [ -d "$wt" ] &&
+  [ "$MODE" = review ] && [ "$REVIEW_TYPE" != spec-test ] && [ -n "$WT_REAL" ] &&
     [ -f "$TRUSTED/tools/ops/delivery-plan.ts" ] || return 0
-  PLAN_JSON="$(node "$TRUSTED/tools/ops/delivery-plan.ts" "$TASK" --worktree "$wt" --json 2>/dev/null || true)"
+  PLAN_JSON="$(node "$TRUSTED/tools/ops/delivery-plan.ts" "$TASK" --worktree "$WT_REAL" --json 2>/dev/null || true)"
   TASK_DELIVERY="$(plan_field delivery.tier)"
   case "$TASK_DELIVERY" in
     presentation | ordinary | strict) ;;
@@ -898,10 +930,9 @@ position_fail() {
   exit 12
 }
 
-# Position assertion, part 1 (before the run). Sets WT_REAL.
+# Position assertion, part 1 (before the run), on the WT_REAL of resolve_worktree.
 assert_position() {
-  [ -d "$WT" ] || refuse_start "worktree not found: $WT"
-  WT_REAL="$(cd "$WT" && pwd -P)"
+  [ -n "$WT_REAL" ] || refuse_start "worktree not found: $WT"
   git -C "$WT_REAL" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
     refuse_start "not a git worktree: $WT_REAL"
   local top common gitdir path
@@ -1863,7 +1894,6 @@ run_task() {
   fi
 
   RUN="$RUNS/$TASK"
-  WT="${WT_ARG:-$RUNS/worktrees/$TASK}"
   if [ "$MODE" = review ]; then check_implementer; fi
   check_own_rule_tests
   check_breakers
@@ -2327,8 +2357,8 @@ run_canary() {
   resolve_review_effort
   local effort="$REVIEW_EFFORT"
   [ "$AGENT_ENGINE" = codex ] || effort=high
-  local wt_real head base_sha root dir n=1 started rc reason='' review_file=''
-  wt_real="$(cd "$WT_ARG" && pwd -P)"
+  local wt_real="$WT_REAL" head base_sha root dir n=1 started rc reason='' review_file=''
+  [ -n "$wt_real" ] || fail_usage "canary: --worktree must be an existing directory"
   head="$(git -C "$wt_real" rev-parse --verify HEAD)" || fail_usage "canary: no HEAD in $wt_real"
   base_sha="$(git -C "$wt_real" rev-parse --verify --quiet "$BASE_ARG^{commit}" || true)"
   [ -n "$base_sha" ] || fail_usage "canary: base ref is not a commit in the worktree: $BASE_ARG"
