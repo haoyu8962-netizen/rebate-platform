@@ -10,8 +10,9 @@ const t = homeConfigTexts.target;
 
 /**
  * What the form checks of one parameter; a text unless `object`. The form checks only what it can
- * edit: a parameter without a field (`jsonOnly`) has its type checked and nothing else, as the
- * server checks its value against contracts/routes.json.
+ * edit: a parameter without a field (`jsonOnly`) has its type checked and nothing else. Its value
+ * can only come from the JSON editor; on the me and search pages the server checks it against
+ * contracts/routes.json at save, on the home page params are open.
  */
 export interface ParamRule {
   readonly required?: true;
