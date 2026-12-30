@@ -55,6 +55,7 @@ export function PopupFields({
   // Known only for files uploaded in this form.
   const [animation, setAnimation] = useState<Size>();
   const [picture, setPicture] = useState<Size>();
+  const [sending, setSending] = useState(false);
   const set = (key: string, value: unknown) => onChange((now) => withProp(now, key, value));
 
   const lottie = propOf(section, 'lottie');
@@ -76,7 +77,10 @@ export function PopupFields({
             check={lottieError}
             refusal={(cause) => uploadError(cause, LOTTIE_REFUSALS)}
             error={errorAt(errors, 'props.lottie')}
-            onBusyChange={onBusyChange}
+            onBusyChange={(busy) => {
+              setSending(busy);
+              onBusyChange(busy);
+            }}
             onUploaded={({ url, sha256, width, height }) => {
               setAnimation({ width, height });
               set('lottie', { url, sha256 });
@@ -85,6 +89,8 @@ export function PopupFields({
               lottie === undefined ? null : (
                 <Button
                   size="small"
+                  // The file on its way would come back after the removal.
+                  disabled={sending}
                   onClick={() => {
                     setAnimation(undefined);
                     set('lottie', undefined);

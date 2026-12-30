@@ -1,6 +1,6 @@
 // The form of one section. It works on the section as it was read and gives it back changed; the
 // caller writes it into the JSON text, and saving and publishing stay with the page.
-import { Alert, Button, Drawer, Flex, Form, theme } from 'antd';
+import { Alert, Button, Drawer, Flex, Form, Typography, theme } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { DRAWER, drawerWidth, useDiscard } from '../../../components/dialog/index.ts';
 import { useHoldPage } from '../../../components/unsaved/index.ts';
@@ -9,13 +9,15 @@ import { isRecord, itemsOf, moved, stillRefused, under, withItems, type Json } f
 import { RangeFields } from './Field.tsx';
 import { ItemsField } from './ItemsField.tsx';
 import { PopupFields } from './PopupFields.tsx';
-import { slotErrors, type Slot } from './slots.ts';
+import { blockingErrors, slotErrors, type Slot } from './slots.ts';
 
 const t = homeConfigTexts.slots;
 
 export interface SlotDrawerProps {
   readonly slot: Slot;
   readonly section: Json;
+  /** Not on the page yet. */
+  readonly added?: boolean;
   /** Paths in this section the server refused. */
   readonly refused: readonly string[];
   readonly onClose: () => void;
@@ -38,6 +40,7 @@ function draftOf(section: Json): Draft {
 export function SlotDrawer({
   slot,
   section: read,
+  added = false,
   refused,
   onClose,
   onFill,
@@ -57,27 +60,22 @@ export function SlotDrawer({
   const changeItems = (next: <T>(list: readonly T[]) => readonly T[], added?: Json) =>
     setDraft((now) => {
       const list = next(itemsOf(now.section) ?? []);
-      const places = next(now.keys);
+      const nextKeys = next(now.keys);
       return added === undefined
-        ? { ...now, section: withItems(now.section, list), keys: places }
+        ? { ...now, section: withItems(now.section, list), keys: nextKeys }
         : {
             section: withItems(now.section, [...list, added]),
-            keys: [...places, now.nextKey],
+            keys: [...nextKeys, now.nextKey],
             nextKey: now.nextKey + 1,
           };
     });
   const onBusyChange = (busy: boolean) => setUploads((count) => count + (busy ? 1 : -1));
 
-  const problems = slotErrors(slot, section);
+  // The popup's one item keeps its place.
+  const places = slot.items === undefined ? [0] : keys;
+  const problems = added ? slotErrors(slot, section) : blockingErrors(slot, section, read, places);
   const errors = {
-    ...stillRefused(
-      refused,
-      read,
-      section,
-      // The popup's one item keeps its place.
-      slot.items === undefined ? [0] : keys,
-      t.errors.refused,
-    ),
+    ...stillRefused(refused, read, section, places, t.errors.refused),
     ...(tried ? problems : {}),
   };
   const fill = () => {
@@ -151,6 +149,7 @@ export function SlotDrawer({
             />
           )}
           <RangeFields value={section} errors={errors} labels={t.sectionRanges} onChange={change} />
+          <Typography.Text type="secondary">{t.jsonFields}</Typography.Text>
         </Flex>
       </Form>
     </Drawer>

@@ -3,7 +3,15 @@
 import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
 import { HOME_KEY } from '../model.ts';
-import { firstAction, isRecord, itemsOf, propOf, type Errors, type Json } from './convert.ts';
+import {
+  firstAction,
+  isRecord,
+  itemsOf,
+  propOf,
+  stillRefused,
+  type Errors,
+  type Json,
+} from './convert.ts';
 import { targetErrors } from './target.ts';
 
 const t = homeConfigTexts.slots;
@@ -22,6 +30,7 @@ export interface Slot {
   /** What the items are; none for the popup and the notice bar. */
   readonly items?: ItemKind;
   readonly maxItems?: number;
+  /** Items must have a title of at most this length; without it a title is optional. */
   readonly titleMax?: number;
   /** An empty page falls back to the client's built-in grid. */
   readonly removedWhenEmpty?: true;
@@ -187,13 +196,11 @@ function itemErrors(slot: Slot, item: Json, section: Json): Errors {
   } else {
     if (item['icon'] === undefined && item['image'] === undefined) errors['icon'] = t.errors.icon;
     const title = item['title'];
-    if (title === undefined) errors['title'] = t.errors.title;
-    else if (
-      slot.titleMax !== undefined &&
-      typeof title === 'string' &&
-      rawCodePointLength(title) > slot.titleMax
-    )
-      errors['title'] = t.errors.titleLong(slot.titleMax);
+    if (slot.titleMax !== undefined) {
+      if (title === undefined) errors['title'] = t.errors.title;
+      else if (typeof title === 'string' && rawCodePointLength(title) > slot.titleMax)
+        errors['title'] = t.errors.titleLong(slot.titleMax);
+    }
     const badge = item['badge'];
     if (isRecord(badge) && badge['kind'] === 'text') {
       const text = badge['text'];
@@ -246,6 +253,32 @@ export function slotErrors(slot: Slot, section: Json): Errors {
     });
   }
   return errors;
+}
+
+/**
+ * What keeps the form from filling in. On home and search the contract leaves open most of what the
+ * forms ask for, so a problem that was there when the section was read and was not touched since does
+ * not block: the server decides on it. `keys` as for `stillRefused`.
+ */
+export function blockingErrors(
+  slot: Slot,
+  section: Json,
+  read: Json,
+  keys: readonly number[],
+): Errors {
+  const problems = slotErrors(slot, section);
+  // The contract closes the items of `me`: every check there is its own.
+  if (slot.page === ME_KEY) return problems;
+  const untouched = new Map<string, string>();
+  for (const [path, text] of Object.entries(slotErrors(slot, read))) {
+    // A target counts as one value: another page may lack a parameter of the same name.
+    const field = /^.*?\.action(?=\.)/.exec(path)?.[0] ?? path;
+    for (const now of Object.keys(stillRefused([field], read, section, keys, text)))
+      untouched.set(now + path.slice(field.length), text);
+  }
+  return Object.fromEntries(
+    Object.entries(problems).filter(([path, text]) => untouched.get(path) !== text),
+  );
 }
 
 /** A refused path in words: which section, which item, which field; '' outside sections. */

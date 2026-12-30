@@ -148,6 +148,7 @@ export function useSlots({ pageKey, text, disabled, refused, onApply }: SlotsOpt
         <SlotDrawer
           slot={open.slot}
           section={open.section}
+          added={open.index === null}
           refused={open.index === null ? [] : pathsIn(refused, open.index)}
           onClose={() => setOpen(undefined)}
           onFill={(section) => fill(open, section)}

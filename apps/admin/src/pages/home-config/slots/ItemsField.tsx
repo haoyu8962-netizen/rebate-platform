@@ -161,7 +161,7 @@ function ItemFields({
             }
             onBusyChange={onBusyChange}
           />
-          {text('title', true)}
+          {text('title', slot.titleMax !== undefined)}
         </>
       )}
       <ItemTarget

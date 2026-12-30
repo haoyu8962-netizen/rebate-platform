@@ -12,7 +12,15 @@ import {
   withProp,
   type Json,
 } from './convert.ts';
-import { SLOTS, newSection, placeOfNew, positionOf, slotErrors, slotOf } from './slots.ts';
+import {
+  SLOTS,
+  blockingErrors,
+  newSection,
+  placeOfNew,
+  positionOf,
+  slotErrors,
+  slotOf,
+} from './slots.ts';
 import { targetErrors } from './target.ts';
 
 const t = homeConfigTexts.slots;
@@ -115,4 +123,43 @@ it('[AC-F1-16a#6] 表单认不出的区块只能用 JSON 改', () => {
   const notice = { id: 'n', type: 'notice_bar' };
   expect(slotOf('home', { ...notice, data_source: { kind: 'api' } })?.kind).toBe('notice');
   expect(slotOf('home', { ...notice, data_source: { kind: 'static' } })).toBeUndefined();
+});
+
+it('[AC-F1-16a#25] 首页和搜索：契约允许、读到时就这样的内容不拦；新加的、改过的和「更多服务」照常检查', () => {
+  const at = 'data_source.items';
+  const web = { route: 'WebPage' };
+  const read = withItems(BANNER, [{ alt: 'a' }, { image: 'I', action: web }]);
+  expect(slotErrors(slot('banner'), read)).not.toEqual({});
+  const [first, second] = (read['data_source'] as { items: Json[] }).items;
+  const draft = withItems(read, [second, first, {}]);
+  expect(blockingErrors(slot('banner'), draft, read, [1, 0, 2])).toEqual({
+    [`${at}.2.image`]: t.errors.image,
+    [`${at}.2.action.route`]: homeConfigTexts.target.errors.required,
+  });
+  const other = withItems(read, [first, { image: 'I', action: { route: 'ExternalPage' } }]);
+  expect(blockingErrors(slot('banner'), other, read, [0, 1])).toEqual({
+    [`${at}.1.action.params.url`]: homeConfigTexts.target.errors.param,
+  });
+
+  const popup = { type: 'popup', data_source: { kind: 'static', items: [] } };
+  expect(blockingErrors(slot('popup'), popup, popup, [0])).toEqual({});
+  const animated = withProp(popup, 'lottie', { url: 'L', sha256: 's' });
+  expect(blockingErrors(slot('popup'), animated, popup, [0])).toEqual({
+    'props.image': homeConfigTexts.popupAsset.needImage,
+  });
+
+  const services = withItems(newSection(slot('services'), []), [
+    { icon: 'x', action: { route: 'Rules' } },
+  ]);
+  expect(blockingErrors(slot('services'), services, services, [0])).toEqual({
+    [`${at}.0.title`]: t.errors.title,
+  });
+});
+
+it('[AC-F1-16a#26] 名称只在「更多服务」必填，首页金刚区新加的也可以没有', () => {
+  const items = [{ icon: 'x', action: { route: 'Rules' } }];
+  const errorsIn = (kind: string) =>
+    slotErrors(slot(kind), withItems(newSection(slot(kind), []), items));
+  expect(errorsIn('icons')).toEqual({});
+  expect(errorsIn('services')).toEqual({ 'data_source.items.0.title': t.errors.title });
 });

@@ -5,6 +5,7 @@ import { ConfigProvider } from 'antd';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import homeFull from '../../../../../../contracts/fixtures/home-golden/home-full.json?raw';
 import { createDataProvider } from '../../../providers/data/index.ts';
 import { componentsTexts } from '../../../texts/components.ts';
 import { homeConfigTexts } from '../../../texts/home-config.ts';
@@ -13,6 +14,8 @@ import type { Json } from './convert.ts';
 import { RangeFields } from './Field.tsx';
 import { imageError } from './image.ts';
 import { ImageField } from './ImageField.tsx';
+import { SlotDrawer } from './SlotDrawer.tsx';
+import { SLOTS } from './slots.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -132,6 +135,7 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', {
 const editor = () => screen.getByLabelText<HTMLTextAreaElement>(homeConfigTexts.editor.label);
 const sections = () => JSON.parse(editor().value) as typeof SECTIONS;
 const GRID = 'icon_grid grid';
+const CONTRACT = (JSON.parse(homeFull) as { readonly sections: readonly Json[] }).sections;
 
 async function openPage(shown: readonly unknown[] = SECTIONS): Promise<void> {
   mount(<HomeConfigPage access={{ can: () => true } as never} />);
@@ -151,9 +155,6 @@ it('[AC-F1-16a#7] 编辑一条再填入：只改这一条的名称，其余内�
   const drawer = await screen.findByRole('dialog');
   expect(within(drawer).getByText('builtin:a')).toBeTruthy();
   const [title] = within(drawer).getAllByLabelText(t.fields.title);
-  await type(title!, '');
-  await press(button(t.fill));
-  expect(within(drawer).getByText(t.errors.title)).toBeTruthy();
   await type(title!, '新名');
   await press(button(t.fill));
   const wanted = structuredClone(SECTIONS);
@@ -182,8 +183,10 @@ it('[AC-F1-16a#9] JSON 写错时表单入口不可用，改对后恢复', async 
   await openPage();
   await type(editor(), '[{');
   expect(button(t.add).disabled).toBe(true);
-  expect(button(t.rowAction(t.edit, GRID)).disabled).toBe(true);
-  expect(button(t.rowAction(t.remove, GRID)).disabled).toBe(true);
+  // Without readable text a row is named by its place.
+  const first = t.sectionAt(1, '');
+  expect(button(t.rowAction(t.edit, first)).disabled).toBe(true);
+  expect(button(t.rowAction(t.remove, first)).disabled).toBe(true);
   await type(editor(), JSON.stringify(SECTIONS));
   expect(button(t.add).disabled).toBe(false);
   expect(button(t.rowAction(t.edit, GRID)).disabled).toBe(false);
@@ -287,7 +290,7 @@ it('[AC-F1-16a#15] 切到没保存过的「我的」时读取失败，重试后�
   expect(writes[0]!.path).toContain('/admin/v1/pages/me');
 });
 
-it('[AC-F1-16a#16] 「更多服务」删光后填入，整个区块从 JSON 里去掉', async () => {
+it('[AC-F1-16a#16] 「更多服务」没有名称不能填入；删光后填入，整个区块从 JSON 里去掉', async () => {
   const item = { icon: 'builtin:a', title: '一', action: { route: 'Rules' } };
   const grid = {
     id: 'more_services',
@@ -297,6 +300,10 @@ it('[AC-F1-16a#16] 「更多服务」删光后填入，整个区块从 JSON 里�
   saved = { me: [grid] };
   await openPage([grid]);
   await press(button(t.rowAction(t.edit, 'icon_grid more_services')));
+  const [title] = screen.getAllByLabelText(t.fields.title);
+  await type(title!, '');
+  await press(button(t.fill));
+  expect(screen.getByText(t.errors.title)).toBeTruthy();
   await press(button(t.rowAction(t.remove, t.itemAt(1))));
   await press(button(t.fill));
   expect(sections()).toEqual([]);
@@ -337,4 +344,127 @@ it('[AC-F1-16a#19] 抽屉里有没填入的修改时，刷新或关标签页由�
   expect(leaving()).toBe(false);
   await type(screen.getAllByLabelText(t.fields.title)[0]!, '新名');
   expect(leaving()).toBe(true);
+});
+
+it('[AC-F1-16a#20] 契约样例：没有名称的金刚区只调顺序就能填入，其余原样不变', async () => {
+  saved = { home: CONTRACT };
+  await openPage(CONTRACT);
+  await press(button(t.rowAction(t.edit, 'icon_grid icons')));
+  await press(button(t.rowAction(t.down, t.itemAt(1))));
+  await press(button(t.fill));
+  const wanted = structuredClone(CONTRACT) as unknown as typeof SECTIONS;
+  const { items } = wanted[1]!.data_source!;
+  items.splice(0, 2, items[1]!, items[0]!);
+  expect(sections()).toEqual(wanted);
+});
+
+it('[AC-F1-16a#21] 契约样例：改弹窗的次数，人群条件等表单没有的内容原样保留，并说明用 JSON 改', async () => {
+  saved = { home: CONTRACT };
+  await openPage(CONTRACT);
+  await press(button(t.rowAction(t.edit, 'popup popup')));
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).getByText(t.jsonFields)).toBeTruthy();
+  await type(within(drawer).getByLabelText(t.fields.daily_max), '3');
+  await press(button(t.fill));
+  const wanted = CONTRACT.map((one) =>
+    one['id'] === 'popup' ? { ...one, props: { ...(one['props'] as Json), daily_max: 3 } } : one,
+  );
+  expect(wanted.at(-1)!['condition']).toEqual({ login: 'yes', has_order: 'no' });
+  expect(sections()).toEqual(wanted);
+});
+
+it('[AC-F1-16a#22] 没有表单的区块（活动入口、手写公告、商品类）不能编辑，并写明用 JSON 修改', async () => {
+  saved = { home: CONTRACT };
+  await openPage(CONTRACT);
+  const closed = CONTRACT.filter(
+    (one) => button(t.rowAction(t.edit, `${String(one['type'])} ${String(one['id'])}`)).disabled,
+  );
+  expect(closed.map((one) => one['id'])).toEqual([
+    'hot_scroll',
+    'p1',
+    'activity',
+    'notice',
+    'feed',
+  ]);
+  expect(screen.getAllByText(t.jsonOnly)).toHaveLength(closed.length);
+});
+
+const POPUP: Json = {
+  id: 'popup',
+  type: 'popup',
+  props: {
+    image: 'I',
+    lottie: { url: 'old', sha256: 'o' },
+    daily_max: 1,
+    time_window: ['09:00', '22:00'],
+  },
+  data_source: { kind: 'static', items: [] },
+};
+const LOTTIE = new File(
+  [JSON.stringify({ v: '5.7', fr: 30, ip: 0, op: 60, w: 3, h: 4, layers: [], assets: [] })],
+  'a.json',
+);
+
+it('[AC-F1-16a#23] 替换动画还在上传时不能删除动画；传完后能删，删掉就没有了', async () => {
+  const onFill = vi.fn();
+  const waiting: ((response: Response) => void)[] = [];
+  onWrite = () => new Promise((resolve) => waiting.push(resolve));
+  const slot = SLOTS.find((one) => one.kind === 'popup')!;
+  mount(<SlotDrawer slot={slot} section={POPUP} refused={[]} onClose={vi.fn()} onFill={onFill} />);
+  const remove = () => button(t.removeLottie);
+  expect(remove().disabled).toBe(false);
+  await choose(LOTTIE);
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  expect(remove().disabled).toBe(true);
+  await act(async () =>
+    waiting[0]!(answer({ url: 'new', sha256: 'n', bytes: 9, width: 3, height: 4 })),
+  );
+  await waitFor(() => expect(remove().disabled).toBe(false));
+  await press(remove());
+  await press(button(t.fill));
+  const { lottie, ...props } = POPUP['props'] as Json;
+  expect(lottie).toBeTruthy();
+  expect(onFill).toHaveBeenCalledWith({ ...POPUP, props });
+});
+
+it('[AC-F1-16a#24] 图片上传中不能移动、删除、添加条目和填入；关掉抽屉后结果丢掉', async () => {
+  const onFill = vi.fn();
+  const waiting: ((response: Response) => void)[] = [];
+  onWrite = () => new Promise((resolve) => waiting.push(resolve));
+  const slot = SLOTS.find((one) => one.kind === 'banner')!;
+  const banner: Json = {
+    id: 'hero',
+    type: 'banner',
+    data_source: { kind: 'static', items: [{ image: 'I' }, { image: 'J' }] },
+  };
+  const { unmount } = mount(
+    <SlotDrawer slot={slot} section={banner} refused={[]} onClose={vi.fn()} onFill={onFill} />,
+  );
+  await choose(png('a.png'));
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  for (const name of [
+    t.rowAction(t.down, t.itemAt(1)),
+    t.rowAction(t.remove, t.itemAt(1)),
+    t.addItem,
+    t.fill,
+  ])
+    expect(button(name).disabled).toBe(true);
+  unmount();
+  await act(async () => waiting[0]!(answer({ url: 'late', sha256: 'n', bytes: 9 })));
+  expect(onFill).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-16a#27] 已有弹窗没写次数和时段（契约允许）能原样填入；新建的弹窗要填全', async () => {
+  const onFill = vi.fn();
+  const slot = SLOTS.find((one) => one.kind === 'popup')!;
+  const bare: Json = { ...POPUP, props: { image: 'I' } };
+  const form = { slot, section: bare, refused: [], onClose: vi.fn(), onFill };
+  const { unmount } = mount(<SlotDrawer {...form} />);
+  await press(button(t.fill));
+  expect(onFill.mock.calls).toEqual([[bare]]);
+  unmount();
+  mount(<SlotDrawer {...form} added />);
+  await press(button(t.fill));
+  expect(screen.getByText(t.errors.daily)).toBeTruthy();
+  expect(onFill).toHaveBeenCalledTimes(1);
 });

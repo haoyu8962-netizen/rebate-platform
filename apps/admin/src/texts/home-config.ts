@@ -203,6 +203,7 @@ export const homeConfigTexts = {
     removeTitle: '删除这个区块？',
     removeNote: '先从编辑内容里删掉，保存草稿并发布后用户才看不到。',
     jsonOnly: '请用 JSON 修改',
+    jsonFields: '人群条件和最低版本请用 JSON 修改，已有的会原样保留。',
     raw: '表单不认识这个写法，会原样保留；要改请用 JSON',
     fill: '填入',
     applied: '已填入页面内容，保存草稿后生效',
