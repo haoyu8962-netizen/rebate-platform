@@ -34,6 +34,10 @@ export function watermark(availableFen: number, measuredAt: string): Watermark {
 export const FRESH = '2026-10-30T16:34:05Z';
 /** Three hours before it: a stale W. */
 export const STALE = '2026-10-30T14:04:05Z';
+/** Two hours before it to the second: still in force, the limit is not passed. */
+export const TWO_HOURS = '2026-10-30T15:04:05Z';
+/** One second older: stale. */
+export const OVER_TWO_HOURS = '2026-10-30T15:04:04Z';
 
 /**
  * The first reading, 2026-10-31 01:04:05 in Beijing (another day than in UTC): one negative
@@ -209,17 +213,19 @@ export function createServer(initial: Partial<State> = {}) {
         overrides.delete(path);
       };
     },
-    /** Holds both reads until the returned call; then the held ones are answered as usual. */
-    hold() {
+    /**
+     * Holds the reads of `paths` (both reads when left out) until the returned call; then the held
+     * ones are answered as usual.
+     */
+    hold(paths: readonly string[] = [FUND_LEDGER, WITHDRAWALS]) {
       const gate = Promise.withResolvers<void>();
       const held = async (path: string): Promise<Response> => {
         await gate.promise;
         return normal({ method: 'GET', path, query: reads(path).at(-1)?.query ?? {} });
       };
-      overrides.set(FUND_LEDGER, () => held(FUND_LEDGER));
-      overrides.set(WITHDRAWALS, () => held(WITHDRAWALS));
+      for (const path of paths) overrides.set(path, () => held(path));
       return () => {
-        overrides.clear();
+        for (const path of paths) overrides.delete(path);
         gate.resolve();
       };
     },

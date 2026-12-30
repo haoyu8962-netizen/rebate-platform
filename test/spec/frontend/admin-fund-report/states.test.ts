@@ -26,6 +26,7 @@ import {
   amounts,
   answered,
   cardText,
+  conclusionsIn,
   countOf,
   expectNoLedgerFigures,
   mount,
@@ -144,6 +145,38 @@ it(
     expect(shown()).toMatch(FORBIDDEN);
     expect(actions(main(), RETRY), 'not the error state').toEqual([]);
     expect(countOf(shown(), '笔')).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08gb#23] 先成功显示「正常」，再【刷新】时资金台账失败或返回 10403：水位卡不留「正常」等任何结论，页面不留金额与人数；失败给【重试】，10403 给无权限提示而没有【重试】；待打款照常',
+  async () => {
+    const server = await mount();
+    await answered(server, 1);
+    await expectFirstLedger();
+    expect(conclusionsIn(await cardText('垫资水位'))).toEqual(['正常']);
+
+    const recover = server.answer(FUND_LEDGER, unavailable);
+    await click(action(main(), REFRESH));
+    await answered(server, 2);
+    await retryButton();
+    expectNoLedgerFigures();
+    expect(countOf(await cardText('待打款'), '笔')).toEqual(['7']);
+
+    recover();
+    await click(action(main(), REFRESH));
+    await answered(server, 3);
+    await expectFirstLedger();
+    expect(conclusionsIn(await cardText('垫资水位'))).toEqual(['正常']);
+
+    server.answer(FUND_LEDGER, denied);
+    await click(action(main(), REFRESH));
+    await answered(server, 4);
+    await waitFor(() => expect(shown()).toMatch(FORBIDDEN));
+    expect(actions(main(), RETRY), 'not the error state').toEqual([]);
+    expectNoLedgerFigures();
+    expect(countOf(await cardText('待打款'), '笔')).toEqual(['7']);
   },
   FLOW_TIMEOUT,
 );

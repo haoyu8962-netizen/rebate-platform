@@ -4,7 +4,7 @@ import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import type { PermissionSnapshot } from '../../../../apps/admin/src/providers/access-control/index.ts';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
 import { installMediaQuery } from '../admin-auth-qr/helpers.ts';
-import { main, settle, textOf } from '../admin-fund-ledger/helpers.ts';
+import { main, settle, squash, textOf } from '../admin-fund-ledger/helpers.ts';
 import { BASE_URL, VIEW, createServer, snapshot, type Server } from './fixtures.ts';
 
 // The page is reached only through the real shell (createAdminShell, menu id `reports`): no import
@@ -130,10 +130,37 @@ export async function cardText(title: CardTitle): Promise<string> {
   return shown(card(title));
 }
 
-/** Checks that no figure of a reading is on the page: no amount and no 「N 人」. */
+// ---- the water level -----------------------------------------------------------------------
+
+/** What 垫资水位 may say about W and P; exactly one of them for any reading. */
+export const CONCLUSIONS = ['未录入', '已过期', '水位低', '正常', '暂无结论'] as const;
+export type Conclusion = (typeof CONCLUSIONS)[number];
+/** The conclusions said in `text`. */
+export function conclusionsIn(text: string): Conclusion[] {
+  return CONCLUSIONS.filter((one) => squash(text).includes(one));
+}
+
+/** The reminders, word for word those of the payout queue page; the other conclusions have none. */
+export const REMINDERS = {
+  未录入: '企业支付宝余额未录入，支付宝打款会被拒绝。',
+  已过期: '企业支付宝余额已过期，请重新录入后再打款。',
+  水位低: '企业支付宝水位低，余额可能不够打款。',
+} as const;
+/** The reminders said in `text`. */
+export function remindersIn(text: string): string[] {
+  return Object.values(REMINDERS).filter((one) => squash(text).includes(one));
+}
+
+/**
+ * Checks that nothing of a ledger reading is on the page: no amount, no 「N 人」 and no conclusion
+ * about W. 「正常」 is an everyday word, so outside the card it counts only as a text of its own.
+ */
 export function expectNoLedgerFigures(): void {
   const text = shown();
   expect(text.match(/\d+\.\d{2}(?!\d)/g) ?? [], 'no amount').toEqual([]);
   expect(countOf(text, '人'), 'no number of users').toEqual([]);
-  expect(text, 'a failed read says nothing about W').not.toMatch(/未录入|已过期|水位低/);
+  expect(text, 'a failed read says nothing about W').not.toMatch(/未录入|已过期|水位低|暂无结论/);
+  expect(titled(main(), '正常'), 'no 「正常」 of an earlier reading').toHaveLength(0);
+  const level = hasCard('垫资水位') ? shown(card('垫资水位')) : '';
+  expect(conclusionsIn(level), 'no conclusion on the card').toEqual([]);
 }

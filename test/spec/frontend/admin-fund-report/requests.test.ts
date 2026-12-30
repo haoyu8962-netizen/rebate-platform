@@ -2,7 +2,7 @@
 import { act, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { action, actions, click, isDisabled, main, settle } from '../admin-fund-ledger/helpers.ts';
-import { FUND_LEDGER, createServer, laterLedger } from './fixtures.ts';
+import { FUND_LEDGER, WITHDRAWALS, createServer, laterLedger } from './fixtures.ts';
 import {
   FLOW_TIMEOUT,
   REFRESH,
@@ -107,6 +107,59 @@ it(
       release();
     }
     await answered(server, 2);
+    await waitFor(() => expect(isDisabled(action(main(), REFRESH))).toBe(false));
+    await click(action(main(), REFRESH));
+    await answered(server, 3);
+  },
+  FLOW_TIMEOUT,
+);
+
+async function approvedShown(count: string): Promise<void> {
+  await waitFor(() => expect(countOf(shown(), '笔')).toEqual([count]));
+}
+async function totalShown(total: string): Promise<void> {
+  await waitFor(() => expect(amounts(shown())).toContain(total));
+}
+
+it.each([
+  ['资金台账', FUND_LEDGER, () => approvedShown('7'), () => approvedShown('9')],
+  ['待打款笔数', WITHDRAWALS, () => totalShown('¥10,127.17'), () => totalShown('¥9,045.35')],
+] as const)(
+  '[AC-F1-08gb#22] 只剩%s没回来、另一个接口已回来并显示时，连点【刷新】两个接口都不重复请求（首次进页与刷新中都一样）；都回来后【刷新】恢复可用',
+  async (_, path, firstShown, laterShown) => {
+    const server = createServer();
+    const releaseFirst = server.hold([path]);
+    try {
+      await mount(server);
+      await waitFor(() => expect(server.counts()).toEqual([1, 1]));
+      await firstShown();
+      expect(server.pending, 'the other read is still out').toBe(1);
+      await pressRefresh();
+      await pressRefresh();
+      expect(server.counts(), 'while one first read is out').toEqual([1, 1]);
+    } finally {
+      releaseFirst();
+    }
+    await answered(server, 1);
+    await waitFor(() => expect(isDisabled(action(main(), REFRESH))).toBe(false));
+
+    server.state.ledger = laterLedger();
+    server.state.approved = 9;
+    const release = server.hold([path]);
+    try {
+      await click(action(main(), REFRESH));
+      await waitFor(() => expect(server.counts()).toEqual([2, 2]));
+      await laterShown();
+      expect(server.pending, 'the other read is still out').toBe(1);
+      await pressRefresh();
+      await pressRefresh();
+      expect(server.counts(), 'while one read of the refresh is out').toEqual([2, 2]);
+    } finally {
+      release();
+    }
+    await answered(server, 2);
+    await approvedShown('9');
+    await totalShown('¥9,045.35');
     await waitFor(() => expect(isDisabled(action(main(), REFRESH))).toBe(false));
     await click(action(main(), REFRESH));
     await answered(server, 3);
