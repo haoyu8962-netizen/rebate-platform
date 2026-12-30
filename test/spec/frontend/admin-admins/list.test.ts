@@ -163,8 +163,18 @@ it('[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调�
   expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();
   custom.unmount();
 
-  const other = mount(undefined, { initialRoute: { menuId: 'reports' } });
-  await waitFor(() => expect(screen.queryByText(/尚未接入/)).not.toBeNull());
+  // F1-08gb: 报表 is a page of its own now; without fund.view it says what is still missing and
+  // asks for nothing.
+  const other = mount(undefined, {
+    initialRoute: { menuId: 'reports' },
+    permissionsProvider: async () => ({ isSuper: false, permissions: ['order.view'] }),
+  });
+  await waitFor(() =>
+    expect(screen.queryByText('转链与成交漏斗、Agent 看板尚未接入。')).not.toBeNull(),
+  );
+  const reports = within(screen.getByRole('main'));
+  expect(reports.queryByRole('heading', { name: '报表' })).not.toBeNull();
+  expect(reports.queryByRole('table')).toBeNull();
   expect(other.requests).toHaveLength(0);
   other.unmount();
 

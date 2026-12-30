@@ -258,7 +258,8 @@ it(
     );
     // 分佣规则 lands by its own task, before or after this one.
     const apart = (name: string) => name !== '分佣规则';
-    expect(marked.map((link) => text(link)).filter(apart)).toEqual(['报表']);
+    // F1-08gb: 报表 is a real page too; it says itself which two boards are still to come.
+    expect(marked.map((link) => text(link)).filter(apart)).toEqual([]);
     const placeholders: string[] = [];
     const opened: string[] = [];
     for (const name of links().map((link) => text(link))) {
@@ -272,9 +273,11 @@ it(
       opened.push(name);
       // A page may say that one part of it is still to come; only a whole page must not.
       if (/该页面尚未接入|功能开发中/.test(text(main()))) placeholders.push(name);
+      if (name === '报表') await seen('转链与成交漏斗、Agent 看板尚未接入。', main());
     }
     expect(opened).toHaveLength(links().length);
-    expect(placeholders.filter(apart)).toEqual(['报表']);
+    expect(opened).toContain('报表');
+    expect(placeholders.filter(apart)).toEqual([]);
     expect(server.writes()).toEqual([]);
   },
   FLOW_TIMEOUT,
