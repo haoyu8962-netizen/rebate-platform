@@ -1,5 +1,5 @@
-// The pending scheduled publish (shown, cancelled, gone meanwhile) and the popup files (checked
-// before the upload, sent, written into the popup section of the page text).
+// The pending scheduled publish (shown, cancelled, gone meanwhile) and the popup's animation
+// (checked before the upload, sent, written into the popup section by its form).
 import { Refine } from '@refinedev/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
@@ -9,8 +9,10 @@ import { createDataProvider } from '../../providers/data/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { HomeConfigPage } from './HomeConfigPage.tsx';
 import { scheduleTime, type PageConfig } from './model.ts';
-import { PopupAssetDialog } from './PopupAssetDialog.tsx';
-import { assetError, insertAssets, lottieProblem, ratioDiffers } from './popup-asset.ts';
+import { lottieError, lottieProblem, ratioDiffers } from './popup-asset.ts';
+import type { Json } from './slots/convert.ts';
+import { SlotDrawer } from './slots/SlotDrawer.tsx';
+import { SLOTS, slotErrors } from './slots/slots.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -36,8 +38,14 @@ const POPUP = [
   { id: 'hero', type: 'banner' },
   { id: 'pop', type: 'popup', props: { title: 'x' } },
 ];
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
-const png = () => new File([PNG], 'pop.png', { type: 'image/png' });
+const POPUP_SLOT = SLOTS.find((slot) => slot.kind === 'popup')!;
+/** A popup the App shows, with a key no form knows. */
+const SHOWN: Json = {
+  id: 'pop',
+  type: 'popup',
+  props: { title: 'x', image: 'I', daily_max: 1, time_window: ['09:00', '22:00'] },
+  data_source: { kind: 'static', items: [] },
+};
 
 let page: PageConfig;
 let calls: { readonly method: string; readonly url: URL; readonly body: unknown }[] = [];
@@ -165,51 +173,51 @@ it('[F1-10m-OPS-UNIT#19] 素材上传前按限制拦下：格式、大小、时�
   expect(problem({ assets: [{ p: 'img_0.png', u: 'images/' }] })).toBe('lottieExternal');
   expect(problem({ assets: [{ p: 'data:image/png;base64,AA' }] })).toBeUndefined();
   expect(lottieProblem('PK')).toBe('lottieFormat');
-  expect(await assetError('image', png())).toBeUndefined();
-  expect(await assetError('image', new File(['GIF89a..'], 'a.png'))).toBe(p.errors.imageFormat);
+  expect(await lottieError(new File([JSON.stringify(LOTTIE)], 'a.json'))).toBeUndefined();
   const big = new File([new Uint8Array(300 * 1024 + 1)], 'a.json');
-  expect(await assetError('lottie', big)).toBe(p.errors.lottieTooLarge);
+  expect(await lottieError(big)).toBe(p.errors.lottieTooLarge);
 });
 
-it('[F1-10m-OPS-UNIT#20] 素材只写进弹窗卡；动画必须同时有静态图；没有弹窗卡时说明', () => {
-  const text = JSON.stringify(POPUP);
-  const lottie = { url: 'L', sha256: 's', bytes: 1 };
-  const image = { url: 'I', sha256: 'x', bytes: 1 };
-  const both = insertAssets(text, { lottie, image });
-  expect('text' in both && JSON.parse(both.text)).toEqual([
-    POPUP[0],
-    {
-      id: 'pop',
-      type: 'popup',
-      props: { title: 'x', image: 'I', lottie: { url: 'L', sha256: 's' } },
-    },
-  ]);
-  expect(insertAssets(text, { lottie })).toEqual({ error: p.needImage });
-  expect(insertAssets('[]', { image })).toEqual({ error: p.noPopup });
-  expect(insertAssets('{', { image })).toEqual({ error: p.notReadable });
+it('[F1-10m-OPS-UNIT#20] 动画必须同时有静态图；两者比例相差超过 2% 才提醒', () => {
+  expect(slotErrors(POPUP_SLOT, SHOWN)).toEqual({});
+  const { image, ...props } = SHOWN['props'] as Json;
+  expect(image).toBe('I');
+  const alone = { ...SHOWN, props: { ...props, lottie: { url: 'L', sha256: 's' } } };
+  expect(slotErrors(POPUP_SLOT, alone)).toEqual({ 'props.image': p.needImage });
   expect(ratioDiffers({ width: 300, height: 400 }, { width: 600, height: 800 })).toBe(false);
   expect(ratioDiffers({ width: 300, height: 400 }, { width: 600, height: 820 })).toBe(true);
 });
 
-it('[F1-10m-OPS-UNIT#21] 选择静态图即上传，成功后填入；服务端拒绝时原因写在该素材下、不能填入', async () => {
-  const onInsert = vi.fn();
-  mount(<PopupAssetDialog text={JSON.stringify(POPUP)} onClose={() => {}} onInsert={onInsert} />);
+it('[F1-10m-OPS-UNIT#21] 选择动画即上传，成功后填入弹窗；服务端拒绝时原因写在动画下、原内容不变', async () => {
+  const onFill = vi.fn();
+  mount(
+    <SlotDrawer
+      slot={POPUP_SLOT}
+      section={SHOWN}
+      refused={[]}
+      onClose={() => {}}
+      onFill={onFill}
+    />,
+  );
   const choose = () =>
     act(async () => {
-      fireEvent.change(document.querySelectorAll('input[type="file"]')[1]!, {
-        target: { files: [png()] },
+      fireEvent.change(document.querySelectorAll('input[type="file"]')[0]!, {
+        target: { files: [new File([JSON.stringify(LOTTIE)], 'pop.json')] },
       });
     });
-  onWrite = () => answer({ fields: ['file'], reason: 'format' }, 20001);
+  onWrite = () => answer({ fields: ['file'], reason: 'external_ref' }, 20001);
   await choose();
-  expect(await screen.findByText(p.errors.imageFormat)).toBeTruthy();
-  expect(button(p.insert).disabled).toBe(true);
-  onWrite = () => answer({ url: 'stored', sha256: 'a', bytes: 9 });
+  expect(await screen.findByText(p.errors.lottieExternal)).toBeTruthy();
+  expect(screen.queryByText('stored')).toBeNull();
+  onWrite = () => answer({ url: 'stored', sha256: 'a', bytes: 9, width: 300, height: 400 });
   await choose();
   expect(await screen.findByText('stored')).toBeTruthy();
   expect(writes()).toHaveLength(2);
-  expect((writes()[1]!.body as FormData).get('kind')).toBe('image');
+  expect((writes()[1]!.body as FormData).get('kind')).toBe('lottie');
   expect(writes()[1]!.url.pathname).toBe('/admin/v1/pages/popup-assets');
-  await press(button(p.insert));
-  expect(JSON.parse(String(onInsert.mock.calls[0]?.[0]))[1].props.image).toBe('stored');
+  await press(button(t.slots.fill));
+  expect(onFill).toHaveBeenCalledWith({
+    ...SHOWN,
+    props: { ...(SHOWN['props'] as Json), lottie: { url: 'stored', sha256: 'a' } },
+  });
 });
