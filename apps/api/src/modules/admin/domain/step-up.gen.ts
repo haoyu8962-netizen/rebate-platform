@@ -772,6 +772,11 @@ export const ADMIN_STEP_UP = {
       "operation_id": "adminUploadPopupAsset"
     },
     {
+      "method": "POST",
+      "path": "/admin/v1/image-assets/:purpose",
+      "operation_id": "adminUploadImageAsset"
+    },
+    {
       "method": "GET",
       "path": "/admin/v1/pages/:page_key",
       "operation_id": "adminGetPageConfig"
