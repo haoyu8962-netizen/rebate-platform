@@ -126,5 +126,5 @@ it('[AC-B1-36#u28] 公开接口：配了默认词才带 default_word，清空或
     );
   const empty = { hot_words: [], keyword_routes: [] };
   expect(await read('洗衣液')).toEqual({ ...empty, default_word: '洗衣液' });
-  for (const word of ['', '  ', 1, '词'.repeat(21)]) expect(await read(word)).toEqual(empty);
+  for (const word of [null, '', '  ', 1, '词'.repeat(21)]) expect(await read(word)).toEqual(empty);
 });

@@ -83,14 +83,14 @@ export class SearchSettingsAdmin {
     });
   }
 
-  /** null clears the word: stored as an empty string, read back as null. */
+  /** null clears the word: stored as JSON null. */
   updateDefaultWord(
     actor: ConfigItemActor,
     { default_word: value, ...rest }: Schema<'AdminSearchDefaultWordUpdateRequest'>,
   ): Promise<Settings> {
     return this.#update(actor, {
       key: SEARCH_DEFAULT_WORD_KEY,
-      value: value ?? '',
+      value,
       field: 'default_word',
       ...rest,
     });

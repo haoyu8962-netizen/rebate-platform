@@ -1,7 +1,7 @@
 // B1-36 (规划/01 F-PROD-16; BR-TEXT-28, BR-TEXT-13; contract adminUpdateSearchDefaultWord): the
 // save-time check of search.default_word. Among the configuration center's save checks, so a write
-// through /admin/v1/config-items (single, batch or rollback) is held to it as well. An empty string
-// is the cleared value: a config item always holds a value, so "not set" is stored as ''.
+// through /admin/v1/config-items (single, batch or rollback) is held to it as well. null is the
+// cleared value, stored as JSON null; an empty string is refused like any other blank one.
 //
 // Also compiled by the `test` project: erasable syntax only, `import type` for type-only imports.
 import { findBannedWords } from '../domain/text-guard/index.ts';
@@ -14,8 +14,8 @@ export const SEARCH_DEFAULT_WORD_KEY = 'search.default_word';
 const MAX_LENGTH = 20;
 
 function defaultWordValid(value: unknown): boolean {
+  if (value === null) return true;
   if (typeof value !== 'string') return false;
-  if (value === '') return true;
   return (
     [...value].length <= MAX_LENGTH &&
     value.trim() !== '' &&

@@ -269,3 +269,11 @@ it('[AC-B3-09m#u5] agent.models is looked up by key as a business object and lis
   expect(keys.indexOf('agent.models')).toBe(keys.indexOf('agent.budget.reserve_mfen_per_run') + 1);
   expect(configRegistry()[keys.indexOf('agent.models')]).toBe(found);
 });
+
+it('[AC-B1-36#u29] 只有默认词可存 null，别的配置项（含 string 项）仍拒绝 null', () => {
+  const nullable = configRegistry().filter((entry) => configValueFits(entry, null));
+  expect(nullable.map((entry) => entry.key)).toStrictEqual(['search.default_word']);
+  expect(configValueFits(spec('agent.filing_text'), null)).toBe(false);
+  expect(configValueFits(spec('search.default_word'), '洗衣液')).toBe(true);
+  expect(configValueFits(spec('search.default_word'), 1)).toBe(false);
+});

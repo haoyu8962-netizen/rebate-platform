@@ -4,7 +4,7 @@
 // console's save check) is served as an empty list, never cut down, so the response stays within
 // the contract; the route table is not re-checked here (a target is checked when saved, and the
 // client checks it against its own table before opening). B1-36: default_word is left out while it
-// is not set (never written, or cleared: stored as an empty string) or not usable, and the client
+// is not set (never written, or cleared: stored as null) or not usable, and the client
 // then shows text key search.placeholder.
 import type { Schema } from '@couli/contracts-ts';
 import type { Logger } from 'pino';

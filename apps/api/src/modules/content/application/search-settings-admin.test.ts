@@ -37,7 +37,7 @@ async function fieldsOf(work: Promise<unknown>): Promise<readonly string[]> {
   return (error as ConfigItemFieldsError).fields;
 }
 
-it('[AC-B1-36#u14] 三项都没写过：空列表、默认词 null、版本 0；清空过的默认词读作 null', async () => {
+it('[AC-B1-36#u14] 三项都没写过：空列表、默认词 null、版本 0；清空过或不可用的默认词读作 null', async () => {
   expect(await setup().admin.settings('couli')).toEqual({
     hot_words: [],
     hot_words_version: 0,
@@ -46,13 +46,15 @@ it('[AC-B1-36#u14] 三项都没写过：空列表、默认词 null、版本 0；
     default_word: null,
     default_word_version: 0,
   });
-  expect(await setup({ 'search.default_word': '' }).admin.settings('couli')).toMatchObject({
-    default_word: null,
-    default_word_version: 3,
-  });
+  for (const stored of [null, '', ' ', 1]) {
+    expect(await setup({ 'search.default_word': stored }).admin.settings('couli')).toMatchObject({
+      default_word: null,
+      default_word_version: 3,
+    });
+  }
 });
 
-it('[AC-B1-36#u15] 三个写入各写自己的键，默认词 null 存空串，原因照传', async () => {
+it('[AC-B1-36#u15] 三个写入各写自己的键，默认词 null 原样传，原因照传', async () => {
   const { admin, update } = setup();
   const rest = { expected_version: 2, reason: '双十一' };
   await admin.updateHotWords(ACTOR, { hot_words: [{ text: '洗衣液' }], ...rest });
@@ -61,7 +63,7 @@ it('[AC-B1-36#u15] 三个写入各写自己的键，默认词 null 存空串，�
   expect(update.mock.calls).toEqual([
     [ACTOR, 'search.hot_words', { value: [{ text: '洗衣液' }], ...rest }],
     [ACTOR, 'search.keyword_routes', { value: [], ...rest }],
-    [ACTOR, 'search.default_word', { value: '', expected_version: 0 }],
+    [ACTOR, 'search.default_word', { value: null, expected_version: 0 }],
   ]);
 });
 

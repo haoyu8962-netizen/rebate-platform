@@ -166,6 +166,12 @@ const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map(
   ),
 );
 
+/**
+ * B1-36: the items that may also hold JSON null, stored as such: search.default_word, cleared by
+ * the console. Kept beside the registry like VALUE_CHECKS; every other item refuses null.
+ */
+const NULLABLE_KEYS: ReadonlySet<string> = new Set(['search.default_word']);
+
 // F1-10e ruling 14: explicit entries, including the read-only money-rule flags.
 const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   spec('withdraw.payout_account_verify_per_day', 'number', 'config.business'),
@@ -470,9 +476,10 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   businessInteger('ledger.auto_correct.max_accounts', 0, 1000),
   // B1-36a（B1-36 前置；BR-TEXT-28 分批「热词与默认词」、契约 CT-27 /admin/v1/search/default-word）:
   // the search box default word (01 F-PROD-16), config.business, editable, a string of 1–20
-  // characters. No seed row: unset = no default word (GET /v1/search/hot-words gives
-  // default_word absent / null and the client shows text key search.placeholder). Registration
-  // only; B1-36 writes it through /admin/v1/search/default-word and reads it.
+  // characters, or null once cleared (NULLABLE_KEYS). No seed row: unset or null = no default
+  // word (GET /v1/search/hot-words gives default_word absent / null and the client shows text key
+  // search.placeholder). Registration only; B1-36 writes it through
+  // /admin/v1/search/default-word and reads it.
   spec('search.default_word', 'string', 'config.business'),
   // B1-22y（Agent A10，D10-1287 / D10-1306 / D10-1307）
   // The Agent keys the agent module (and /v1/config) already reads, plus the ones 08 / 04 give
@@ -549,9 +556,11 @@ export function configItemSpecOf(key: string): ConfigItemSpec | null {
 
 /**
  * Whether `value` is of the item's registered type (an enum value must be one of options), and
- * passes the item's own value check when it has one (B1-34s: the calendar date lists).
+ * passes the item's own value check when it has one (B1-34s: the calendar date lists); null fits
+ * only an item of NULLABLE_KEYS.
  */
 export function configValueFits(spec: ConfigItemSpec, value: unknown): boolean {
+  if (value === null) return NULLABLE_KEYS.has(spec.key);
   const check = VALUE_CHECKS.get(spec.key);
   return check === undefined ? fitsType(spec, value) : fitsType(spec, value) && check(value);
 }
