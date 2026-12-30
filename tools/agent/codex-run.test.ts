@@ -239,6 +239,7 @@ it(
       '- SPEC_REF: (not found in the worktree)',
       `- Diff to review: \`git diff ${fx.baseSha}\` in the working directory, plus the untracked files below`,
       "- In-scope rules (the task's refs): (none listed)",
+      '- Authors: ledger implementer: unknown, ledger rule-test author: unknown',
       '',
       `### Changed files (\`git diff --name-only ${fx.baseSha}\`)`,
       '',
@@ -535,10 +536,12 @@ it(
   () => {
     const fx = fixture('validate-3-impl');
     writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate', [
+      { when: ['/dev/stdin'] },
       { exit: 3, stderr: 'warning: 1 条 S0/S1 被判范围外，需人工核' },
     ]);
     const res = codexRun(fx, ['impl', TASK]);
-    expect(stubCalls(fx, 'validate'), res.stderr).toHaveLength(1);
+    // The check before the call (CT-06zzzzzzzzf), then the one of the answer.
+    expect(stubCalls(fx, 'validate'), res.stderr).toHaveLength(2);
     expect(res.status, res.stderr).toBe(10);
     expect(readJson(join(fx.run, 'meta.json'))).toMatchObject({
       exit_code: 10,
@@ -557,6 +560,7 @@ it(
     const fx = fixture('validate-3-meta-enospc');
     writeFileSync(join(fx.worktree, 'src', 'a.ts'), 'export const a = 2;\n');
     writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate', [
+      { when: ['/dev/stdin'] },
       { exit: 3, stderr: 'warning: 1 条 S0/S1 被判范围外，需人工核' },
     ]);
     // Only the final `meta.ts merge` (the one carrying exit_code=13) fails, as on a full disk.
@@ -580,7 +584,8 @@ it(
     const res = codexRun(fx, ['review', TASK, '--review-type', 'general', '--base', fx.baseSha], {
       NODE_OPTIONS: `--import ${pathToFileURL(preload).href}`,
     });
-    expect(stubCalls(fx, 'validate'), res.stderr).toHaveLength(1);
+    // The check before the call (CT-06zzzzzzzzf), then the one of the answer.
+    expect(stubCalls(fx, 'validate'), res.stderr).toHaveLength(2);
     expect(res.status, res.stderr).toBe(13);
     expect(res.stderr).toContain('ENOSPC');
     expect(res.stderr).toContain('meta.json was not updated');
@@ -604,17 +609,14 @@ it('exit 0 without a final turn.completed event gives exit 10', LONG, () => {
 it('the schema is read from the trusted root, not from the wrapper directory', LONG, () => {
   const fx = fixture('trusted-schema');
   const schemaFile = join(fx.trusted, 'tools', 'agent', 'schemas', 'impl.schema.json');
-  const schema = readJson(schemaFile) as {
-    required: string[];
-    properties: Record<string, unknown>;
-  };
-  schema.required.push('only_in_trusted');
-  schema.properties['only_in_trusted'] = { type: 'string' };
+  const schema = readJson(schemaFile) as { properties: Record<string, unknown> };
+  // The minimal output of the check before the call has empty notes, the fake's answer has not.
+  schema.properties['notes'] = { type: 'string', maxLength: 0 };
   writeFileSync(schemaFile, JSON.stringify(schema));
   const res = codexRun(fx, ['impl', TASK]);
   expect(res.status, res.stderr).toBe(10);
   const messages = readJson(join(fx.run, 'meta.json'))['validation_messages'] as string[];
-  expect(messages.join('\n')).toContain('only_in_trusted');
+  expect(messages.join('\n')).toContain('schema: /notes');
 });
 
 it('model capacity error gives exit 11', LONG, () => {
@@ -1006,6 +1008,9 @@ it(
     expect(at).toBeLessThan(prompt.indexOf('### Task brief (data)'));
     // The opening sentence says what an item without a relevant change does (status na).
     expect(section ?? '').toMatch(/\bna\b/);
+    // CT-06zzzzzzzzf: as review-money.md says, an na item cites no location.
+    expect(section ?? '').toContain('marked na and cites no location (file "", line 0)');
+    expect(section ?? '').not.toContain('still cites');
 
     const entries = citableEntries(section ?? '');
     const expected = expectedCitable(wt, base);
@@ -2771,6 +2776,126 @@ it(
     expectRoundGivenBack(fx, TEST_ROUND, () => codexRun(fx, ['impl', TASK]), 'is still alive');
     // The live run is left alone.
     expect(isAlive(pgid)).toBe(true);
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#1] a trusted root without the dependencies of its validator refuses impl and review before anything is archived',
+  LONG,
+  () => {
+    const fx = refusalFixture('preflight-deps');
+    const modules = join(fx.trusted, 'tools', 'node_modules');
+    rmSync(modules);
+    // An ajv that cannot be loaded, whatever a directory further up may hold.
+    mkdirSync(join(modules, 'ajv'), { recursive: true });
+    writeFileSync(join(modules, 'ajv', 'package.json'), '{"name":"ajv","exports":{}}\n');
+    const previous = ['impl.json', 'review-codex.json'];
+    for (const file of previous) writeFileSync(join(fx.run, file), '{"kept":true}\n');
+
+    expectRoundGivenBack(
+      fx,
+      TEST_ROUND,
+      () => codexRun(fx, ['impl', TASK]),
+      'does not accept a minimal impl output',
+    );
+    expectRoundGivenBack(
+      fx,
+      GENERAL_ROUND,
+      () => {
+        const res = codexRun(fx, ['review', TASK, '--base', fx.baseSha]);
+        expect(res.stderr).toContain('pnpm install --frozen-lockfile');
+        return res;
+      },
+      'does not accept a minimal review output',
+    );
+    for (const file of previous) expect(readJson(join(fx.run, file))).toEqual({ kept: true });
+    expect(existsSync(join(fx.run, 'attempts'))).toBe(false);
+    expect(existsSync(join(fx.run, 'meta.json'))).toBe(false);
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#2] a trusted root that is the worktree under test is refused wherever it lies, also through a symlink',
+  LONG,
+  () => {
+    const fx = refusalFixture('trusted-is-worktree');
+    gitIn(fx.trusted, ['init', '-q', '-b', `task/${TASK}`]);
+    gitIn(fx.trusted, ['commit', '-q', '--allow-empty', '-m', 'init']);
+    const link = join(fx.root, 'link-to-trusted');
+    symlinkSync(fx.trusted, link);
+    for (const worktree of [fx.trusted, link]) {
+      expectRoundGivenBack(
+        fx,
+        TEST_ROUND,
+        () => codexRun(fx, ['impl', TASK, '--worktree', worktree]),
+        'the trusted root is the worktree under test',
+      );
+      expectRoundGivenBack(
+        fx,
+        GENERAL_ROUND,
+        () => codexRun(fx, ['review', TASK, '--worktree', worktree, '--base', 'HEAD']),
+        'the trusted root is the worktree under test',
+      );
+    }
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#3] a codex review context names the authors of the ledger; tester none is the implementer',
+  LONG,
+  () => {
+    const fx = fixture('authors');
+    const authors = (fields: Record<string, unknown>): string | undefined => {
+      taskLedger(fx, fields);
+      return contextOf(dryRunPrompt(fx, []))
+        .split('\n')
+        .find((line) => line.startsWith('- Authors: '));
+    };
+    expect(authors({ risk: 'RV1', impl: 'claude', tester: 'none' })).toBe(
+      '- Authors: ledger implementer: claude, ledger rule-test author: none (no separate test author: the implementer wrote the tests)',
+    );
+    expect(authors({ risk: 'RV2', impl: 'claude', tester: 'codex' })).toBe(
+      '- Authors: ledger implementer: claude, ledger rule-test author: codex',
+    );
+    expect(authors({ risk: 'RV1' })).toBe(
+      '- Authors: ledger implementer: unknown, ledger rule-test author: unknown',
+    );
+  },
+);
+
+it('[AC-CT-06zzzzzzzzf#3] the general and money prompts name no author or model and refer to the context; general asks whether a test would go red; money keeps its seven items', () => {
+  const read = (type: string): string =>
+    readFileSync(join(AGENT_DIR, 'prompts', `review-${type}.md`), 'utf8').replace(/\s+/g, ' ');
+  for (const type of ['general', 'money']) {
+    expect(read(type)).toContain('the line "Authors" of the review context');
+    expect(read(type)).not.toMatch(/\b(?:opus|sonnet|gpt)\b|tests by Codex/i);
+  }
+  const general = read('general');
+  expect(general).toContain('acceptance criteria of the brief one by one');
+  expect(general).toMatch(/No test would go red.{0,200}`S1`, rule `false-green-test`/);
+  expect(general).toMatch(
+    /A test would go red for the main behaviour.{0,200}`S2`, rule `test-gap`/,
+  );
+  expect(general).toMatch(/The implementer wrote the tests.{0,40}be stricter/);
+  // Only behaviour needs a test: documentation or looks without one is no false green.
+  expect(general).toContain('a criterion about behaviour has no test at all');
+  expect(general).toMatch(
+    /describes no runtime behaviour.{0,120}documentation, comments, plain wording\) needs no test/,
+  );
+  expect(general).toContain('the part that is behaviour still needs its test');
+  for (const item of MONEY_ITEMS) expect(read('money')).toContain(`| \`${item}\` |`);
+});
+
+it(
+  '[AC-CT-06zzzzzzzzf#4] money review: the note for citable lines that cannot be computed asks no location of an na item either',
+  LONG,
+  () => {
+    const fx = fixture('citable-fallback');
+    writeStub(join(fx.trusted, 'tools', 'agent', 'citable-lines.ts'), 'citable', [{ exit: 2 }]);
+    const prompt = dryRunPrompt(fx, ['--review-type', 'money']);
+    const section = promptSection(prompt, CITABLE_TITLE) ?? '';
+    expect(section).toContain('could not be computed');
+    expect(section).toContain('marked na cites no location (file "", line 0)');
   },
 );
 

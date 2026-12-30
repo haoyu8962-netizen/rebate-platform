@@ -1,7 +1,15 @@
 // Tests for dispatch.sh and post-run.sh (规划/11 §2.2, §2.3 steps 5-6, §2.5). The CLIs of other
 // packages (tools/ops, tools/guard) are stubs under a fixture trusted root; Codex is the fake.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
@@ -19,6 +27,7 @@ import {
   type StubRule,
   stubCalls,
   TASK,
+  TOOLS_DIR,
   trustedState,
   trustedTaskState,
   writeStub,
@@ -548,6 +557,92 @@ it('post-run: protected class 3 goes to ask, a path violation is a failed attemp
     violations: [violation],
   });
 });
+
+it(
+  '[AC-CT-06zzzzzzzzf#5] post-run: after a rule-test run a frozen test declared in the ledger at HEAD is released as in CI; an undeclared one, and any after an implementation, is out of bounds',
+  LONG,
+  () => {
+    const fx = fixture('post-declared', {
+      state: [{ when: ['get'], stdout: stateJson({ attempts: { test: 1, impl: 1 } }) }],
+    });
+    // The real guards of the trusted root instead of the stubs.
+    cpSync(join(TOOLS_DIR, 'guard'), join(fx.trusted, 'tools', 'guard'), { recursive: true });
+    const declared = 'test/spec/fixture/a.test.ts';
+    const other = 'test/spec/fixture/b.test.ts';
+    const ledgerFile = `ops/tasks/${TASK}.yaml`;
+    const put = (root: string, file: string, text: string): void => {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), text);
+    };
+    const frozen = (value: number): string =>
+      `import { expect, it } from 'vitest';\nit('frozen', () => expect(1).toBe(${value}));\n`;
+    const ledger = (files: readonly string[]): string =>
+      [
+        `id: ${TASK}`,
+        'repo: rebate-platform',
+        'title: fixture task',
+        'type: impl',
+        'refs: []',
+        'refs_hash: {}',
+        'deps: []',
+        'paths: ["src/**"]',
+        'test_paths: ["test/spec/fixture/**"]',
+        'modify_existing:',
+        ...files.flatMap((file) => [
+          `  - file: "${file}"`,
+          '    test: "frozen"',
+          '    reason: tighten_only',
+          '    note: "The fixture changes this frozen test on purpose"',
+        ]),
+        'impl: claude',
+        'tester: codex',
+        'accept: [pnpm verify:fast]',
+        'status: todo',
+        '',
+      ].join('\n');
+    for (const file of [declared, other]) put(fx.main, file, frozen(1));
+    gitIn(fx.main, ['add', '.']);
+    gitIn(fx.main, ['commit', '-q', '-m', 'frozen tests']);
+    gitIn(fx.worktree, ['merge', '-q', '--ff-only', 'main']);
+    put(fx.trusted, ledgerFile, ledger([declared]));
+    put(fx.worktree, ledgerFile, ledger([declared]));
+    gitIn(fx.worktree, ['add', ledgerFile]);
+    gitIn(fx.worktree, ['commit', '-q', '-m', 'ledger']);
+    const postRun = (phase: string): Record<string, unknown> => {
+      writeMeta(fx, { phase });
+      writeImpl(fx);
+      const res = runScript('post-run.sh', [TASK], fx.env);
+      expect(res.status, res.stderr).toBe(0);
+      return lastJsonLine(res.stdout);
+    };
+
+    put(fx.worktree, declared, frozen(2));
+    expect(postRun('test')).toMatchObject({ action: 'red-check' });
+    // The guard's own output still names the hit.
+    expect(readJson(join(fx.run, 'post-run', 'protected-paths.json'))).toMatchObject({
+      ok: false,
+      class1: [declared],
+    });
+
+    // An undeclared frozen test fails, and an edit of the ledger that is not at HEAD declares none.
+    put(fx.worktree, other, frozen(2));
+    put(fx.worktree, ledgerFile, ledger([declared, other]));
+    expect(postRun('test')).toMatchObject({
+      action: 'retry',
+      reason: 'out-of-bounds',
+      protected_class1: [{ path: other, class: 1 }],
+    });
+
+    // Nothing is released once the tests are frozen again.
+    put(fx.worktree, other, frozen(1));
+    put(fx.worktree, ledgerFile, ledger([declared]));
+    expect(postRun('impl')).toMatchObject({
+      action: 'retry',
+      reason: 'out-of-bounds',
+      protected_class1: [{ path: declared, class: 1 }],
+    });
+  },
+);
 
 it('post-run: a crashed guard blocks; a missing guard is an error', LONG, () => {
   const fx = fixture('post-guard-error', { pathGuard: [{ exit: 2 }] });

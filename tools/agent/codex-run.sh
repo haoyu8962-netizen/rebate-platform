@@ -861,6 +861,22 @@ is_under_tmp() {
   return 1
 }
 
+# CT-06zzzzzzzzf: the trusted validator (its dependencies included) and schema, tried on a minimal
+# output of mode $1. Used before a call starts, so that a trusted root without installed dependencies
+# is found before the call and not once its answer is in; and by selfcheck. The validator's own
+# message goes to stderr when it fails.
+validator_ready() {
+  local minimal='{"task_done":true,"files_changed":[],"commands":[],"tests_passed":true,"deps_needed":[],"outside_needed":[],"blocked_reason":"","notes":""}'
+  if [ "$1" = review ]; then
+    minimal='{"verdict":"pass","summary":"preflight","findings":[],"out_of_scope":[],"checklist":[]}'
+  fi
+  local said rc=0
+  said="$(printf '%s\n' "$minimal" | node "$TRUSTED/tools/agent/validate-output.ts" \
+    --schema "$TRUSTED/tools/agent/schemas/$1.schema.json" --file /dev/stdin 2>&1)" || rc=$?
+  [ "$rc" = 0 ] || printf '%s\n' "$said" >&2
+  return "$rc"
+}
+
 position_fail() {
   log "position assertion failed: $1 (规划/11 §2.4 位置断言)"
   exit 12
@@ -892,6 +908,11 @@ assert_position() {
   done
   git -C "$WT_REAL" rev-parse --verify --quiet HEAD >/dev/null ||
     position_fail "worktree has no HEAD commit"
+  # CT-06zzzzzzzzf: agent_is_task_worktree knows a task worktree by its place only. Wherever the
+  # worktree is, it is never the source of its own gates; compared by identity, not by text.
+  if [ "$TRUSTED" -ef "$WT_REAL" ]; then
+    refuse_start "the trusted root is the worktree under test: $WT_REAL (规划/11 §2.4: gates are never read from the branch under test); run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
+  fi
 }
 
 hooks_listing() {
@@ -1500,7 +1521,7 @@ build_citable_block() {
     rc=$?
   if [ "$rc" != 0 ] || [ -z "$body" ]; then
     log "warning: review: the citable lines of the money checklist could not be computed (citable-lines.ts exit $rc); the prompt says so"
-    body="The citable lines could not be computed for this call (citable-lines.ts exit $rc). Each checklist entry must still cite a file:line inside the -U3 hunks of \`git diff $BASE_SHA\` (an untracked file: any of its lines); an item with no relevant change is marked na and cites one such line."
+    body="The citable lines could not be computed for this call (citable-lines.ts exit $rc). Each checklist entry must still cite a file:line inside the -U3 hunks of \`git diff $BASE_SHA\` (an untracked file: any of its lines); an item marked na cites no location (file \"\", line 0) and says in note why it does not apply."
   fi
   CITABLE_BLOCK="
 
@@ -1697,12 +1718,18 @@ build_review_prompt() {
   # Spec-test reviews also name the task's paths: findings about behaviour outside them (and
   # outside the rule-test locations) are out of scope (owner decision 2026-10-02).
   local paths_line='' engine_line=''
-  # claude-independent: who wrote what, from the trusted ledger, so that the reviewer knows the
-  # prompt's "written by" sentence may not apply (ops/approvals.yaml id 36).
   if [ "$AGENT_ENGINE" = claude-independent ]; then
     engine_line="
-- Reviewer: a fresh, independent Claude context (claude-independent) that wrote neither the change nor its rule tests; ledger implementer: ${TASK_IMPL:-unknown}, ledger rule-test author: ${TASK_TESTER:-unknown}"
+- Reviewer: a fresh, independent Claude context (claude-independent) that wrote neither the change nor its rule tests"
   fi
+  # Who wrote what, from the ledger, for every engine (CT-06zzzzzzzzf): the prompts name no author
+  # and refer to this line. tester: none is a task whose implementer wrote the tests.
+  local tester="${TASK_TESTER:-unknown}"
+  if [ "$tester" = none ]; then
+    tester='none (no separate test author: the implementer wrote the tests)'
+  fi
+  engine_line="${engine_line}
+- Authors: ledger implementer: ${TASK_IMPL:-unknown}, ledger rule-test author: $tester"
   if [ "$REVIEW_TYPE" = spec-test ]; then
     paths_line="
 - Allowed paths (the task's paths; the rule-test locations are added): ${TASK_PATHS:-(none listed)}"
@@ -1874,6 +1901,8 @@ run_task() {
     exit 0
   fi
 
+  validator_ready "$MODE" ||
+    refuse_start "the output validator of the trusted root does not accept a minimal $MODE output (exit $?, its message is above); nothing was started. Install the dependencies in the trusted root first: pnpm install --frozen-lockfile in $TRUSTED"
   archive_previous
   mkdir -p "$WORK"
   if [ "$AGENT_ENGINE" = claude-independent ]; then write_claude_context "$(claude_context_dir "$RUN")"; fi
@@ -2436,14 +2465,15 @@ selfcheck() {
     bad "process-group kill: exit $rc, status: $(tr '\n' ' ' <"$tmp/status" 2>/dev/null || true)"
   fi
 
-  printf '%s\n' '{"task_done":true,"files_changed":[],"commands":[],"tests_passed":true,"deps_needed":[],"outside_needed":[],"blocked_reason":"","notes":""}' >"$tmp/impl.json"
-  if node "$TRUSTED/tools/agent/validate-output.ts" \
-    --schema "$TRUSTED/tools/agent/schemas/impl.schema.json" --file "$tmp/impl.json" 2>/dev/null; then
-    ok "validate-output.ts accepts a minimal impl output"
-  else
-    bad "validate-output.ts did not accept a minimal impl output"
-  fi
   rm -rf "$tmp"
+
+  for flag in impl review; do
+    if validator_ready "$flag" 2>/dev/null; then
+      ok "validate-output.ts accepts a minimal $flag output"
+    else
+      bad "validate-output.ts did not accept a minimal $flag output"
+    fi
+  done
 
   printf '\n--- impl argv (dry run, placeholders for task values) ---\n'
   MODE=impl
