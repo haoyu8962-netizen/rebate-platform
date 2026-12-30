@@ -5,7 +5,9 @@ import {
   categoryOf,
   changedInput,
   collectBatch,
+  descriptionOf,
   effectTextOf,
+  groupOf,
   milliFenLabel,
   nameOf,
   parseInput,
@@ -257,4 +259,24 @@ it('[AC-ADMUI-SY3-UNIT#1] a batch row counts as changed only for a new or a refu
   expect(changedInput(option, undefined)).toBe(false);
   expect(changedInput(option, 'a')).toBe(false);
   expect(changedInput(option, 'b')).toBe(true);
+});
+
+it('[AC-F1-02zzzj#u7] the six client items sit in 分享与展示, each with a name and a description', () => {
+  const names = {
+    kf: '客服链接',
+    help_links: '帮助文章入口',
+    'ui.grayscale': '首页置灰',
+    'clipboard.enabled.taobao': '剪贴板识别（淘宝）',
+    'clipboard.enabled.jd': '剪贴板识别（京东）',
+    'clipboard.enabled.pdd': '剪贴板识别（拼多多）',
+  };
+  for (const [key, name] of Object.entries(names)) {
+    expect(groupOf(row(key)), key).toBe('other');
+    expect(categoryOf(key), key).toBe('share');
+    expect(nameOf(key), key).toBe(name);
+    expect(descriptionOf(key), key).not.toBeNull();
+  }
+  // Only the exact keys and prefixes: a look-alike stays unsorted.
+  for (const key of ['kf_x', 'help_links.x', 'uix.y', 'clipboards.x'])
+    expect(categoryOf(key), key).toBe('uncategorized');
 });

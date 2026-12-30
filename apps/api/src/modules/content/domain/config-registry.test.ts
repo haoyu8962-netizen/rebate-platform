@@ -28,7 +28,7 @@ function spec(key: string) {
 
 it('[AC-F1-02zj#2] settle.* items are appended after the 29 earlier items, editable config.business', () => {
   const registry = configRegistry();
-  expect(registry).toHaveLength(191);
+  expect(registry).toHaveLength(197);
   expect(registry[28]!.key).toBe('external_hosts');
   expect(registry.slice(29, 45).map((entry) => entry.key)).toStrictEqual(SETTLE_KEYS);
   for (const entry of registry.slice(29, 45)) {
@@ -276,4 +276,67 @@ it('[AC-B1-36#u29] 只有默认词可存 null，别的配置项（含 string 项
   expect(configValueFits(spec('agent.filing_text'), null)).toBe(false);
   expect(configValueFits(spec('search.default_word'), '洗衣液')).toBe(true);
   expect(configValueFits(spec('search.default_word'), 1)).toBe(false);
+});
+
+it('[AC-F1-02zzzj#u1] the six client items follow search.default_word, editable config.general; auto_read is not registered', () => {
+  const registry = configRegistry();
+  const at = registry.findIndex((entry) => entry.key === 'search.default_word');
+  expect(
+    registry
+      .slice(at + 1, at + 8)
+      .map((entry) => [entry.key, entry.valueType, entry.permission, entry.adminEditable]),
+  ).toStrictEqual([
+    ['kf', 'object', 'config.general', true],
+    ['help_links', 'object', 'config.general', true],
+    ['ui.grayscale', 'boolean', 'config.general', true],
+    ['clipboard.enabled.taobao', 'boolean', 'config.general', true],
+    ['clipboard.enabled.jd', 'boolean', 'config.general', true],
+    ['clipboard.enabled.pdd', 'boolean', 'config.general', true],
+    ['agent.member_daily_quota', 'number', 'config.risk', true],
+  ]);
+  for (const key of ['clipboard.auto_read.ios', 'clipboard.enabled.meituan', 'features.flags']) {
+    expect(configItemSpecOf(key), key).toBeNull();
+  }
+});
+
+it('[AC-F1-02zzzj#u2] kf is saved only as exactly {url} with an https address', () => {
+  const kf = spec('kf');
+  expect(configValueFits(kf, { url: 'https://kf.example.test/chat?id=1' })).toBe(true);
+  for (const value of [
+    {},
+    [],
+    null,
+    'https://kf.example.test/',
+    { url: '' },
+    { url: 7 },
+    { url: 'http://kf.example.test/' },
+    { url: 'https:kf.example.test' },
+    { url: 'https://' },
+    { url: 'https://kf.example.test/a b' },
+    { url: 'weixin://kf' },
+    { url: 'https://kf.example.test/', name: 'x' },
+  ]) {
+    expect(configValueFits(kf, value), JSON.stringify(value)).toBe(false);
+  }
+});
+
+it('[AC-F1-02zzzj#u3] help_links is a dictionary of Help targets; entry keys are free and may be none', () => {
+  const links = spec('help_links');
+  const target = { route: 'Help', params: { article_id: 'article-1' } };
+  for (const value of [{}, { login_help: target }, { login_help: target, 'faq.other': target }]) {
+    expect(configValueFits(links, value), JSON.stringify(value)).toBe(true);
+  }
+  for (const value of [
+    [],
+    [target],
+    target,
+    { login_help: 'article-1' },
+    { login_help: { ...target, route: 'Home' } },
+    { login_help: { route: 'Help', params: { article_id: '' } } },
+    { login_help: { route: 'Help', params: {} } },
+    { login_help: { ...target, extra: 1 } },
+    { login_help: target, price_compare: null },
+  ]) {
+    expect(configValueFits(links, value), JSON.stringify(value)).toBe(false);
+  }
 });

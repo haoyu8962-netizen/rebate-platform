@@ -47,7 +47,10 @@ const CATEGORY_PATTERNS = [
   ['books', /^(?:ledger|tax|rebate)\.|^tech_fee_bp$/],
   ['union', /^(?:union|convert|shop\.entry)\./],
   ['goods', /^(?:price|pool|feed|rank|search|favorites)\./],
-  ['share', /^share(?:\.|_)|^external_|^(?:earnings|me|feedback)\./],
+  [
+    'share',
+    /^share(?:\.|_)|^external_|^(?:earnings|me|feedback|ui|clipboard)\.|^(?:kf|help_links)$/,
+  ],
   ['legal', /^legal\./],
   ['holidays', /^calendar\./],
 ] as const;
