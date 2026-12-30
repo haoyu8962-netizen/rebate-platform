@@ -7,9 +7,15 @@ import { configGroupedNames, configItemNames } from './config-center-names.ts';
 /** F1-08ct: no time is given (D10-4262); why it may take a while is said in drawer.effectText. */
 const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
 
-/** F1-02zzzj (BR-ID-16 细则「服务端开关」): one text for the three clipboard.enabled.<platform>. */
-const CLIPBOARD_PLATFORM_DESCRIPTION =
-  '关闭后，App 从剪贴板读到这个平台的链接或口令时不再识别。未设置 = 开启。只对 Android 和鸿蒙生效，iOS 目前不按平台过滤。';
+/**
+ * F1-02zzzj: a switch without its own row keeps the same-named entry of features.flags (client-config.ts
+ * flagRows); the client default applies only when that has no entry either.
+ */
+const flagUnsetNote = (byDefault: '开启' | '关闭'): string =>
+  `未单独设置时沿用基础配置；基础配置里也没有这个键时，默认${byDefault}。`;
+
+/** F1-02zzzj (BR-ID-16 细则「服务端开关」①): one text for the three clipboard.enabled.<platform>. */
+const CLIPBOARD_PLATFORM_DESCRIPTION = `关闭后，App 不再识别剪贴板里这个平台的链接和口令，自动识别和手动粘贴都一样，iOS、Android、鸿蒙均适用。只关闭对这个平台的识别，不会停止读取剪贴板。${flagUnsetNote('开启')}`;
 
 export const configCenterTexts = {
   title: '配置中心',
@@ -281,7 +287,7 @@ export const configCenterTexts = {
     kf: '用户联系客服时打开的链接，必须以 https:// 开头。格式：{"url":"https://客服链接"}，只能有 url 这一项。',
     help_links:
       '各页面的帮助入口打开哪篇文章；没写的入口按未配置处理。保存时整体替换，要保留的入口也要写上。格式：{"login_help":{"route":"Help","params":{"article_id":"文章 ID"}}}，route 固定写 Help。可用键名：login_help（登录遇到问题）、price_compare（比价说明）、withdraw_rules（提现规则）、share_rules（分享规则）、invite_rules（邀请页完整规则）、invite_reward_rules（邀请页活动规则）。当前值里已有的其他键名（如 faq.invite_code_bind、claim_guide. 开头的）要保留也须原样写上。保存时不检查文章是否存在，请先核对文章 ID。',
-    'ui.grayscale': '开启后首页显示为灰色。只作用于三端首页，H5 不变灰。未设置 = 关闭。',
+    'ui.grayscale': `开启后首页显示为灰色。只作用于三端首页，H5 不变灰。${flagUnsetNote('关闭')}`,
     'clipboard.enabled.taobao': CLIPBOARD_PLATFORM_DESCRIPTION,
     'clipboard.enabled.jd': CLIPBOARD_PLATFORM_DESCRIPTION,
     'clipboard.enabled.pdd': CLIPBOARD_PLATFORM_DESCRIPTION,

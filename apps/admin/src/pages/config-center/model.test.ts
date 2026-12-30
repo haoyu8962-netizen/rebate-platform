@@ -280,3 +280,28 @@ it('[AC-F1-02zzzj#u7] the six client items sit in 分享与展示, each with a n
   for (const key of ['kf_x', 'help_links.x', 'uix.y', 'clipboards.x'])
     expect(categoryOf(key), key).toBe('uncategorized');
 });
+
+const CLIPBOARD_KEYS = ['taobao', 'jd', 'pdd'].map((platform) => `clipboard.enabled.${platform}`);
+
+it('[AC-F1-02zzzj#u8] BR-ID-16: the clipboard switches are described for all three clients and both tasks, as not stopping the read', () => {
+  for (const key of CLIPBOARD_KEYS) {
+    const text = descriptionOf(key);
+    expect(text, key).toContain('自动识别和手动粘贴都一样，iOS、Android、鸿蒙均适用');
+    expect(text, key).toContain('不会停止读取剪贴板');
+    expect(text, key).not.toMatch(/只对|目前不/);
+  }
+});
+
+it('[AC-F1-02zzzj#u9] the four switches say an unset one follows the base configuration first, then the default', () => {
+  const defaults = [
+    ['ui.grayscale', '关闭'],
+    ...CLIPBOARD_KEYS.map((key) => [key, '开启'] as const),
+  ] as const;
+  for (const [key, byDefault] of defaults) {
+    const text = descriptionOf(key);
+    expect(text, key).toContain(
+      `未单独设置时沿用基础配置；基础配置里也没有这个键时，默认${byDefault}。`,
+    );
+    expect(text, key).not.toContain('未设置 =');
+  }
+});
