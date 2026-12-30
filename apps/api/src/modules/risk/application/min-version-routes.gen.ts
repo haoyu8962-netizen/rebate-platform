@@ -2505,6 +2505,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminListNotifyLogs",
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminListAppVersions",
     "method": "GET",
     "path": "/admin/v1/app-versions",

@@ -1,0 +1,143 @@
+{
+  "task": "F1-10q",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "4d856ab78ed7ed79ff8c24df5aca4c1565971adc",
+  "red_tests": [
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#26] 进页即按默认条件请求一次：创建时间为最近 7 天（按北京时间，凌晨也不错到前一天），不带别的筛选；起止框里显示默认时间",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#27] 用户 UID、模板、渠道、状态选好后点【查询】才请求，一次带上全部条件与时间范围，从第 1 页起",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#28] 翻页沿用已查询的条件：过了几分钟再点下一页，时间范围与渠道和第 1 页完全相同，只有页码变",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#29] 开始晚于结束：不发请求并提示「请选择起止时间：开始不晚于结束，跨度不超过 31 天」；改成同一天的起止后照常请求、提示消失",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#30] 跨度超过 31 天：不发请求并给出同一句提示；正好 31 天照常请求",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#31] 用户 UID 不是完整 UUID（少一位）：不发请求并提示「请输入完整的用户 UID」；补全后照常请求、提示消失",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#32] 【重置】清掉筛选并回到点击当时的最近 7 天：北京时间 23:50 打开、过零点后 00:10 点重置，按新的一天重算；重置后的空态不带【重置条件】（不算筛选过）",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#33] 起比止晚 1 秒：不发请求并提示起止时间不合格",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#34] 起等于止：合格，查这 1 秒——请求一次，from 为所填的起，to 比 from 晚 1 秒，没有提示",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#35] 跨度恰好 31 天：合格，请求一次，to 为所填的止加 1 秒，没有提示；从零点起、从 10:00 起（跨到第 32 个日期）都一样",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#36] 跨度 31 天零 1 秒：不发请求并提示起止时间不合格",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#37] 起止都是 10:00:37：请求一次，from 精确为 10:00:37、to 为 10:00:38，不截到整分钟，没有提示",
+    "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#38] 起 10:00:37、止 18:30:59：请求一次，from 精确为 10:00:37、to 为 18:31:00，不截到整分钟或整天，没有提示",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#20] 「消息」页在「消息模板」「短信」之外有「发送记录」页签；打开后地址栏带 tab，用这个地址重新进页直接停在该页签并请求一次",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#21] 列依次为创建时间、模板、渠道、状态、说明、用户、发出时间；时间按北京时间；没有用户的行显示「站长告警」；页签里固定有「不含验证码短信…」的说明",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#22] 渠道与状态文案：站内信 success「已写入」，推送和短信 success「已受理」，queued「待发送」，failed「发送失败」，suppressed「未发送」；unconfirmed 的行只显示「结果未确认」；push_disabled 的说明为「用户关闭了此类推送」，别的行没有",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#23] 没有 notify.channels（只有 content.article 等）：页签里显示无权限提示，不发发送记录的请求；只有 notify.channels 的账号照常请求并列出",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#24] 接口报错：显示出错与【重试】，不显示成空列表；重试再请求一次，成功后列出",
+    "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#25] 空结果显示空态：默认条件下没有【重置条件】；筛选过的空态带【重置条件】，点了回到默认条件重新请求",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#1] 字段：每条恰为 10 个字段、值与库里一致；没有用户的记录 user_id 为 null；整份响应查不到去重键、短信回执号、应用号、手机号与昵称；响应头 no-store",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#2] 应用隔离：别的应用的记录（同模板、同渠道、时间更新）不出现、不计入 total，按它的用户筛选也是空页；别的应用的后台只看到它自己的",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#3] 时间范围按 created_at、含起不含止：恰在 from 的在、早 1 毫秒的不在；恰在 to 的不在、早 1 毫秒的在；+08:00 与 UTC 写法的同一时刻结果相同",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#4] 筛选 user_id、code、channel、status 各自生效，同时给取交集；没有命中是空页、total 为 0",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#5] 排序与翻页：created_at 倒序、同一时刻按 id 倒序；12 条同一时刻的记录按每页 3 条、5 条翻完恰好是全集，不重不漏；每页 page / page_size / total 照实，最后一页之后是空页",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#6] 页长：不带 page / page_size 时是第 1 页、每页 20 条；page_size 200 一页取 200 条，第 2 页取剩下的 1 条；total 按筛选后的全集计",
+    "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#7] unconfirmed 由服务端推导：推送 queued 且 row_version ≥ 1、短信 failed 且 sent_at 为空且 row_version = 1 为 true；各自相邻的取值与站内信都为 false；status 原样返回",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#8] from、to 必填：都不给 → 20001 [from, to]；只缺一个 → 20001，fields 至少包含缺的那个；带着别的筛选也一样；两个都给 → 200；被拒的请求不写任何东西",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#9] from 等于 to（含不同写法的同一时刻）或晚于 to → 20001 [from, to]；from 只早 1 毫秒 → 200；被拒的请求不写任何东西",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#10] 跨度最多 31 天：正好 31 天 → 200；多 1 毫秒 → 20001 [from, to]；被拒的请求不写任何东西",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#11] user_id 不是 UUID 形状（随意文字、少一位、多一位）→ 20001 [user_id]；完整的 UUID → 200，没有记录的用户是空页",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#12] channel、status 只收枚举值：枚举外的值（含大小写不同）→ 20001 指到该参数，枚举内每个值 → 200；page_size 201 → 20001 [page_size]，200 → 200",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#13] 权限只认 notify.channels：没有任何权限点、只有 content.article 与 content.fund_terms → 10403 admin_permission_denied；不带后台令牌 → 10001；只有 notify.channels 的账号与超管 → 200",
+    "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#14] 只读：不带二次验证即可读，带一个无效的二次验证令牌结果相同；查询成功与被拒都不写操作日志、不改发送记录；只有后台入口有这个接口"
+  ],
+  "risk_note": "F1-10q (F-ADM-15, F-MSG-05; BR-ID-30). Read-only send log: GET /admin/v1/notify-logs (adminListNotifyLogs) and the 发送记录 tab of the admin 消息 page. The endpoint needs notify.channels, reads app.notify_logs of the caller's app only, requires a time range of at most 31 days, derives unconfirmed on the server and does not return the dedupe key, the SMS receipt id or the message body. List and total are read in one read-only REPEATABLE READ transaction. No migration, index, permission point, write or operation log; no amount, ledger entry or order attribution changes. Engineering defaults set by the main session in the brief: the tab opens on the last 7 natural days of Beijing time, start and end are exact to the second, one query spans at most 31 days. Evidence: the red run on spec_commit, 33 red tests; test machine run tests/4 on 016703088, green, 43 files and 301 tests of the directories and files named with --tests; pnpm contracts:check passed locally on 016703088. The browser run browser/1 passed on 6a818ae9b, before the fixes of code review round 1; it was not run again afterwards and none of its cases opens this tab. Not verified: the whole pnpm verify, left to the required checks of the PR; a status change committed between the list query and the count on a real database (the single snapshot is inferred from the semantics of REPEATABLE READ in PostgreSQL); the query plan on a large table; staging or real data; the layout of the tab looked at by a person in a real browser. Open, not blocking: two out-of-scope S2 of the rule-test review round 1, the frontend cases do not check that page 2 shows other rows than page 1, and the case of a caller without the permission does not compare the database before and after the refusal. App.tsx, outside the paths of this task, does not hand the shell's clock to the page, which then uses the console's default clock; a wrong clock on the operator's computer is not corrected.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "4d856ab78ed7ed79ff8c24df5aca4c1565971adc",
+      "tree": "601ce26d00c0d9c4c1fda8e99fa8f5a5578a5e08",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-30T12:19:15Z",
+      "finished_at": "2026-12-30T12:23:30Z",
+      "red_tests": [
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#26] 进页即按默认条件请求一次：创建时间为最近 7 天（按北京时间，凌晨也不错到前一天），不带别的筛选；起止框里显示默认时间",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#27] 用户 UID、模板、渠道、状态选好后点【查询】才请求，一次带上全部条件与时间范围，从第 1 页起",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#28] 翻页沿用已查询的条件：过了几分钟再点下一页，时间范围与渠道和第 1 页完全相同，只有页码变",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#29] 开始晚于结束：不发请求并提示「请选择起止时间：开始不晚于结束，跨度不超过 31 天」；改成同一天的起止后照常请求、提示消失",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#30] 跨度超过 31 天：不发请求并给出同一句提示；正好 31 天照常请求",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#31] 用户 UID 不是完整 UUID（少一位）：不发请求并提示「请输入完整的用户 UID」；补全后照常请求、提示消失",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#32] 【重置】清掉筛选并回到点击当时的最近 7 天：北京时间 23:50 打开、过零点后 00:10 点重置，按新的一天重算；重置后的空态不带【重置条件】（不算筛选过）",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#33] 起比止晚 1 秒：不发请求并提示起止时间不合格",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#34] 起等于止：合格，查这 1 秒——请求一次，from 为所填的起，to 比 from 晚 1 秒，没有提示",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#35] 跨度恰好 31 天：合格，请求一次，to 为所填的止加 1 秒，没有提示；从零点起、从 10:00 起（跨到第 32 个日期）都一样",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#36] 跨度 31 天零 1 秒：不发请求并提示起止时间不合格",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#37] 起止都是 10:00:37：请求一次，from 精确为 10:00:37、to 为 10:00:38，不截到整分钟，没有提示",
+        "test/spec/frontend/admin-send-logs/filters.test.ts > [AC-F1-10q#38] 起 10:00:37、止 18:30:59：请求一次，from 精确为 10:00:37、to 为 18:31:00，不截到整分钟或整天，没有提示",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#20] 「消息」页在「消息模板」「短信」之外有「发送记录」页签；打开后地址栏带 tab，用这个地址重新进页直接停在该页签并请求一次",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#21] 列依次为创建时间、模板、渠道、状态、说明、用户、发出时间；时间按北京时间；没有用户的行显示「站长告警」；页签里固定有「不含验证码短信…」的说明",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#22] 渠道与状态文案：站内信 success「已写入」，推送和短信 success「已受理」，queued「待发送」，failed「发送失败」，suppressed「未发送」；unconfirmed 的行只显示「结果未确认」；push_disabled 的说明为「用户关闭了此类推送」，别的行没有",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#23] 没有 notify.channels（只有 content.article 等）：页签里显示无权限提示，不发发送记录的请求；只有 notify.channels 的账号照常请求并列出",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#24] 接口报错：显示出错与【重试】，不显示成空列表；重试再请求一次，成功后列出",
+        "test/spec/frontend/admin-send-logs/list.test.ts > [AC-F1-10q#25] 空结果显示空态：默认条件下没有【重置条件】；筛选过的空态带【重置条件】，点了回到默认条件重新请求",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#1] 字段：每条恰为 10 个字段、值与库里一致；没有用户的记录 user_id 为 null；整份响应查不到去重键、短信回执号、应用号、手机号与昵称；响应头 no-store",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#2] 应用隔离：别的应用的记录（同模板、同渠道、时间更新）不出现、不计入 total，按它的用户筛选也是空页；别的应用的后台只看到它自己的",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#3] 时间范围按 created_at、含起不含止：恰在 from 的在、早 1 毫秒的不在；恰在 to 的不在、早 1 毫秒的在；+08:00 与 UTC 写法的同一时刻结果相同",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#4] 筛选 user_id、code、channel、status 各自生效，同时给取交集；没有命中是空页、total 为 0",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#5] 排序与翻页：created_at 倒序、同一时刻按 id 倒序；12 条同一时刻的记录按每页 3 条、5 条翻完恰好是全集，不重不漏；每页 page / page_size / total 照实，最后一页之后是空页",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#6] 页长：不带 page / page_size 时是第 1 页、每页 20 条；page_size 200 一页取 200 条，第 2 页取剩下的 1 条；total 按筛选后的全集计",
+        "test/spec/notification/admin-send-logs/list.int.test.ts > [AC-F1-10q#7] unconfirmed 由服务端推导：推送 queued 且 row_version ≥ 1、短信 failed 且 sent_at 为空且 row_version = 1 为 true；各自相邻的取值与站内信都为 false；status 原样返回",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#8] from、to 必填：都不给 → 20001 [from, to]；只缺一个 → 20001，fields 至少包含缺的那个；带着别的筛选也一样；两个都给 → 200；被拒的请求不写任何东西",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#9] from 等于 to（含不同写法的同一时刻）或晚于 to → 20001 [from, to]；from 只早 1 毫秒 → 200；被拒的请求不写任何东西",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#10] 跨度最多 31 天：正好 31 天 → 200；多 1 毫秒 → 20001 [from, to]；被拒的请求不写任何东西",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#11] user_id 不是 UUID 形状（随意文字、少一位、多一位）→ 20001 [user_id]；完整的 UUID → 200，没有记录的用户是空页",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#12] channel、status 只收枚举值：枚举外的值（含大小写不同）→ 20001 指到该参数，枚举内每个值 → 200；page_size 201 → 20001 [page_size]，200 → 200",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#13] 权限只认 notify.channels：没有任何权限点、只有 content.article 与 content.fund_terms → 10403 admin_permission_denied；不带后台令牌 → 10001；只有 notify.channels 的账号与超管 → 200",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts > [AC-F1-10q#14] 只读：不带二次验证即可读，带一个无效的二次验证令牌结果相同；查询成功与被拒都不写操作日志、不改发送记录；只有后台入口有这个接口"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-send-logs/filters.test.ts",
+        "test/spec/frontend/admin-send-logs/list.test.ts",
+        "test/spec/notification/admin-send-logs/list.int.test.ts",
+        "test/spec/notification/admin-send-logs/refusals.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "4c27b5ce44020b7302dfa14c3f00b8c8c3c9cd53a9de8b3e134963eeaa4a86af"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "04758f2c1549962dfd1a7f4b85c2b529cfc6fa1d4e855959aafd289c19a1444c"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (review type money, CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation and fixes by Claude sessions. Round 1 at 6a818ae9b: fail, two S1 (list and total not read from one snapshot; the page read the system clock directly) and one S2 (the contract's description of sent_at did not match the database constraint); all three changed in 016703088. Round 2 at 016703088, incremental: pass, no finding, the three closed. Both rounds are within the ordinary limit, no extra round."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "Rule tests written by an independent Claude (claude-opus-5-6) through tools/agent/claude-run.sh impl --phase test, in three passes, without a shell and without the implementation; formatted, linted and committed by the main session. Reviewed by Codex through tools/agent/codex-run.sh (review type spec-test, effort low), read only, no test run by the reviewer. Round 1 at c0242a11b: fail, two S1 (a default window mixing two definitions of seven days accepted; the edges of a valid range not pinned). Round 2 at f01aff10a: fail, one S1 (the seconds of the start not pinned). Round 3 at 2d68fc58d: pass, no finding. Round 3 is an extra round beyond the ordinary limit of two, granted by the main session under ops/approvals.yaml id 300 and registered with state.ts grant-attempt. The branch was rebased after round 3: 2d68fc58d is now 4d856ab78, with the same text in the rule test files of this task."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "25ec90286940026cae25b016e6bf667fa8a12aee",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
