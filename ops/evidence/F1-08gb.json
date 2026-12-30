@@ -1,0 +1,204 @@
+{
+  "task": "F1-08gb",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "a1eb17ec13f156628facf5c51caf306e60dd889b",
+  "red_tests": [
+    "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#15] 没有 fund.view 的账号（没有任何权限点）：报表页只有「转链与成交漏斗、Agent 看板尚未接入。」，不渲染资金看板与【刷新】，两个接口零请求",
+    "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#15] 没有 fund.view 的账号（持提现审核、打款与录入权限）：报表页只有「转链与成交漏斗、Agent 看板尚未接入。」，不渲染资金看板与【刷新】，两个接口零请求",
+    "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#16] 只持 fund.view 与超管都看到标题「报表」、「资金看板」四张卡，以及漏斗与 Agent 看板尚未接入那一句；没有指向这两张看板的链接，也没有图表",
+    "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#17] 「报表」菜单照旧登录即可见、地址 /reports，侧栏不再标未接入；没有任何权限点与持 fund.view 的账号一样",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#1] 已入账未回款：各平台与合计照接口显示（京东 ¥1,510.05、拼多多 -¥23.00、淘宝 ¥8,640.12、合计 ¥10,127.17），负数带负号；合计为负时同样显示 -¥1,500.50",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#2] 负余额：显示金额 ¥32.17 与「2 人」；接口给 0 与 0 人时如实显示 ¥0.00 与「0 人」",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#3] 待打款：只读 status=APPROVED、page_size=1 的 total，显示「7 笔」而不是返回的行数，不显示金额，带「去打款队列」链接；total 为 0 时显示「0 笔」",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#4] 来自资金台账接口的三张卡都标「截至 2026-10-31 01:04｜实时」（as_of 2026-10-30T17:04:05Z 按北京时间）；待打款卡不借用这个时刻",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#5] 垫资水位正常与水位低：W、P 与字典结论照接口显示（W ¥40,000.00、P ¥21,000.00「正常」；W ¥30,000.00、P ¥21,000.00「水位低」），两种结论不同时出现",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#6] 垫资水位没有结论的两种余额：没录入只说「未录入」，不显示 ¥0.00；录入已超过 2 小时只说「已过期」，W 照样显示；都不给「正常」「水位低」",
+    "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#7] 缺预计提现而余额有效：不说「已过期」「未录入」、不给结论，P 不显示成 ¥0.00；P 确实为 0 时显示 ¥0.00 与「正常」",
+    "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#18] 预计提现 P 独立于 W 展示：W 未录入时 P 仍是 ¥21,000.00、余额处写「未录入」且没有别的金额；W 已过期时 W ¥40,000.00 与 P ¥21,000.00 都在",
+    "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#19] 结论只照接口的 water_level：P ¥21,000.00 时 W ¥31,499.99「水位低」；W ¥31,500.00、恰好两小时前取数、接口给 normal 显示「正常」，同一组数接口给 low 显示「水位低」；多一秒、接口给 null 显示「已过期」；每次只有一种结论，结论名是独立文字，水位低与已过期另带各自的提醒句",
+    "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#20] 提醒句与打款队列页逐字相同：未录入、已过期、水位低各显示自己的一句，不带另外两句，句子之外另有独立的结论名；正常与暂无结论时三句都不出现",
+    "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#21] 接口没给结论时按空字段区分：有 W 缺 P 显示「暂无结论」（W 取数再早也不说「已过期」），W 与 P 都缺显示「未录入」；P 为 0 不算缺，W 过期时照样「已过期」并显示 P ¥0.00",
+    "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#8] 进页两个接口各请求一次（资金台账不带参数），之后 30 分钟不再请求；点一次【刷新】才各多一次",
+    "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#9] 【刷新】重新请求两个接口各一次，四张卡换成新读到的数，不留旧数",
+    "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#10] 上一次读取还没回来时再点【刷新】不重复发请求（首次进页与刷新中都一样）；回来之后再点才各多一次",
+    "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#22] 只剩资金台账没回来、另一个接口已回来并显示时，连点【刷新】两个接口都不重复请求（首次进页与刷新中都一样）；都回来后【刷新】恢复可用",
+    "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#22] 只剩待打款笔数没回来、另一个接口已回来并显示时，连点【刷新】两个接口都不重复请求（首次进页与刷新中都一样）；都回来后【刷新】恢复可用",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#11] 资金台账读取失败（服务异常）：显示可【重试】的错误态、没有任何金额与人数，待打款照常「7 笔」；【重试】只重发资金台账，成功后显示各卡",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#11] 资金台账读取失败（断网）：显示可【重试】的错误态、没有任何金额与人数，待打款照常「7 笔」；【重试】只重发资金台账，成功后显示各卡",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#12] 待打款读取失败：显示可【重试】的错误态、不显示笔数（也不显示 0 笔），资金台账三张卡照常；【重试】只重发待打款",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#13] 【刷新】时其中一个失败：失败的那一边不留上一次的数、不显示 0，另一边换成新数；两个接口各试一遍",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#14] 接口返回 10403：显示无权限提示，没有【重试】、不显示数字；另一个接口的卡照常。两个接口各试一遍",
+    "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#23] 先成功显示「正常」，再【刷新】时资金台账失败或返回 10403：水位卡不留「正常」等任何结论，页面不留金额与人数；失败给【重试】，10403 给无权限提示而没有【重试】；待打款照常"
+  ],
+  "risk_note": "F1-08gb（BR-FUND-20、BR-FUND-18、BR-WDR-18）。后台「报表」页接上资金看板：已入账未回款、负余额、待打款笔数、垫资水位四张卡，只读两个已有接口（资金台账、提现列表的 total），没有写操作。只改 apps/admin（页面、文案、菜单标记、App 接线与两份源码旁单测），契约、后端、数据库不变。金额按整数分原样换算显示，合计与水位结论取服务端结果，页面不自行推算；没有 fund.view 时不发这两个请求。主会话（Claude Fable 5.2）统筹，实现与修正由 Claude Opus 5.6 子代理写，每轮修正后另有一个 Opus 5.6 子代理只读复核（不算独立评审，未列入 reviews）。实际运行过的：先红运行（见 runs）；测试机 --tests 模式在头提交 ca20930cb 上（tests/2）149 个文件 1099 条全绿，这是指定目录与文件，不是整套 verify；更早的 tests/1（1049 条）与 related/1（2515 条）为绿，跑在变基前的提交 9b2e76a24 上；头提交上 pnpm contracts:check 通过；冻结块的对照运行见 modify_existing。容器浏览器用例在本分支没有一次完整通过：browser/1、browser/2 都在 ca20930cb 上以退出码 1 结束，没有断言失败，错误是 VITEST_BROWSER_CONNECTION_CLOSED（浏览器连接中途关闭）。第一次断在 admin-dashboard/pages（69 个文件跑完 40 个，161 条通过），第二次断在 browser-env/environment（跑完 55 个，198 条通过），断点不同。运行目录里现存的 10 次容器浏览器运行有 8 次这样断连，其中 6 次属于不含本任务代码的 CT-24zzzz 与 F1-10m；F1-10q 有一次完整通过。同一套用例在开发机上（macOS，非容器）对头提交跑了 6 次、对基线跑了 4 次，每次 69 个文件 225 条全过；这不能代替容器结果。触发原因没有查实，容器内存上限只是推断。本任务没有增删浏览器用例文件。真实浏览器整页自查（应用入口加外壳，1280×800 与 1440×900，接口与登录态为本地假的）符合预期：进页两个接口各读一次、约 30 秒内不再请求，连点刷新只发一轮，两个接口各自失败各自重试且不留旧数，10403 显示无权限，没有 fund.view 时不发请求，水位各状态文字、金额与负数显示正确。没有验证的：整套 pnpm verify 与容器浏览器全套，留给 PR 的必过检查；真实后端、staging 与真实数据；水位阈值（结论由服务端给出）；窗口小于 1280 的排布。留下不修的，均不阻断：代码评审 1 条 S2（见 reviews）；金额到百亿元级（1280 宽）或万亿元级（1440 宽）时大字超出卡片内边；待打款接口返回 10403 时无权限插图超出窄卡；只有待打款失败时整行卡片被拉高；只有 fund.view 的账号从卡片进打款队列后面包屑显示「欢迎」（不在本页代码内）。",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "a1eb17ec13f156628facf5c51caf306e60dd889b",
+      "tree": "032033f03d2081a0d246b4e1d51a37eddb3c615c",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-30T14:23:14Z",
+      "finished_at": "2026-12-30T14:27:16Z",
+      "red_tests": [
+        "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#15] 没有 fund.view 的账号（没有任何权限点）：报表页只有「转链与成交漏斗、Agent 看板尚未接入。」，不渲染资金看板与【刷新】，两个接口零请求",
+        "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#15] 没有 fund.view 的账号（持提现审核、打款与录入权限）：报表页只有「转链与成交漏斗、Agent 看板尚未接入。」，不渲染资金看板与【刷新】，两个接口零请求",
+        "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#16] 只持 fund.view 与超管都看到标题「报表」、「资金看板」四张卡，以及漏斗与 Agent 看板尚未接入那一句；没有指向这两张看板的链接，也没有图表",
+        "test/spec/frontend/admin-fund-report/access.test.ts > [AC-F1-08gb#17] 「报表」菜单照旧登录即可见、地址 /reports，侧栏不再标未接入；没有任何权限点与持 fund.view 的账号一样",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#1] 已入账未回款：各平台与合计照接口显示（京东 ¥1,510.05、拼多多 -¥23.00、淘宝 ¥8,640.12、合计 ¥10,127.17），负数带负号；合计为负时同样显示 -¥1,500.50",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#2] 负余额：显示金额 ¥32.17 与「2 人」；接口给 0 与 0 人时如实显示 ¥0.00 与「0 人」",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#3] 待打款：只读 status=APPROVED、page_size=1 的 total，显示「7 笔」而不是返回的行数，不显示金额，带「去打款队列」链接；total 为 0 时显示「0 笔」",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#4] 来自资金台账接口的三张卡都标「截至 2026-10-31 01:04｜实时」（as_of 2026-10-30T17:04:05Z 按北京时间）；待打款卡不借用这个时刻",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#5] 垫资水位正常与水位低：W、P 与字典结论照接口显示（W ¥40,000.00、P ¥21,000.00「正常」；W ¥30,000.00、P ¥21,000.00「水位低」），两种结论不同时出现",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#6] 垫资水位没有结论的两种余额：没录入只说「未录入」，不显示 ¥0.00；录入已超过 2 小时只说「已过期」，W 照样显示；都不给「正常」「水位低」",
+        "test/spec/frontend/admin-fund-report/board.test.ts > [AC-F1-08gb#7] 缺预计提现而余额有效：不说「已过期」「未录入」、不给结论，P 不显示成 ¥0.00；P 确实为 0 时显示 ¥0.00 与「正常」",
+        "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#18] 预计提现 P 独立于 W 展示：W 未录入时 P 仍是 ¥21,000.00、余额处写「未录入」且没有别的金额；W 已过期时 W ¥40,000.00 与 P ¥21,000.00 都在",
+        "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#19] 结论只照接口的 water_level：P ¥21,000.00 时 W ¥31,499.99「水位低」；W ¥31,500.00、恰好两小时前取数、接口给 normal 显示「正常」，同一组数接口给 low 显示「水位低」；多一秒、接口给 null 显示「已过期」；每次只有一种结论，结论名是独立文字，水位低与已过期另带各自的提醒句",
+        "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#20] 提醒句与打款队列页逐字相同：未录入、已过期、水位低各显示自己的一句，不带另外两句，句子之外另有独立的结论名；正常与暂无结论时三句都不出现",
+        "test/spec/frontend/admin-fund-report/level.test.ts > [AC-F1-08gb#21] 接口没给结论时按空字段区分：有 W 缺 P 显示「暂无结论」（W 取数再早也不说「已过期」），W 与 P 都缺显示「未录入」；P 为 0 不算缺，W 过期时照样「已过期」并显示 P ¥0.00",
+        "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#8] 进页两个接口各请求一次（资金台账不带参数），之后 30 分钟不再请求；点一次【刷新】才各多一次",
+        "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#9] 【刷新】重新请求两个接口各一次，四张卡换成新读到的数，不留旧数",
+        "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#10] 上一次读取还没回来时再点【刷新】不重复发请求（首次进页与刷新中都一样）；回来之后再点才各多一次",
+        "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#22] 只剩资金台账没回来、另一个接口已回来并显示时，连点【刷新】两个接口都不重复请求（首次进页与刷新中都一样）；都回来后【刷新】恢复可用",
+        "test/spec/frontend/admin-fund-report/requests.test.ts > [AC-F1-08gb#22] 只剩待打款笔数没回来、另一个接口已回来并显示时，连点【刷新】两个接口都不重复请求（首次进页与刷新中都一样）；都回来后【刷新】恢复可用",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#11] 资金台账读取失败（服务异常）：显示可【重试】的错误态、没有任何金额与人数，待打款照常「7 笔」；【重试】只重发资金台账，成功后显示各卡",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#11] 资金台账读取失败（断网）：显示可【重试】的错误态、没有任何金额与人数，待打款照常「7 笔」；【重试】只重发资金台账，成功后显示各卡",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#12] 待打款读取失败：显示可【重试】的错误态、不显示笔数（也不显示 0 笔），资金台账三张卡照常；【重试】只重发待打款",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#13] 【刷新】时其中一个失败：失败的那一边不留上一次的数、不显示 0，另一边换成新数；两个接口各试一遍",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#14] 接口返回 10403：显示无权限提示，没有【重试】、不显示数字；另一个接口的卡照常。两个接口各试一遍",
+        "test/spec/frontend/admin-fund-report/states.test.ts > [AC-F1-08gb#23] 先成功显示「正常」，再【刷新】时资金台账失败或返回 10403：水位卡不留「正常」等任何结论，页面不留金额与人数；失败给【重试】，10403 给无权限提示而没有【重试】；待打款照常"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-fund-report/access.test.ts",
+        "test/spec/frontend/admin-fund-report/board.test.ts",
+        "test/spec/frontend/admin-fund-report/level.test.ts",
+        "test/spec/frontend/admin-fund-report/requests.test.ts",
+        "test/spec/frontend/admin-fund-report/states.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "ca399b6eab04349835613831649c3d3a99ffb1ab5dea03b3b651312bcc46b931"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 1,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "tools/agent/codex-run.sh review（资金表单，推理强度 low，只读会话，评审方没有运行测试）。第 1 轮全面审，评审头 ca20930cb（即实现提交），基线 a9882aa9e：pass，没有 S0 / S1，七项清单齐全。留 1 条 S2：ReportsPage.tsx 在开发环境 React StrictMode 下首次挂载时，两个接口各发两次读请求；只影响开发环境，没有写入，不修。没有追加轮。评审之后只新增了本证据文件。"
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 4,
+    "last_verdict": "pass",
+    "note": "规则测试由独立 Claude（claude-opus-5-6）经 tools/agent/claude-run.sh 分 4 次写成，没有 shell，没有看过实现；常规上限 3 次，第 4 次是主会话按 ops/approvals.yaml 第 300 条用 state.ts grant-attempt 登记的追加。Codex 经 tools/agent/codex-run.sh 评审（spec-test，推理强度 low，只读），四轮都没有运行测试。第 1 轮 fail，4 条 S1：W 缺失或过期时 P 仍须显示、结论须照接口且带提醒、只剩一个请求未回时刷新须防重、刷新失败后不得留下旧结论。第 2 轮 fail，1 条 S1：提醒句里的字样会被当成独立结论。第 3 轮 fail，1 条 S1：提醒句内嵌套强调的文字仍会被当成独立结论。第 4 轮 pass，没有发现。常规上限 2 轮，第 3、4 轮是同样按第 300 条登记的追加轮。四轮都逐项确认了五条 modify_existing。第 4 轮评审头 3cd0884c1 是变基前的提交，变基后为 a1eb17ec1，本任务的规则测试文件内容相同。"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/frontend/admin-admins/list.test.ts",
+      "test": "[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调用方 renderPage 与其余占位页",
+      "reason": "rule_change",
+      "br": ["BR-FUND-20"],
+      "before": "it('[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调用方 renderPage 与其余占位页', async () => {\n  // The new default page is the positive anchor; the following existing shell guarantees\n  // must survive wiring it in. This case is also red before the page exists.\n  const defaults = mount();\n  await tableWith('finance-jia');\n  defaults.unmount();\n\n  const custom = mount(undefined, {\n    renderPage: (id) => createElement('div', null, `custom:${id}`),\n  });\n  await waitFor(() => expect(screen.queryByText('custom:admins')).not.toBeNull());\n  expect(custom.requests).toHaveLength(0);\n  expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();\n  custom.unmount();\n\n  const other = mount(undefined, { initialRoute: { menuId: 'reports' } });\n  await waitFor(() => expect(screen.queryByText(/尚未接入/)).not.toBeNull());\n  expect(other.requests).toHaveLength(0);\n  other.unmount();\n\n  const ordinary = mount(undefined, {\n    permissionsProvider: async () => ({ isSuper: false, permissions: ['fund.view'] }),\n  });\n  await waitFor(() => {\n    expect(screen.queryByRole('link', { name: '余额流水' })).not.toBeNull();\n  });\n  expect(\n    within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {\n      name: '后台账号与权限',\n    }),\n  ).toBeNull();\n  expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();\n  expect(ordinary.requests).toHaveLength(0);\n});",
+      "after": "it('[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调用方 renderPage 与其余占位页', async () => {\n  // The new default page is the positive anchor; the following existing shell guarantees\n  // must survive wiring it in. This case is also red before the page exists.\n  const defaults = mount();\n  await tableWith('finance-jia');\n  defaults.unmount();\n\n  const custom = mount(undefined, {\n    renderPage: (id) => createElement('div', null, `custom:${id}`),\n  });\n  await waitFor(() => expect(screen.queryByText('custom:admins')).not.toBeNull());\n  expect(custom.requests).toHaveLength(0);\n  expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();\n  custom.unmount();\n\n  // F1-08gb: 报表 is a page of its own now; without fund.view it says what is still missing and\n  // asks for nothing.\n  const other = mount(undefined, {\n    initialRoute: { menuId: 'reports' },\n    permissionsProvider: async () => ({ isSuper: false, permissions: ['order.view'] }),\n  });\n  await waitFor(() =>\n    expect(screen.queryByText('转链与成交漏斗、Agent 看板尚未接入。')).not.toBeNull(),\n  );\n  const reports = within(screen.getByRole('main'));\n  expect(reports.queryByRole('heading', { name: '报表' })).not.toBeNull();\n  expect(reports.queryByRole('table')).toBeNull();\n  expect(other.requests).toHaveLength(0);\n  other.unmount();\n\n  const ordinary = mount(undefined, {\n    permissionsProvider: async () => ({ isSuper: false, permissions: ['fund.view'] }),\n  });\n  await waitFor(() => {\n    expect(screen.queryByRole('link', { name: '余额流水' })).not.toBeNull();\n  });\n  expect(\n    within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {\n      name: '后台账号与权限',\n    }),\n  ).toBeNull();\n  expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();\n  expect(ordinary.requests).toHaveLength(0);\n});",
+      "mutation": [
+        {
+          "mutant": "实现还原为旧的占位页：规则测试提交 a1eb17ec1（只有新测试，没有本任务实现），测试机 verify-container --tests 第 3 次运行（tests/3），本条因断言变红：找不到「转链与成交漏斗、Agent 看板尚未接入。」",
+          "result": "killed"
+        }
+      ],
+      "note": "「报表」不再是占位页：改用没有 fund.view 的账号，核对新页的标题与说明、没有表格；零请求与保留调用方 renderPage 的断言不变。带实现的头提交 ca20930cb 上 tests/2 为绿。"
+    },
+    {
+      "file": "test/spec/frontend/admin-platform-icons/menu.test.ts",
+      "test": "[AC-F1-06zd-MENU#4] 默认页接线不顶替调用方 renderPage，也不影响其余菜单的占位页",
+      "reason": "rule_change",
+      "br": ["BR-FUND-20"],
+      "before": "it(\n  '[AC-F1-06zd-MENU#4] 默认页接线不顶替调用方 renderPage，也不影响其余菜单的占位页',\n  async () => {\n    // Positive anchor first: the default page exists (red before the page is wired).\n    const defaults = mount();\n    await listTable();\n    defaults.unmount();\n\n    const custom = mount(undefined, {\n      renderPage: (id) => createElement('div', null, `custom:${id}`),\n    });\n    await waitFor(() => expect(screen.queryByText('custom:platform-icons')).not.toBeNull());\n    expect(custom.server.log).toEqual([]);\n    expect(mainElement().querySelector('.ant-table')).toBeNull();\n    custom.unmount();\n\n    const other = mount(undefined, {\n      permissionsProvider: async () => ({ isSuper: true, permissions: [] }),\n      initialRoute: { menuId: 'reports' },\n    });\n    await waitFor(() => expect(screen.queryByText(/尚未接入/)).not.toBeNull());\n    expect(other.server.log).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-06zd-MENU#4] 默认页接线不顶替调用方 renderPage，也不影响其余菜单的占位页',\n  async () => {\n    // Positive anchor first: the default page exists (red before the page is wired).\n    const defaults = mount();\n    await listTable();\n    defaults.unmount();\n\n    const custom = mount(undefined, {\n      renderPage: (id) => createElement('div', null, `custom:${id}`),\n    });\n    await waitFor(() => expect(screen.queryByText('custom:platform-icons')).not.toBeNull());\n    expect(custom.server.log).toEqual([]);\n    expect(mainElement().querySelector('.ant-table')).toBeNull();\n    custom.unmount();\n\n    // F1-08gb: 报表 is a page of its own now; without fund.view it says what is still missing and\n    // asks for nothing.\n    const other = mount(undefined, { initialRoute: { menuId: 'reports' } });\n    await waitFor(() =>\n      expect(screen.queryByText('转链与成交漏斗、Agent 看板尚未接入。')).not.toBeNull(),\n    );\n    expect(within(mainElement()).queryByRole('heading', { name: '报表' })).not.toBeNull();\n    expect(mainElement().querySelector('.ant-table')).toBeNull();\n    expect(other.server.log).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "实现还原为旧的占位页：规则测试提交 a1eb17ec1（只有新测试，没有本任务实现），测试机 verify-container --tests 第 3 次运行（tests/3），本条因断言变红：找不到「转链与成交漏斗、Agent 看板尚未接入。」",
+          "result": "killed"
+        }
+      ],
+      "note": "同上：改用没有 fund.view 的账号（夹具默认账号），核对新页的标题与说明；零请求与不顶替调用方 renderPage 的断言不变。带实现的头提交 ca20930cb 上 tests/2 为绿。"
+    },
+    {
+      "file": "test/spec/frontend/admin-antd/pages.test.ts",
+      "test": "[AC-F1-06p-PAGES#3] 尚未接入页面用 antd 反馈组件呈现",
+      "reason": "rule_change",
+      "br": ["BR-FUND-20"],
+      "before": "it('[AC-F1-06p-PAGES#3] 尚未接入页面用 antd 反馈组件呈现', async () => {\n  mount({ initialRoute: { menuId: 'reports' } });\n  await waitFor(() =>\n    expect(screen.queryByText('该页面尚未接入，接入后在这里显示。')).not.toBeNull(),\n  );\n  const main = within(screen.getByRole('main'));\n  expect(main.getByText('该页面尚未接入，接入后在这里显示。').closest(feedback)).not.toBeNull();\n  for (const button of main.queryAllByRole('button')) expect(button.matches('.ant-btn')).toBe(true);\n});",
+      "after": "it('[AC-F1-06p-PAGES#3] 尚未接入页面用 antd 反馈组件呈现', async () => {\n  mount({ initialRoute: { menuId: 'reports' } });\n  // F1-08gb: 报表 is a real page; the two boards still missing are what it says is to come.\n  const notice = '转链与成交漏斗、Agent 看板尚未接入。';\n  await waitFor(() => expect(screen.queryByText(notice)).not.toBeNull());\n  const main = within(screen.getByRole('main'));\n  expect(main.getByText(notice).closest(feedback)).not.toBeNull();\n  for (const button of main.queryAllByRole('button')) expect(button.matches('.ant-btn')).toBe(true);\n});",
+      "mutation": [
+        {
+          "mutant": "实现还原为旧的占位页：规则测试提交 a1eb17ec1（只有新测试，没有本任务实现），测试机 verify-container --tests 第 3 次运行（tests/3），本条因断言变红：找不到「转链与成交漏斗、Agent 看板尚未接入。」",
+          "result": "killed"
+        }
+      ],
+      "note": "占位原文换成报表页自己的说明，仍要求在 antd 反馈组件内；按钮样式的断言不变。带实现的头提交 ca20930cb 上 tests/2 为绿。"
+    },
+    {
+      "file": "test/spec/frontend/admin-console-complete/operations.test.ts",
+      "test": "[AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入",
+      "reason": "rule_change",
+      "br": ["BR-FUND-20"],
+      "before": "it(\n  '[AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入',\n  async () => {\n    const server = createServer({ isSuper: true }, {}, refused(500, 50001));\n    await open(server, '/admins');\n    const links = () => [\n      ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label=\"主导航\"] a'),\n    ];\n    await waitFor(() => expect(links().length).toBeGreaterThan(20));\n    const marked = links().filter((link) =>\n      /未接入|敬请期待|开发中/.test(`${text(link)}${link.title}${link.getAttribute('aria-label')}`),\n    );\n    // 分佣规则 lands by its own task, before or after this one.\n    const apart = (name: string) => name !== '分佣规则';\n    expect(marked.map((link) => text(link)).filter(apart)).toEqual(['报表']);\n    const placeholders: string[] = [];\n    const opened: string[] = [];\n    for (const name of links().map((link) => text(link))) {\n      await click(links().find((link) => text(link) === name)!);\n      await waitFor(() =>\n        expect(text(links().find((link) => link.getAttribute('aria-current') === 'page')!)).toBe(\n          name,\n        ),\n      );\n      await settle();\n      opened.push(name);\n      // A page may say that one part of it is still to come; only a whole page must not.\n      if (/该页面尚未接入|功能开发中/.test(text(main()))) placeholders.push(name);\n    }\n    expect(opened).toHaveLength(links().length);\n    expect(placeholders.filter(apart)).toEqual(['报表']);\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入',\n  async () => {\n    const server = createServer({ isSuper: true }, {}, refused(500, 50001));\n    await open(server, '/admins');\n    const links = () => [\n      ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label=\"主导航\"] a'),\n    ];\n    await waitFor(() => expect(links().length).toBeGreaterThan(20));\n    const marked = links().filter((link) =>\n      /未接入|敬请期待|开发中/.test(`${text(link)}${link.title}${link.getAttribute('aria-label')}`),\n    );\n    // 分佣规则 lands by its own task, before or after this one.\n    const apart = (name: string) => name !== '分佣规则';\n    // F1-08gb: 报表 is a real page too; it says itself which two boards are still to come.\n    expect(marked.map((link) => text(link)).filter(apart)).toEqual([]);\n    const placeholders: string[] = [];\n    const opened: string[] = [];\n    for (const name of links().map((link) => text(link))) {\n      await click(links().find((link) => text(link) === name)!);\n      await waitFor(() =>\n        expect(text(links().find((link) => link.getAttribute('aria-current') === 'page')!)).toBe(\n          name,\n        ),\n      );\n      await settle();\n      opened.push(name);\n      // A page may say that one part of it is still to come; only a whole page must not.\n      if (/该页面尚未接入|功能开发中/.test(text(main()))) placeholders.push(name);\n      if (name === '报表') await seen('转链与成交漏斗、Agent 看板尚未接入。', main());\n    }\n    expect(opened).toHaveLength(links().length);\n    expect(opened).toContain('报表');\n    expect(placeholders.filter(apart)).toEqual([]);\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "实现还原为旧的占位页：规则测试提交 a1eb17ec1（只有新测试，没有本任务实现），测试机 verify-container --tests 第 3 次运行（tests/3），本条因断言变红：侧栏仍把「报表」标为未接入（期望空列表，实得「报表」）",
+          "result": "killed"
+        }
+      ],
+      "note": "未接入标记与整页占位的期望由「报表」改为空，并补核报表页如实写两张看板尚未接入；其余菜单的断言不变。标题没有改，仍写「报表」如实写未接入，现在指页内那一句说明。带实现的头提交 ca20930cb 上 tests/2 为绿。"
+    },
+    {
+      "file": "test/spec/frontend/admin-commission-rules/access.test.ts",
+      "test": "[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有",
+      "reason": "rule_change",
+      "br": ["BR-FUND-20"],
+      "before": "it(\n  '[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有',\n  async () => {\n    for (const account of [A, S, C, B]) {\n      const view = await mount(createServer(), { account, route: 'reports' });\n      const nav = within(document.body).getByRole('navigation', { name: '主导航' });\n      const scope = within(nav);\n      if (account === C) {\n        expect(scope.queryByRole('link', { name: '分佣规则' })).toBeNull();\n        expect(scope.getByRole('link', { name: '首页配置' })).toBeDefined();\n      } else {\n        const heading = scope.queryByRole('heading', { name: '规则与配置' });\n        expect(heading).not.toBeNull();\n        const group = heading!.closest('.ant-menu-item-group, [role=\"group\"]');\n        expect(group?.contains(scope.queryByRole('link', { name: '分佣规则' }))).toBe(true);\n      }\n      view.unmount();\n    }\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有',\n  async () => {\n    // F1-08gb: with fund.view the landing page 报表 reads these two (contract-shaped answers).\n    const landing = {\n      '/admin/v1/fund-ledger': {\n        as_of: '2026-03-24T00:00:00+08:00',\n        receivables: [],\n        union_receivable_total_fen: 0,\n        negative_total_fen: 0,\n        negative_user_count: 0,\n        watermark: null,\n        forecast_withdrawal_fen: null,\n        water_level: null,\n      },\n      '/admin/v1/withdrawals': { items: [], page: 1, page_size: 1, total: 0 },\n    };\n    const trace_id = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b';\n    for (const account of [A, S, C, B]) {\n      const server = createServer();\n      for (const [path, data] of Object.entries(landing))\n        server.once('GET', path, () => Response.json({ code: 0, msg: '', data, trace_id }));\n      const view = await mount(server, { account, route: 'reports' });\n      const nav = within(document.body).getByRole('navigation', { name: '主导航' });\n      const scope = within(nav);\n      if (account === C) {\n        expect(scope.queryByRole('link', { name: '分佣规则' })).toBeNull();\n        expect(scope.getByRole('link', { name: '首页配置' })).toBeDefined();\n      } else {\n        const heading = scope.queryByRole('heading', { name: '规则与配置' });\n        expect(heading).not.toBeNull();\n        const group = heading!.closest('.ant-menu-item-group, [role=\"group\"]');\n        expect(group?.contains(scope.queryByRole('link', { name: '分佣规则' }))).toBe(true);\n      }\n      view.unmount();\n    }\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "不是旧规则对照：本条在旧实现上也是绿的（规则测试提交 a1eb17ec1，tests/3），因为只加了夹具，断言没有改。改用本任务实现的一处真实变异：ReportsPage.tsx 的 useRead 在进页时多发一次同样的读取（在 request(getProvider()).then 之前加一行 request(getProvider()).catch(() => undefined);），单独加在 ca20930cb 上，放在不挂分支的临时提交，树 99400c7bc3c5f519b047a71ef8db344b410f7dff。测试机 --tests 第 4 次运行（tests/4）：本条因断言变红（出现夹具没有应答的多余请求），同文件其余 6 条为绿",
+          "result": "killed"
+        }
+      ],
+      "note": "只加夹具：有 fund.view 的账号落在「报表」页会读资金台账与待打款笔数，给这两个请求各备一次符合契约的应答；菜单有无的断言与期望值不变。变异由文件内 afterEach 的「没有意外请求」断言抓到，不是由菜单断言抓到。改前的本块在新实现上会不会红没有单独运行，只从代码推断。带实现的头提交 ca20930cb 上 tests/2 为绿。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "77165252a988e37a7d38299f6f85f84d8cdb9c94",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
