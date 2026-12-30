@@ -2,7 +2,8 @@
 // 时间 / 以前用的）是本页自己的说法。错误措辞按 BR-TEXT-14。比例上限只由服务端检查，页面上不写任何上限数值。
 export const commissionRulesTexts = {
   title: '分佣规则',
-  about: '改完点【保存】，马上生效：之后付款的订单按新比例算，之前付款的订单不变。',
+  about:
+    '填完离开输入框（或按回车）就自动保存，马上生效：之后付款的订单按新比例算，之前付款的订单不变。',
   crumbs: { version: '修改记录' },
   roles: { own: '本人', direct: '直推', indirect: '间推' },
   derived: { inEffect: '正在用', pending: '还没到时间', superseded: '以前用的' },
@@ -28,7 +29,6 @@ export const commissionRulesTexts = {
     bp: (bp: number): string => `= ${bp} bp`,
   },
   editReserves: {
-    columns: { platform: '平台', percent: '预留比例' },
     name: (platform: string): string => `${platform} 平台预留，百分比`,
   },
   matrix: {
@@ -45,11 +45,17 @@ export const commissionRulesTexts = {
   },
   loadFailedBody: '分佣比例没有加载出来；订单照常按正在用的比例算，不受影响。',
   none: '还没有任何分佣比例',
-  first: '还没有任何分佣比例。把要用的平台填全，点【保存】就生效',
-  save: '保存',
-  saving: '保存中…',
-  undo: '撤回改动',
-  saved: '已保存，已经生效',
+  first: '还没有任何分佣比例。全部填完就自动保存并生效',
+  recordsFailedBody: '没有读到最新的修改记录，上面显示的比例可能不是最新的，请重新加载',
+  idle: '填完自动保存，马上生效',
+  doing: { save: '保存中…', undo: '撤销中…' },
+  done: { save: '已保存，已经生效', undo: '已撤销，换回了上一次的比例' },
+  /** Something else is being typed by now. */
+  doneBefore: '刚才离开的那处已保存，已经生效',
+  discard: '撤回改动',
+  retry: '再试一次',
+  undo: '撤销',
+  undoFailed: '没有撤销，比例没变',
   changed: (n: number): string => `改了 ${n} 处，还没保存`,
   faults: { invalid: '有填错的地方，改好才能保存', missing: '还有没填的比例，填全才能保存' },
   leaveQuestion: {
@@ -79,7 +85,7 @@ export const commissionRulesTexts = {
     unknown: '不确定是否保存成功。请重新加载，看比例是不是已经变了',
   },
   outOfRange: '标红的比例超出了系统允许的范围',
-  platformOff: '可能填了还没启用的平台。把那个平台的比例全部清空，再保存',
+  platformOff: '可能填了还没启用的平台。把那个平台的比例全部清空，就会再保存一次',
   problems: {
     missing_rule: (where: string): string => `${where} 的比例没填全`,
     duplicate_rule: (where: string): string => `${where} 的比例重复了`,

@@ -51,7 +51,7 @@ function setup(answers: Readonly<Record<string, readonly unknown[]>> = {}) {
 
 it('[F1-08czn-UNIT#11] 保存成功：四步各一次，等到生效后才算完', async () => {
   const { calls, wait, run } = setup();
-  expect(await run()).toEqual({ kind: 'saved' });
+  expect(await run()).toMatchObject({ kind: 'saved', version: { status: 'published' } });
   expect(calls).toEqual(['saveDraft', 'validate', 'trial', 'publish t-1', 'validate', 'detail']);
   expect(wait).toHaveBeenCalledExactlyOnceWith(1100);
 });
@@ -71,7 +71,7 @@ it.each(['trial_sample_changed', 'trial_expired'])(
       trial: [{ trial_id: 't-1' }, { trial_id: 't-2' }],
       publish: [conflict(reason), {}],
     });
-    expect(await once.run()).toEqual({ kind: 'saved' });
+    expect(await once.run()).toMatchObject({ kind: 'saved', version: { status: 'published' } });
     expect(once.calls.slice(2, 6)).toEqual(['trial', 'publish t-1', 'trial', 'publish t-2']);
 
     const always = setup({ publish: [conflict(reason)] });
@@ -102,7 +102,7 @@ it('[F1-08czn-UNIT#16] 发布没有回应、那份已经发布：算保存成功
     publish: [NO_ANSWER],
     deleteDraft: [conflict()],
   });
-  expect(await run()).toEqual({ kind: 'saved' });
+  expect(await run()).toMatchObject({ kind: 'saved', version: { status: 'published' } });
   expect(wait).toHaveBeenCalledOnce();
 });
 
