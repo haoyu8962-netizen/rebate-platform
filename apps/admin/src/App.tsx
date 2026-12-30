@@ -93,6 +93,7 @@ import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
 import { FundLedgerPage } from './pages/fund-ledger/index.ts';
 import { canReadFundLedger } from './pages/fund-ledger/FundLedgerPage.tsx';
+import { ReportsPage } from './pages/fund-report/index.ts';
 import { LedgerPage, canReadLedger } from './pages/ledger/index.ts';
 import { InviteRewardsPage } from './pages/invite-rewards/index.ts';
 import { HomeConfigPage } from './pages/home-config/index.ts';
@@ -189,6 +190,7 @@ const LEDGER_MENU_ID = 'ledger';
 const AGENT_TRACES_MENU_ID = 'agent-traces';
 /** The workbench card agent_report_overdue (/agent/reports?overdue=true): AI 助手记录, AI 举报 tab. */
 const AGENT_REPORTS_ROUTE = 'agent/reports';
+const REPORTS_MENU_ID = 'reports';
 const SETTLE_BILLS_MENU_ID = 'settle-bills';
 const ADJUSTMENTS_MENU_ID = 'adjustments';
 const RISK_MENU_ID = 'risk';
@@ -1231,6 +1233,9 @@ function ShellFrame({
           initialOverdue={agentReportsRoute && overdueOf(location.search)}
         />
       );
+    } else if (match !== undefined && match.item.id === REPORTS_MENU_ID) {
+      // 报表: open to every account; the fund figures need fund.view (without it nothing is sent).
+      content = <ReportsPage access={access} />;
     } else if (match !== undefined) {
       content = <PagePending title={match.item.label} />;
     } else if (menuId === 'users' && (snapshot.isSuper || snapshot.permissions.length > 0)) {
