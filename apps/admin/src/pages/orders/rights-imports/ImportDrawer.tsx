@@ -152,7 +152,13 @@ export function ImportDrawer({
               emptyText: (
                 <ListEmpty
                   name={d.failures}
-                  description={finished(data) ? d.noFailures : d.pending}
+                  description={
+                    data.status === 'done'
+                      ? d.noFailures
+                      : data.status === 'failed'
+                        ? d.stopped
+                        : d.pending
+                  }
                 />
               ),
             }}

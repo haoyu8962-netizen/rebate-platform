@@ -55,6 +55,7 @@ interface Call {
 }
 let calls: Call[] = [];
 let onCreate: () => Response | Promise<Response>;
+let detail: Record<string, unknown>;
 const answer = (data: unknown, code = 0, status = 200): Response =>
   Response.json({ code, msg: '', data, trace_id: 't' }, { status });
 
@@ -62,8 +63,7 @@ const server: typeof globalThis.fetch = async (input, init) => {
   const path = new URL(String(input)).pathname;
   calls.push({ method: init?.method ?? 'GET', path, body: init?.body });
   if (init?.method === 'POST') return onCreate();
-  if (path.endsWith(ID))
-    return answer({ ...TASK, failures: [{ row_no: 7, reason: 'order_not_found' }] });
+  if (path.endsWith(ID)) return answer({ ...TASK, ...detail });
   if (!path.endsWith('/rights-imports'))
     return answer({ items: [], page: 1, page_size: 20, total: 0 });
   return answer({ items: [TASK], page: 1, page_size: 20, total: 1 });
@@ -74,6 +74,7 @@ const lists = () =>
 
 beforeEach(() => {
   calls = [];
+  detail = { failures: [{ row_no: 7, reason: 'order_not_found' }] };
   onCreate = () => answer({ import_id: ID, status: 'queued' });
   vi.stubGlobal('matchMedia', (media: string) => ({
     media,
@@ -288,4 +289,45 @@ it('[F1-10m-REVIEW-UNIT#12] 下载失败的行：全部失败行都在文件里�
   expect(lines).toHaveLength(22);
   expect(lines[0]).toBe(`"${t.detail.rowNo}","${t.detail.reason}"`);
   expect(lines[21]).toBe(`"22","${failureName('order_not_found')}"`);
+});
+
+it('[F1-10m-REVIEW-UNIT#13] 选过原因细分后换类型再换回违规单：不留先前的手选原因', async () => {
+  mount(['order.view', 'order.claim']);
+  await screen.findByText(kindName('punish'));
+  await press(t.create);
+  const kind = (value: 'rights' | 'punish') =>
+    act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: kindName(value) }));
+    });
+  await kind('punish');
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: t.form.reasonSub }));
+  const option = await screen.findByTitle(t.form.reasonSubNone);
+  await act(async () => {
+    fireEvent.click(option);
+  });
+  await kind('rights');
+  await kind('punish');
+  await choosePlatform();
+  await chooseFile(xlsx());
+  await press(t.form.next);
+  await press(t.confirm.submit);
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect((posts()[0]!.body as FormData).has('reason_sub')).toBe(false);
+});
+
+it('[F1-10m-REVIEW-UNIT#14] 整批导入失败且没有逐行结果：不写「没有失败的行」', async () => {
+  detail = { status: 'failed', failures: [] };
+  mount(['order.view', 'order.claim']);
+  const view = await screen.findByRole('button', { name: /^查看 / });
+  await act(async () => {
+    fireEvent.click(view);
+  });
+  expect(await screen.findByText(t.detail.stopped)).toBeTruthy();
+  expect(screen.queryByText(t.detail.noFailures)).toBeNull();
+});
+
+it('[F1-10m-REVIEW-UNIT#15] 没有订单查看权限：导入页不给返回订单查询的按钮', async () => {
+  mount(['order.claim']);
+  await screen.findByText(kindName('punish'));
+  expect(screen.queryByRole('button', { name: t.back })).toBeNull();
 });
