@@ -6914,6 +6914,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/image-assets/{purpose}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an operations picture or icon
+         * @description Permission point `content.page`, no step-up (BR-TEXT-28 细则「权限与日志」); the permission is
+         *     checked before `purpose` and the body.
+         *     `multipart/form-data` with one part `file`. The server checks the file for the `purpose` in
+         *     the path and stores it in the OSS media bucket under its content SHA-256: the same content
+         *     uploaded again returns the same `url`. The upload changes no page version; the console
+         *     writes `url` into the page draft. Each upload writes one audit record.
+         *     `purpose=page_image` (banners and other operations pictures): PNG or JPEG, at most 1000000
+         *     bytes, both sides 1 to 4096 px. `purpose=page_icon` (icon grid and 「我的 · 更多服务」 icons,
+         *     BR-TEXT-30 细则「图标」): at most 102400 bytes, a PNG of exactly 120 × 120 px or an SVG. An
+         *     SVG is cleaned as in adminUploadPlatformIcon; `sha256`, `bytes` and `url` are those of the
+         *     cleaned file, and `width` and `height` are left out. The type is judged by the file content,
+         *     never by its name or declared type. Rejections are 20001 with `data.fields=[file]`
+         *     (`[purpose]` for another purpose) and, for a file that was read, an admin-only `data.reason`
+         *     (shown next to the field with admin text, not in the user dictionary): `format` (a type the
+         *     purpose does not take, or a file that cannot be parsed), `too_large` (above the size limit),
+         *     `dimensions` (sides outside the purpose's range) and `svg_unconvertible` (style sheet,
+         *     external reference or conversion limit hit, as `icon_svg_unconvertible` there). A request
+         *     body above the global limit stays 413 with `data.fields=[body]`.
+         */
+        post: operations["adminUploadImageAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/pages/{page_key}": {
         parameters: {
             query?: never;
@@ -18041,6 +18078,37 @@ export interface components {
             code: components["schemas"]["SuccessCode"];
             msg: string;
             data: components["schemas"]["AdminPopupAssetLottie"] | components["schemas"]["AdminPopupAssetImage"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /** @description multipart/form-data body of an operations picture upload; one part `file`. */
+        AdminImageAssetUploadRequest: {
+            /** @description The file as uploaded. */
+            file: string;
+        };
+        /** @description A stored operations picture; `width` and `height` are left out for an SVG. */
+        AdminImageAsset: {
+            url: components["schemas"]["AdminPopupAssetUrl"];
+            sha256: components["schemas"]["AdminPopupAssetSha256"];
+            /**
+             * Format: int32
+             * @description Size of the stored file.
+             */
+            bytes: number;
+            /**
+             * Format: int32
+             * @description Width in pixels.
+             */
+            width?: number;
+            /**
+             * Format: int32
+             * @description Height in pixels.
+             */
+            height?: number;
+        };
+        AdminImageAssetUploadResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminImageAsset"];
             trace_id: components["schemas"]["TraceId"];
         };
         AdminPageConfigDraftRequest: {
@@ -39819,6 +39887,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPopupAssetUploadResponse"];
+                };
+            };
+            /** @description Request body above the global limit (20001 with data.fields=[body]). */
+            413: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 20001,
+                     *       "msg": "参数错误",
+                     *       "data": {
+                     *         "fields": [
+                     *           "body"
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Rejected (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminUploadImageAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description What the picture is for; another value → 20001 with data.fields=[purpose]. */
+                purpose: "page_image" | "page_icon";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AdminImageAssetUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored file (the same url for the same content). */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminImageAssetUploadResponse"];
                 };
             };
             /** @description Request body above the global limit (20001 with data.fields=[body]). */

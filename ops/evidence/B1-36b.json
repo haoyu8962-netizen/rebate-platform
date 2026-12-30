@@ -1,0 +1,145 @@
+{
+  "task": "B1-36b",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "9e434efe4d47e95b8f4b49c33f1fc7a976913a01",
+  "red_tests": [
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#13] 先过权限再看文件：没有 content.page 传不合格文件得 10403，授权后同一文件才是 20001",
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#14] purpose 不是两个取值之一 → 20001 [purpose]，什么都没写；两个取值都可传",
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#15] 只收一个名为 file 的分段：没有、改名、两个文件、多带字段 → 20001 [file]，什么都没写",
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#16] page_image 上传成功写一条 image_asset_upload 日志，对象是返回的摘要，按 content.page 可查",
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#16] page_icon 上传成功写一条 image_asset_upload 日志，对象是返回的摘要，按 content.page 可查",
+    "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#17] 没有 content.page 的人传什么都是 10403：分段、文件、purpose 不合格都一样，授权后才是各自的 20001",
+    "test/spec/content/image-assets/contract.test.ts > [AC-B1-36b#1] 契约登记 adminUploadImageAsset：已实现、后台鉴权、不要二次验证，purpose 只有两个取值",
+    "test/spec/content/image-assets/contract.test.ts > [AC-B1-36b#2] 图片素材只有上传一个操作，没有列表、删除、复用接口",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#10] page_icon 收干净的 SVG：不限尺寸、不带宽高，图形还在；重传同址",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#11] SVG 按原文件算大小：正好 102400 字节可传，多一字节 → too_large 且什么都没写",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+    "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#19] 两张图形不同的干净 SVG 各存各的：摘要与地址不同，取回的内容里是各自原来的图形",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_image 传 png：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_image 传 jpg：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_icon 传 png：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#4] 类型只看文件内容：改名、改声明类型的 PNG 仍是 png，JPEG 仍是 jpg",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#5] page_image 不收的类型冒充 PNG 上传 → 20001 [file] format，不存文件、不写日志",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#5] page_icon 不收的类型冒充 PNG 上传 → 20001 [file] format，不存文件、不写日志",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_image 的 png 正好 1000000 字节可传，多一字节 → too_large 且什么都没写",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_image 的 jpg 正好 1000000 字节可传，多一字节 → too_large 且什么都没写",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_icon 的 png 正好 102400 字节可传，多一字节 → too_large 且什么都没写",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#7] page_image 宽、高各自 1 与 4096 像素可传，0 与 4097 → dimensions 且什么都没写",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#8] JPEG 尺寸取图片自己的 SOF：渐进式可读，元数据里缩略图的 SOF 不算数",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#9] page_icon 的 PNG 只收正好 120×120，差一像素 → dimensions 且什么都没写",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_image 传 jpg 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_icon 传 png 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志",
+    "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_icon 传 svg 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志"
+  ],
+  "risk_note": "B1-36b (BR-TEXT-28, BR-TEXT-30). Adds POST /admin/v1/image-assets/{purpose}: one operations picture (page_image or page_icon) is checked for type, size in bytes and pixel size, an SVG is cleaned with the platform icon cleaner, the file is stored in the media store under its sha256, and one image_asset_upload audit row is written per successful upload, visible with content.page. Permission content.page, no step-up. No table, no migration; no amount, ledger entry or order attribution changes; the popup asset and platform icon upload endpoints are not changed. During implementation the check of the path parameter was moved inside the permission guard, so that the permission is judged before purpose, as the rule tests require. Evidence: the red run on spec_commit (red/4, 34 red tests, type check passed); test machine run tests/2 on ed9b2e751, green, 167 files and 1989 tests of the paths named with --tests, not the whole pnpm verify; pnpm contracts:check passed locally on the branch, as reported by the main session (its log does not name the commit). Earlier green runs tests/1 (162 files, 1899 tests) and related/1 were on a688630c6, before the rebase. Not verified: the whole pnpm verify, left to the required checks of the PR; staging, a real object store, and an upload made in a real browser (the console form is task F1-16a). Known limits: the object store adapter of the staging and production environments is not connected, so after the merge a real picture still cannot be uploaded there until a bucket and credentials are set up in another task; type and pixel size are read from the file headers only, the picture is not decoded, so a file with a valid header and damaged content is accepted; the file is stored before the audit row is written, so if that write fails the request fails and the file may stay in the media store. The code review left no open finding.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "9e434efe4d47e95b8f4b49c33f1fc7a976913a01",
+      "tree": "403b7263d51a44cf91dc8ae663094ed779c6254d",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-30T14:34:02Z",
+      "finished_at": "2026-12-30T14:36:07Z",
+      "red_tests": [
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#13] 先过权限再看文件：没有 content.page 传不合格文件得 10403，授权后同一文件才是 20001",
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#14] purpose 不是两个取值之一 → 20001 [purpose]，什么都没写；两个取值都可传",
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#15] 只收一个名为 file 的分段：没有、改名、两个文件、多带字段 → 20001 [file]，什么都没写",
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#16] page_image 上传成功写一条 image_asset_upload 日志，对象是返回的摘要，按 content.page 可查",
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#16] page_icon 上传成功写一条 image_asset_upload 日志，对象是返回的摘要，按 content.page 可查",
+        "test/spec/content/image-assets/access.int.test.ts > [AC-B1-36b#17] 没有 content.page 的人传什么都是 10403：分段、文件、purpose 不合格都一样，授权后才是各自的 20001",
+        "test/spec/content/image-assets/contract.test.ts > [AC-B1-36b#1] 契约登记 adminUploadImageAsset：已实现、后台鉴权、不要二次验证，purpose 只有两个取值",
+        "test/spec/content/image-assets/contract.test.ts > [AC-B1-36b#2] 图片素材只有上传一个操作，没有列表、删除、复用接口",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#10] page_icon 收干净的 SVG：不限尺寸、不带宽高，图形还在；重传同址",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#11] SVG 按原文件算大小：正好 102400 字节可传，多一字节 → too_large 且什么都没写",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#12] 含undefined SVG：要么清洗后保存并按清洗后内容算摘要，要么 svg_unconvertible，原文不入库",
+        "test/spec/content/image-assets/svg.int.test.ts > [AC-B1-36b#19] 两张图形不同的干净 SVG 各存各的：摘要与地址不同，取回的内容里是各自原来的图形",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_image 传 png：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_image 传 jpg：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#3] page_icon 传 png：返回地址、摘要、字节数与像素宽高，原样存下；重传同址，不动页面",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#4] 类型只看文件内容：改名、改声明类型的 PNG 仍是 png，JPEG 仍是 jpg",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#5] page_image 不收的类型冒充 PNG 上传 → 20001 [file] format，不存文件、不写日志",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#5] page_icon 不收的类型冒充 PNG 上传 → 20001 [file] format，不存文件、不写日志",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_image 的 png 正好 1000000 字节可传，多一字节 → too_large 且什么都没写",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_image 的 jpg 正好 1000000 字节可传，多一字节 → too_large 且什么都没写",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#6] page_icon 的 png 正好 102400 字节可传，多一字节 → too_large 且什么都没写",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#7] page_image 宽、高各自 1 与 4096 像素可传，0 与 4097 → dimensions 且什么都没写",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#8] JPEG 尺寸取图片自己的 SOF：渐进式可读，元数据里缩略图的 SOF 不算数",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#9] page_icon 的 PNG 只收正好 120×120，差一像素 → dimensions 且什么都没写",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_image 传 jpg 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_icon 传 png 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志",
+        "test/spec/content/image-assets/upload.int.test.ts > [AC-B1-36b#18] page_icon 传 svg 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志"
+      ],
+      "expected": [
+        "test/spec/content/image-assets/access.int.test.ts",
+        "test/spec/content/image-assets/contract.test.ts",
+        "test/spec/content/image-assets/svg.int.test.ts",
+        "test/spec/content/image-assets/upload.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "9fddaf9714f58f9d243a4965f30d5e5953bb14778444d0b8afb1b0590fe830ca"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "45366e72a9b7cc5fd8e30dcd63152a585eefabb0f2309e86ee4a17dddb3bbb3b"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (effort low, new read-only session, no test run by the reviewer); the implementation is by a Claude Opus 5.6 subagent. Round 1 at ed9b2e751, base e7e67a921: pass, no finding. One round, within the ordinary limit, no extra round."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests written by an independent Claude (claude-opus-5-6) through tools/agent/claude-run.sh impl --phase test, in three passes, without a shell and without the implementation; type-checked, formatted and committed by the main session. Reviewed by Codex through tools/agent/codex-run.sh (review type spec-test, effort low), read only, no test run by the reviewer. Round 1 at d840d6fbe: fail, six S1, all missing cases (permission before the multipart body, one audit row per repeated upload, store failure, zero-size JPEG, SVG artwork kept, nothing left after an SVG refusal). The third writing pass added them. Round 2 at c88100058: pass, the six S1 closed, no new finding. Both rounds are within the ordinary limit, no extra round. The branch was rebased after round 2: c88100058 is now 9e434efe4, with the same text in the rule test files of this task. The ledger declares no modify_existing, red_exempt, renames or expected_values."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "5f1154dfb34a004dc42cc36c0637ca696bafab9b",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

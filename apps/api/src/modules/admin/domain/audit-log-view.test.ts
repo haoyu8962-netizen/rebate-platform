@@ -666,6 +666,15 @@ const REST: readonly Rest[] = [
     permission: 'content.page',
     id: SHA256,
   },
+  // content/application/image-asset-uploader.ts (upload; target sha256)
+  // → content/http/admin/image-assets.controller.ts (content.page for both purposes)
+  {
+    action: 'image_asset_upload',
+    prefix: null,
+    targetType: 'image_asset',
+    permission: 'content.page',
+    id: SHA256,
+  },
   // content/application/platform-icon-writer.ts:406 (create) / :276 (register) / :440
   // (transitionAction :461–:463, from publish :325 and restore :347; target :230)
   // → content/http/admin/platform-icons.controller.ts:112 / :162 / :181 (publish, rollback) / :200
@@ -783,7 +792,7 @@ it('[AC-B1-34w] each action registered by B1-34w derives its object and point, a
     }
   }
   const actions = new Set(REST.map((row) => row.action));
-  expect(actions.size).toBe(44);
+  expect(actions.size).toBe(45);
   for (const action of actions) expect(REGISTERED_AUDIT_ACTIONS.has(action), action).toBe(true);
 });
 

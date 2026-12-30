@@ -18893,6 +18893,132 @@ paths:
                   $ref: '#/components/examples/AdminTokenExpired'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /admin/v1/image-assets/{purpose}:
+    post:
+      operationId: adminUploadImageAsset
+      tags:
+        - admin-content
+      summary: Upload an operations picture or icon
+      description: |
+        Permission point `content.page`, no step-up (BR-TEXT-28 细则「权限与日志」); the permission is
+        checked before `purpose` and the body.
+        `multipart/form-data` with one part `file`. The server checks the file for the `purpose` in
+        the path and stores it in the OSS media bucket under its content SHA-256: the same content
+        uploaded again returns the same `url`. The upload changes no page version; the console
+        writes `url` into the page draft. Each upload writes one audit record.
+        `purpose=page_image` (banners and other operations pictures): PNG or JPEG, at most 1000000
+        bytes, both sides 1 to 4096 px. `purpose=page_icon` (icon grid and 「我的 · 更多服务」 icons,
+        BR-TEXT-30 细则「图标」): at most 102400 bytes, a PNG of exactly 120 × 120 px or an SVG. An
+        SVG is cleaned as in adminUploadPlatformIcon; `sha256`, `bytes` and `url` are those of the
+        cleaned file, and `width` and `height` are left out. The type is judged by the file content,
+        never by its name or declared type. Rejections are 20001 with `data.fields=[file]`
+        (`[purpose]` for another purpose) and, for a file that was read, an admin-only `data.reason`
+        (shown next to the field with admin text, not in the user dictionary): `format` (a type the
+        purpose does not take, or a file that cannot be parsed), `too_large` (above the size limit),
+        `dimensions` (sides outside the purpose's range) and `svg_unconvertible` (style sheet,
+        external reference or conversion limit hit, as `icon_svg_unconvertible` there). A request
+        body above the global limit stays 413 with `data.fields=[body]`.
+      x-auth: admin
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - name: purpose
+          in: path
+          required: true
+          description: What the picture is for; another value → 20001 with data.fields=[purpose].
+          schema:
+            type: string
+            enum:
+              - page_image
+              - page_icon
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AdminImageAssetUploadRequest'
+      responses:
+        '200':
+          description: The stored file (the same url for the same content).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminImageAssetUploadResponse'
+              examples:
+                picture:
+                  summary: PNG or JPEG (with its size)
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      url: https://media.example.test/b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa.png
+                      sha256: b1d2c3e4f5a6978877665544332211ffeeddccbbaa99887766554433221100aa
+                      bytes: 153600
+                      width: 1053
+                      height: 360
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+                svg:
+                  summary: SVG icon (cleaned, without a size)
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      url: https://media.example.test/88e2cce43eeadb36ce19668116709ef3f6f44b7b364d4d23fd545d2af826e6da.svg
+                      sha256: 88e2cce43eeadb36ce19668116709ef3f6f44b7b364d4d23fd545d2af826e6da
+                      bytes: 4096
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '413':
+          description: Request body above the global limit (20001 with data.fields=[body]).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 20001
+                msg: 参数错误
+                data:
+                  fields:
+                    - body
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Rejected (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                purposeInvalid:
+                  $ref: '#/components/examples/AdminImageAssetPurposeInvalid'
+                formatInvalid:
+                  $ref: '#/components/examples/AdminImageAssetFormatInvalid'
+                tooLarge:
+                  $ref: '#/components/examples/AdminPopupAssetTooLarge'
+                dimensionsInvalid:
+                  $ref: '#/components/examples/AdminImageAssetDimensionsInvalid'
+                svgUnconvertible:
+                  $ref: '#/components/examples/AdminImageAssetSvgUnconvertible'
+                noPermission:
+                  $ref: '#/components/examples/AdminPermissionDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /admin/v1/pages/{page_key}:
     get:
       operationId: adminGetPageConfig
@@ -37036,6 +37162,45 @@ components:
             - file
           reason: external_ref
         trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetPurposeInvalid:
+      summary: 20001 purpose is not page_image / page_icon
+      value:
+        code: 20001
+        msg: 参数错误
+        data:
+          fields:
+            - purpose
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetFormatInvalid:
+      summary: 20001 a type the purpose does not take, or a file that cannot be parsed
+      value:
+        code: 20001
+        msg: 文件格式不符
+        data:
+          fields:
+            - file
+          reason: format
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetDimensionsInvalid:
+      summary: 20001 sides outside the purpose's range
+      value:
+        code: 20001
+        msg: 图片尺寸不符
+        data:
+          fields:
+            - file
+          reason: dimensions
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminImageAssetSvgUnconvertible:
+      summary: 20001 SVG with a style sheet, an external reference or over a conversion limit
+      value:
+        code: 20001
+        msg: SVG 无法转换，请换一份不含样式表或外部引用的文件，或改传 PNG
+        data:
+          fields:
+            - file
+          reason: svg_unconvertible
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminPageConfigConflict:
       summary: 20902 the page was changed by someone else (revision moved on)
       value:
@@ -50449,6 +50614,64 @@ components:
           oneOf:
             - $ref: '#/components/schemas/AdminPopupAssetLottie'
             - $ref: '#/components/schemas/AdminPopupAssetImage'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminImageAssetUploadRequest:
+      type: object
+      description: multipart/form-data body of an operations picture upload; one part `file`.
+      additionalProperties: false
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          description: The file as uploaded.
+    AdminImageAsset:
+      type: object
+      description: A stored operations picture; `width` and `height` are left out for an SVG.
+      additionalProperties: false
+      required:
+        - url
+        - sha256
+        - bytes
+      properties:
+        url:
+          $ref: '#/components/schemas/AdminPopupAssetUrl'
+        sha256:
+          $ref: '#/components/schemas/AdminPopupAssetSha256'
+        bytes:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Size of the stored file.
+        width:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 4096
+          description: Width in pixels.
+        height:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 4096
+          description: Height in pixels.
+    AdminImageAssetUploadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminImageAsset'
         trace_id:
           $ref: '#/components/schemas/TraceId'
     AdminPageConfigDraftRequest:
