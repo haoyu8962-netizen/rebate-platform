@@ -9,11 +9,21 @@ function isPlain(value: unknown): value is Plain {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The moment at `key` in milliseconds: `unset` when absent or null, NaN when it cannot be read. */
+/** Fraction digits 4 to 6: $defs/instant allows them and Date.parse drops them. */
+const MICRO_DIGITS = /\.\d{3}(\d{1,3})/;
+
+/** The moment at `key` in microseconds: `unset` when absent or null, NaN when it cannot be read. */
 export function momentOf(owner: Readonly<Plain>, key: string, unset: number): number {
   const value = owner[key];
   if (value === undefined || value === null) return unset;
-  return typeof value === 'string' ? Date.parse(value) : Number.NaN;
+  if (typeof value !== 'string') return Number.NaN;
+  const micros = MICRO_DIGITS.exec(value)?.[1] ?? '';
+  return Date.parse(value) * 1000 + Number(micros.padEnd(3, '0'));
+}
+
+/** Where a section keeps its configured entries: a static notice_bar in props, others in data_source. */
+export function entriesHolder(section: Readonly<Plain>): 'props' | 'data_source' {
+  return section['type'] === 'notice_bar' ? 'props' : 'data_source';
 }
 
 function inRange(owner: Readonly<Plain>, now: number): boolean {
@@ -40,9 +50,9 @@ function entriesAt(entries: readonly unknown[], now: number): unknown[] {
  * configured with no entries (`items: []`, a display-only popup) is judged by its own range only.
  */
 export function sectionAt(section: Plain, now: Date): Plain | null {
-  const at = now.getTime();
+  const at = now.getTime() * 1000;
   if (!inRange(section, at)) return null;
-  const holder = section['type'] === 'notice_bar' ? 'props' : 'data_source';
+  const holder = entriesHolder(section);
   const owner = section[holder];
   if (!isPlain(owner) || !Array.isArray(owner['items'])) return section;
   const items = entriesAt(owner['items'], at);

@@ -43,12 +43,12 @@ interface ServedVersion {
   readonly sections: PageVersion['sections'];
 }
 
-/** BR-TEXT-28 / BR-TEXT-17: the search page's top banner carries the promotion label. */
+/** BR-TEXT-28 / BR-TEXT-17: the label of the search page's top banner, whatever is stored. */
 const SEARCH_AD_LABEL = '推广';
 
 function labelled(pageKey: string, section: Record<string, unknown>): Record<string, unknown> {
   if (pageKey !== 'search' || section['type'] !== 'banner') return section;
-  return { ...section, ad_label: section['ad_label'] ?? SEARCH_AD_LABEL };
+  return { ...section, ad_label: SEARCH_AD_LABEL };
 }
 
 function cacheKey(...parts: readonly (string | number)[]): string {

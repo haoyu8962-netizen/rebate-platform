@@ -54,3 +54,13 @@ it('[AC-B1-36#u4] 徽标到期只去掉徽标、条目保留，且不改传入�
   expect(sectionAt(section, NOW)).toEqual(grid([{ title: 'a' }, items[1]]));
   expect(section).toEqual(before);
 });
+
+it.each([
+  ['还差 100 微秒到开始', { start_at: at('12:00:00.000100') }, false],
+  ['还差 100 微秒到结束', { end_at: at('12:00:00.0001') }, true],
+  ['开始时刻早 1 微秒', { start_at: at('11:59:59.999999') }, true],
+  ['结束时刻早 1 微秒', { end_at: at('11:59:59.999999') }, false],
+])('[AC-B1-36#u31] 下发过滤按微秒比较：%s', (_label, range, live) => {
+  const section = grid([{ title: 'a' }], range);
+  expect(sectionAt(section, NOW)).toEqual(live ? section : null);
+});

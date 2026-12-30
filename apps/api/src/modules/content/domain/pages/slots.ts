@@ -1,11 +1,11 @@
 // B1-36: the page save / publish rules contracts/home-schema.json cannot express (BR-TEXT-28～30;
 // contract adminCreatePageConfigVersion), as data.fields paths. On every page: start before end, an
-// entry's range inside its section's range, badge texts free of banned words. On me and search also
-// every jump target: a route of contracts/routes.json open from inside the App, with params that
+// entry's range inside its section's range (a static notice_bar's entries are its props.items),
+// badge texts free of banned words and not a number. On me and search also every jump target: a route of contracts/routes.json open from inside the App, with params that
 // route takes, WebPage only to a whitelisted origin; and an icon address that is the media address
 // of its digest. ExternalPage and the core entries are refused by the schema ($defs/in_app_target).
 // Pure: the caller supplies the tables. Wrong shapes are left to the schema.
-import { momentOf } from './time-window.ts';
+import { entriesHolder, momentOf } from './time-window.ts';
 
 export interface SlotTargetRules {
   readonly routes: {
@@ -37,10 +37,13 @@ function isPlain(value: unknown): value is Plain {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** An end that `owner` leaves out is `outer`'s (BR-TEXT-29); only the ends it sets are reported. */
+/**
+ * An end that `owner` leaves out (or sets to null, a notice without an end) is `outer`'s
+ * (BR-TEXT-29); only the ends it sets are reported.
+ */
 function rangeFields(owner: Plain, path: string, outer: Range): string[] {
-  const hasStart = owner['start_at'] !== undefined;
-  const hasEnd = owner['end_at'] !== undefined;
+  const hasStart = (owner['start_at'] ?? null) !== null;
+  const hasEnd = (owner['end_at'] ?? null) !== null;
   if (!hasStart && !hasEnd) return [];
   const start = momentOf(owner, 'start_at', outer.start);
   const end = momentOf(owner, 'end_at', outer.end);
@@ -53,11 +56,19 @@ function rangeFields(owner: Plain, path: string, outer: Range): string[] {
   return fields;
 }
 
+/** Number badges come only from business data (BR-TEXT-29): 「9」「９９」「①」「9+」 are refused. */
+function isNumberText(text: string): boolean {
+  const plain = text.normalize('NFKC').replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, '');
+  return /^\p{Nd}+\+?$/u.test(plain);
+}
+
 function badgeFields(badge: unknown, path: string, rules: SlotRules): string[] {
   if (!isPlain(badge)) return [];
   const fields: string[] = [];
   const text = badge['text'];
-  if (typeof text === 'string' && !rules.textAllowed(text)) fields.push(`${path}.text`);
+  if (typeof text === 'string' && (isNumberText(text) || !rules.textAllowed(text))) {
+    fields.push(`${path}.text`);
+  }
   if (Number.isNaN(momentOf(badge, 'expire_at', Infinity))) fields.push(`${path}.expire_at`);
   return fields;
 }
@@ -101,11 +112,12 @@ export function slotFields(sections: unknown, rules: SlotRules): string[] {
     if (targets !== null && isPlain(props)) {
       fields.push(...targetFields(props['more_action'], `${path}.props.more_action`, targets));
     }
-    const source = section['data_source'];
-    if (!isPlain(source) || !Array.isArray(source['items'])) return fields;
-    source['items'].forEach((item: unknown, at) => {
+    const holder = entriesHolder(section);
+    const owner = section[holder];
+    if (!isPlain(owner) || !Array.isArray(owner['items'])) return fields;
+    owner['items'].forEach((item: unknown, at) => {
       if (!isPlain(item)) return;
-      const itemPath = `${path}.data_source.items.${at}`;
+      const itemPath = `${path}.${holder}.items.${at}`;
       fields.push(
         ...rangeFields(item, itemPath, outer),
         ...badgeFields(item['badge'], `${itemPath}.badge`, rules),

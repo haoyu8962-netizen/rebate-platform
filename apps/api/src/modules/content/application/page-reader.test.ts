@@ -291,3 +291,17 @@ it('[AC-B1-36#u25] search 的 banner 下发时带「推广」，首页 banner �
   ]);
   expect((await f.reader.read('a', 'home', null, guest))?.sections).toEqual([banner]);
 });
+
+it.each(['精选', '广告', null])(
+  '[AC-B1-36#u32] search 的 banner 存的标识是 %j 也下发「推广」',
+  async (label) => {
+    const banner = { id: 'b', type: 'banner', ad_label: label };
+    const f = fixture(
+      { 'a|search': { currentVersion: 1, grayVersion: null, grayPercent: 0 } },
+      { 'a|search|1': { status: 'published', sections: [banner] } },
+    );
+    expect((await f.reader.read('a', 'search', null, guest))?.sections).toEqual([
+      { ...banner, ad_label: '推广' },
+    ]);
+  },
+);

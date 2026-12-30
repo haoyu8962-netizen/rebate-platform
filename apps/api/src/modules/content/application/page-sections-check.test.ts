@@ -169,3 +169,49 @@ it('[AC-B1-36#u21] 图标地址必须是摘要对应的媒体地址；徽标禁�
   };
   expect(slotCheck([grid], true)).toContain('sections.0.data_source.items.0.badge.text');
 });
+
+it('[AC-B1-36#u33] 契约放得过的数字徽标与越界公告条，页面校验（保存与发布共用）仍拒', () => {
+  const grid = (text: string) => {
+    const [section] = more({ route: 'Help' });
+    const items = section?.data_source.items.map((item) => ({
+      ...item,
+      badge: { kind: 'text', text },
+    }));
+    return [{ ...section, data_source: { kind: 'static', items } }];
+  };
+  expect(slotCheck(grid('99'), true, slotPage('me'))).toEqual([
+    'sections.0.data_source.items.0.badge.text',
+  ]);
+  expect(slotCheck(grid('新'), true, slotPage('me'))).toEqual([]);
+
+  const clock = (hour: string) => `2026-12-01T${hour}:00:00+08:00`;
+  const bar = (start: string, end: string | null) => [
+    {
+      id: 'notice',
+      type: 'notice_bar',
+      version: 1,
+      start_at: clock('10'),
+      end_at: clock('20'),
+      props: {
+        items: [
+          {
+            item_id: 'notice_1',
+            content_version: 1,
+            text: '客服时间调整',
+            target: null,
+            closable: true,
+            start_at: clock(start),
+            end_at: end === null ? null : clock(end),
+          },
+        ],
+      },
+      data_source: { kind: 'static' },
+    },
+  ];
+  expect(slotCheck(bar('09', '21'), true)).toEqual([
+    'sections.0.props.items.0.start_at',
+    'sections.0.props.items.0.end_at',
+  ]);
+  expect(slotCheck(bar('10', '20'), true)).toEqual([]);
+  expect(slotCheck(bar('11', null), true)).toEqual([]);
+});
