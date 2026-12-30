@@ -3,9 +3,7 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { expect } from 'vitest';
 import { v4 } from '../admin-commission-rules/fixtures.ts';
 import {
-  action,
   actions,
-  click,
   copy,
   disabled,
   expectNoStepUp,
@@ -30,9 +28,14 @@ export function editable(name: string, value: string) {
   expect(disabled(input) || input.readOnly, name).toBe(false);
 }
 
-export function saveButton() {
-  return action(main(), '保存');
+export function noSaveButton() {
+  const buttons = within(main()).queryAllByRole('button', { name: /^保\s*存$/ });
+  expect(buttons).toHaveLength(0);
+  return buttons;
 }
+
+// 仅为 access.test.ts 保留旧别名，saveButton 实际断言没有保存按钮，submit 只触发失焦。
+export { noSaveButton as saveButton, blur as submit };
 
 export function toggle() {
   const name = '间推（直推上级的上级）';
@@ -44,30 +47,41 @@ export function toggle() {
 
 export async function open(server = rulesServer(), browser = false) {
   await mount(server, { browser });
-  // 主干列表没有这个输入框。先在查询结果上断言，避免对空节点操作或等到超时。
   field();
-  saveButton();
+  noSaveButton();
   return server;
 }
 
-export async function fill(value: string, name = OWN) {
+export async function change(value: string, name = OWN) {
   const input = field(name);
   await act(async () => {
+    input.focus();
     fireEvent.change(input, { target: { value } });
-    fireEvent.blur(input);
   });
 }
 
-export async function submit() {
-  const button = saveButton();
-  expect(disabled(button)).toBe(false);
-  await click(button);
+export async function blur(name = OWN) {
+  await act(async () => {
+    const input = field(name);
+    if (input === document.activeElement) input.blur();
+    else fireEvent.blur(input);
+  });
+}
+
+export async function fill(value: string, name = OWN) {
+  await change(value, name);
+  await blur(name);
+}
+
+export async function fillPair(first: string, second: string, other: string, name = OWN) {
+  await fill('', other);
+  await fill(first, name);
+  await fill(second, other);
 }
 
 export async function changeAndSave(server: RulesServer, value = '34.56') {
   await open(server);
   await fill(value);
-  await submit();
 }
 
 export function expectPlainWrites(server: RulesServer) {
@@ -88,7 +102,7 @@ export async function saved(server: RulesServer, own = 3456) {
     expect(records('正在用')).toHaveLength(1);
     expect(records('还没到时间')).toHaveLength(0);
     expect(records('以前用的')).toHaveLength(server.published().length - 1);
-    expect(disabled(saveButton())).toBe(true);
+    noSaveButton();
   });
   expectPlainWrites(server);
 }
@@ -109,12 +123,26 @@ export async function cleaned(server: RulesServer) {
   });
 }
 
-export async function blocked(server: RulesServer) {
-  const before = server.writes();
-  const save = saveButton();
-  expect(disabled(save)).toBe(true);
-  await click(save);
-  expect(server.writes()).toEqual(before);
+// 真实等待，覆盖输入停顿后才触发的延迟保存。
+export async function pauseTyping() {
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+  });
+}
+
+export async function noWrites(server: RulesServer, before = 0) {
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(server.writes()).toHaveLength(before);
+}
+
+export function locked() {
+  field();
+  for (const input of main().querySelectorAll('input')) {
+    expect(disabled(input) || input.readOnly).toBe(true);
+  }
+  expect(disabled(toggle())).toBe(true);
 }
 
 // 以同一条记录中的【查看】和状态配对，不依赖版本号格式或列的顺序。
