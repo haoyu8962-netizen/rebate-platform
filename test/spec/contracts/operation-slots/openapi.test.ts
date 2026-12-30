@@ -103,15 +103,15 @@ it('[AC-CT-27#14] 有关键词直达（search.keyword_routes）的后台增改�
   }
 });
 
-it('[AC-CT-27#15] 新的热词与直达后台接口登记为 planned（由 B1-36 实现），并进了生成的 planned 清单；用户侧 getSearchHotWords 不变', () => {
+it('[AC-CT-27#15] 热词与直达后台接口已由 B1-36 实现：不再登记为 planned，也不在生成的 planned 清单；用户侧 getSearchHotWords 不变', () => {
   const doc = openapi();
   const ops = [...adminWritesAbout(doc, HOT_WORDS), ...adminWritesAbout(doc, KEYWORD_ROUTES)];
   expect(ops.map(label), '热词与直达的后台写操作').not.toEqual([]);
   for (const operation of ops) {
     const id = text(operation.op['operationId'], `${label(operation)}.operationId`);
-    expect(operation.op['x-implementation'], `${id} x-implementation`).toBe('planned');
-    expect(plannedOperations.has(id), `planned-operations.gen.ts 含 ${id}（重跑 codegen）`).toBe(
-      true,
+    expect(operation.op['x-implementation'], `${id} x-implementation`).toBeUndefined();
+    expect(plannedOperations.has(id), `planned-operations.gen.ts 不含 ${id}（重跑 codegen）`).toBe(
+      false,
     );
   }
   const paths = object(doc['paths'], 'paths');

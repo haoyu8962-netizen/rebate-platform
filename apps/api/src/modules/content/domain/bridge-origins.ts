@@ -85,6 +85,14 @@ export function h5Origin(h5BaseUrl: unknown): string | null {
   return url.origin;
 }
 
+/**
+ * The https origin a WebPage target opens (B1-36, BR-TEXT-30), or null when `url` does not parse as
+ * an https URL without credentials, or holds white space or a backslash (URL parsers differ there).
+ */
+export function webPageOrigin(url: unknown): string | null {
+  return typeof url === 'string' && !/[\s\\]/.test(url) ? h5Origin(url) : null;
+}
+
 function originsOf(value: unknown): readonly unknown[] | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const origins = (value as { origins?: unknown }).origins;

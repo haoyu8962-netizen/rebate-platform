@@ -8,6 +8,9 @@
 // so the transaction rolls back, a first save's new row included.
 // Saved sections are never changed; publish re-runs the save checks on the stored sections, with
 // switch external_page.union_host_block read inside the transaction (not cached, F4).
+// B1-36: me and search are checked with their page_key and the app's h5_base_url and bridge_origins,
+// read by one query inside the same transaction (BR-TEXT-28, BR-TEXT-30). A due schedule takes
+// effect without being checked again (F1-09p#19).
 // Permission checks are the controller's guard; app and admin come from the guard's actor.
 //
 // F1-09p scheduled publish (编排者裁定 9.2): publish with publish_at writes the page's one pending
@@ -18,6 +21,7 @@
 // refused write rolls that back too; the reads apply it on the fly (../domain/pages/schedule.ts).
 import type { Schema } from '@couli/contracts-ts';
 import type { AuditInput, Clock } from '../../platform/index.ts';
+import { BRIDGE_ORIGINS_KEY } from '../domain/bridge-origins.ts';
 import {
   type PageVersionTransition,
   canChangePageVersion,
@@ -92,6 +96,12 @@ export interface PageConfigReads {
 export interface PageConfigTx extends PageConfigReads {
   /** Raw value of config_items external_page.union_host_block (undefined = no row), unbuffered. */
   unionHostBlock(appId: string): Promise<unknown>;
+  /**
+   * B1-36: the raw values of the named config_items, all from one statement; a missing row is
+   * absent. Optional only for fakes that never save me or search: without it those have no
+   * whitelist, so a WebPage target is refused.
+   */
+  configValues?(appId: string, keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
   /** INSERT … ON CONFLICT DO NOTHING of a revision-0 page row. */
   ensurePage(appId: string, key: string, at: Date): Promise<void>;
   lock(appId: string, key: string): Promise<PageRow | undefined>;
@@ -141,8 +151,25 @@ export interface PageConfigStore extends PageConfigReads {
   transaction<T>(work: (tx: PageConfigTx) => Promise<T>): Promise<T>;
 }
 
-/** Save / publish checks of a page's sections (home-schema shape + F1-09c), [] when valid. */
-export type PageSectionsCheck = (sections: unknown, unionHostBlock: boolean) => readonly string[];
+/** B1-36: a page made of operation slots only (me, search), with the values its checks read. */
+export interface SlotPage {
+  readonly key: string;
+  readonly h5BaseUrl: unknown;
+  readonly bridgeOrigins: unknown;
+}
+
+const SLOT_PAGES: ReadonlySet<string> = new Set(['me', 'search']);
+const H5_BASE_URL_KEY = 'h5_base_url';
+
+/**
+ * Save / publish checks of a page's sections (home-schema shape + F1-09c), [] when valid. `page`
+ * is given for me and search only (B1-36).
+ */
+export type PageSectionsCheck = (
+  sections: unknown,
+  unionHostBlock: boolean,
+  page?: SlotPage,
+) => readonly string[];
 
 export class PageFieldsError extends Error {
   readonly fields: readonly string[];
@@ -334,7 +361,7 @@ export class PageConfigAdmin {
       if (!normalized.ok) throw new PageFieldsError(normalized.fields);
       const sections = normalized.sections as typeof body.sections;
       // Sections depend only on the request: checked before the page row is touched (F1).
-      this.#validate(sections, await tx.unionHostBlock(actor.appId));
+      await this.#validate(tx, actor.appId, key, sections);
       const at = this.#clock.now();
       await tx.ensurePage(actor.appId, key, at);
       const locked = await tx.lock(actor.appId, key);
@@ -383,7 +410,7 @@ export class PageConfigAdmin {
       if (row.currentVersion === null && body.gray_percent !== 100) {
         throw new PageFieldsError(['gray_percent']);
       }
-      this.#validate(target.sections, await tx.unionHostBlock(actor.appId));
+      await this.#validate(tx, actor.appId, key, target.sections);
       const at = this.#clock.now();
       if (body.publish_at !== undefined) {
         const due = instantOf(at, body.publish_at);
@@ -547,9 +574,20 @@ export class PageConfigAdmin {
     });
   }
 
-  #validate(sections: unknown, switchValue: unknown): void {
+  async #validate(tx: PageConfigTx, appId: string, key: string, sections: unknown): Promise<void> {
     // Missing or any value other than boolean false keeps the block on (F1-02c 裁定 8 口径).
-    const fields = this.#check(sections, switchValue !== false);
+    const block = (await tx.unionHostBlock(appId)) !== false;
+    let fields: readonly string[];
+    if (SLOT_PAGES.has(key)) {
+      const values = await tx.configValues?.(appId, [H5_BASE_URL_KEY, BRIDGE_ORIGINS_KEY]);
+      fields = this.#check(sections, block, {
+        key,
+        h5BaseUrl: values?.get(H5_BASE_URL_KEY),
+        bridgeOrigins: values?.get(BRIDGE_ORIGINS_KEY),
+      });
+    } else {
+      fields = this.#check(sections, block);
+    }
     if (fields.length > 0) throw new PageFieldsError(fields);
   }
 }
