@@ -1,0 +1,52 @@
+{
+  "task": "CT-06spectime",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "927ee0799218e481c585d8c4c838b8df98917954",
+  "red_tests": [],
+  "risk_note": "Job time limit of verify-spec-1 / -2 / -3 only: 30 -> 45 minutes, and the two tests that spell the number (one frozen, declared in modify_existing). Shards, commands, triggers and pass conditions are unchanged. Owner approval: ops/approvals.yaml 311 (2026-12-30).",
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer). Round 1: pass, before the frozen test was found to spell 30. Round 2, for that test: pass, no finding; the modify_existing entry confirmed."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "b678bc216ef591511e9fb7b01c48cb352a79499a",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/ci/self-hosted-route/routing.test.ts",
+      "test": "[AC-CT-06zzzzzzzp#1] ci.yml fixes runner placement and preserves timeouts",
+      "reason": "ruling_correction",
+      "overturned": "D10-3546",
+      "basis": "规划/11 §3.2",
+      "before": "it('[AC-CT-06zzzzzzzp#1] ci.yml fixes runner placement and preserves timeouts', () => {\n  const workflow = readFileSync(join(ROOT, CI_FILE), 'utf8');\n  const jobsText = (workflow.split('\\njobs:\\n')[1] ?? '').split(/^[\\w-]+:/m)[0] ?? '';\n  const jobs = new Map(\n    jobsText.split(/^(?= {2}[\\w-]+:[ \\t]*(?:#.*)?$)/m).flatMap((body) => {\n      const id = /^ {2}([\\w-]+):/.exec(body)?.[1];\n      return id === undefined ? [] : [[id, body] as const];\n    }),\n  );\n\n  expect.soft(SELF_HOSTED_ROUTE).toBe(ROUTE);\n  expect.soft(SELF_HOSTED_JOBS).toEqual({ 'ci.yml': ROUTED_JOBS });\n  for (const id of [...ROUTED_JOBS, ...REQUIRED_HOSTED_JOBS]) {\n    expect.soft(jobs.has(id), `${id} exists in ci.yml`).toBe(true);\n  }\n  for (const [id, body] of jobs) {\n    const routed = ROUTED_JOBS.includes(id);\n    const runnerLines = body.match(/^ {4}runs-on:.*$/gm);\n    expect.soft(runnerLines, `${id} runner`).toEqual([`    runs-on: ${routed ? ROUTE : HOSTED}`]);\n    if (routed) {\n      const minutes = SPEC_JOBS.includes(id) ? 30 : 40;\n      const timeoutLines = body.match(/^ {4}timeout-minutes:.*$/gm);\n      expect.soft(timeoutLines, `${id} timeout`).toEqual([`    timeout-minutes: ${minutes}`]);\n    }\n  }\n  expect(checkWorkflows(ROOT)).toEqual([]);\n});",
+      "after": "it('[AC-CT-06zzzzzzzp#1] ci.yml fixes runner placement and preserves timeouts', () => {\n  const workflow = readFileSync(join(ROOT, CI_FILE), 'utf8');\n  const jobsText = (workflow.split('\\njobs:\\n')[1] ?? '').split(/^[\\w-]+:/m)[0] ?? '';\n  const jobs = new Map(\n    jobsText.split(/^(?= {2}[\\w-]+:[ \\t]*(?:#.*)?$)/m).flatMap((body) => {\n      const id = /^ {2}([\\w-]+):/.exec(body)?.[1];\n      return id === undefined ? [] : [[id, body] as const];\n    }),\n  );\n\n  expect.soft(SELF_HOSTED_ROUTE).toBe(ROUTE);\n  expect.soft(SELF_HOSTED_JOBS).toEqual({ 'ci.yml': ROUTED_JOBS });\n  for (const id of [...ROUTED_JOBS, ...REQUIRED_HOSTED_JOBS]) {\n    expect.soft(jobs.has(id), `${id} exists in ci.yml`).toBe(true);\n  }\n  for (const [id, body] of jobs) {\n    const routed = ROUTED_JOBS.includes(id);\n    const runnerLines = body.match(/^ {4}runs-on:.*$/gm);\n    expect.soft(runnerLines, `${id} runner`).toEqual([`    runs-on: ${routed ? ROUTE : HOSTED}`]);\n    if (routed) {\n      const minutes = SPEC_JOBS.includes(id) ? 45 : 40;\n      const timeoutLines = body.match(/^ {4}timeout-minutes:.*$/gm);\n      expect.soft(timeoutLines, `${id} timeout`).toEqual([`    timeout-minutes: ${minutes}`]);\n    }\n  }\n  expect(checkWorkflows(ROOT)).toEqual([]);\n});",
+      "mutation": [
+        {
+          "mutant": ".github/workflows/ci.yml put back to main (30 minutes for the three spec shards), the changed test kept: the test turns red at verify-spec-1, -2 and -3",
+          "result": "killed"
+        }
+      ],
+      "note": "The number was changed by a fresh Claude subagent that took no part in the implementation (one line, 30 to 45). Run locally: the file is green with the new limit (5 tests), red with the old one."
+    }
+  ]
+}
