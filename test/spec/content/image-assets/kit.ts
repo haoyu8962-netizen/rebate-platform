@@ -7,10 +7,18 @@ import {
 import { createValidatorCompiler } from '../../../../apps/api/src/modules/platform/validation/index.ts';
 import { grant, seed } from '../../admin/accounts/kit.ts';
 import { fixture, signedIn, type Harness, type Response } from '../../admin/auth/kit.ts';
-import { CONTENT_TYPE, filePart, multipart } from '../../platform/multipart/http-kit.ts';
+import {
+  CONTENT_TYPE,
+  filePart as sharedFilePart,
+  multipart,
+} from '../../platform/multipart/http-kit.ts';
 import { contract, snapshot } from '../pages-admin/kit.ts';
 
-export { contract, filePart, multipart, snapshot };
+export { contract, multipart, snapshot };
+/** The shared helper's parameter type is inferred from its default; the copy accepts any Buffer. */
+export function filePart(bytes: Buffer, name = 'file') {
+  return sharedFilePart(Buffer.from(bytes), name);
+}
 export const PREFIX = '/admin/v1/image-assets';
 export const ROUTE = `${PREFIX}/{purpose}`;
 export const ACTION = 'image_asset_upload';
