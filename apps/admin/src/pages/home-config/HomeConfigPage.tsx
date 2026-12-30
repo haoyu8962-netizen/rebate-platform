@@ -50,6 +50,7 @@ import {
   type VersionList,
   type VersionSummary,
 } from './model.ts';
+import { SearchWordsView } from './search-words/index.ts';
 import { SLOT_PAGES, positionOf } from './slots/slots.ts';
 import { useSlots } from './slots/useSlots.tsx';
 
@@ -136,7 +137,7 @@ export function HomeConfigPage({
   const [blocksStale, setBlocksStale] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
-  const [view, setView] = useState<'editor' | 'history'>('editor');
+  const [view, setView] = useState<'editor' | 'history' | 'searchWords'>('editor');
   const [versions, setVersions] = useState<VersionsState>(EMPTY_VERSIONS);
   const [detail, setDetail] = useState<VersionDetailState | null>(null);
   const [dialog, setDialog] = useState<Dialog>();
@@ -558,6 +559,12 @@ export function HomeConfigPage({
     void loadVersions(pageKey, 1);
   };
 
+  const openSearchWords = () => {
+    if (writingRef.current) return;
+    setNotice(undefined);
+    setView('searchWords');
+  };
+
   const viewVersion = (version: number) => {
     const sequence = ++detailSequence.current;
     setDetail({ version, status: 'loading' });
@@ -743,10 +750,13 @@ export function HomeConfigPage({
           onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
           onCampaigns={openCampaigns}
+          onSearchWords={openSearchWords}
           onCancelSchedule={cancelSchedule}
           blockActions={slots.rowActions}
           addBlock={slots.add}
         />
+      ) : view === 'searchWords' ? (
+        <SearchWordsView onBack={() => setView('editor')} />
       ) : (
         <HistoryView
           pageKey={pageKey}

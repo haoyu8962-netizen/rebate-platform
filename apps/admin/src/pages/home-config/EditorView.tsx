@@ -21,6 +21,7 @@ import {
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { searchWordsTexts } from '../../texts/search.ts';
 import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
@@ -64,6 +65,7 @@ export interface EditorViewProps {
   readonly onClosePreview: () => void;
   readonly onHistory: () => void;
   readonly onCampaigns: () => void;
+  readonly onSearchWords: () => void;
   readonly onCancelSchedule: () => void;
   /** Edit, move and delete of the listed block. */
   readonly blockActions: (index: number) => ReactNode;
@@ -133,6 +135,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           <>
             <Button disabled={props.busy} onClick={props.onCampaigns}>
               {t.actions.campaigns}
+            </Button>
+            <Button disabled={locked} onClick={props.onSearchWords}>
+              {searchWordsTexts.title}
             </Button>
             <Button
               icon={<HistoryOutlined aria-hidden />}
