@@ -1,6 +1,6 @@
 id: F1-10p
 repo: rebate-platform
-title: 后台组件单测（apps/admin，jsdom）单条超时由 Vitest 默认 5 秒提到 15 秒：线上机器慢时筛选卡单测偶发超时（flake）
+title: 后台组件单测（apps/admin，jsdom）单条超时由 Vitest 默认 5 秒提到 30 秒：线上机器慢时单测偶发超时（flake）
 type: test-change
 # 2026-12-29 入账，偶发登记（规划/11 §3.2「不许重跑到绿」要求先登记再重跑）。
 # 现象：#1430（纯改名热修，只改一个迁移文件名）的 verify-unit，运行 52536492976、作业 162543230541：
@@ -10,11 +10,18 @@ type: test-change
 # 重现（macOS，在 apps/admin 下，限到低优先级并把上限按比例调低）：
 #   taskpolicy -b ../../node_modules/.bin/vitest run src/components/filter-card/filter-card.test.tsx --maxWorkers=1 --testTimeout=1000
 #   → 同一条以 Test timed out 失败（1278 毫秒），没有断言失败；同样限速、用默认 5 秒时 7 条全过。
-# 做：只在 apps/admin/vitest.config.ts 设 testTimeout 15 秒，与规则测试层（F1-06za，test/vitest.config.ts）一致。不改断言、不加重试、不动 vitest.shared.ts。
+# 又一次（2026-12-30）：主干 fcc29a690 的 verify-unit，运行 52688627063、作业 163059956474，同包 1150 条里 2 条超时，没有断言失败：
+#   src/pages/login/login-steps.test.tsx [AC-ADMUI-SH4-UNIT#1] 超过默认 5 秒；
+#   src/pages/adjustments/CreateDrawer.freeze.test.tsx [AC-ADMUI-FIX-adjustments#3] 超过它自己写的 20 秒（本机约 1 秒）。
+# 做：apps/admin/vitest.config.ts 设 testTimeout 30 秒；CreateDrawer.freeze.test.tsx 自带的 20 秒改成 60 秒，与同包其他 27 个文件一致。
+#   只改等待上限：不改断言、不加重试、不动 vitest.shared.ts。原写 15 秒，因上面第二条已超过 20 秒而放宽。
 refs: []
 refs_hash: {}
 deps: [F1-06za]
 paths:
+  - 'apps/admin/vitest.config.ts'
+  - 'apps/admin/src/pages/adjustments/CreateDrawer.freeze.test.tsx'
+protected_paths:
   - 'apps/admin/vitest.config.ts'
 impl: claude
 tester: none
