@@ -30,8 +30,6 @@ export const dashboardTexts = {
     empty: '没有可显示的待办',
     oldest: (time: string): string => `最早 ${time}`,
     separator: '，',
-    /** Instead of 「进入…」 on a card whose page is not built yet. */
-    unbuilt: '处理页还在开发',
     linkName: (title: string, count: string, destination: string): string =>
       `${title} ${count}，进入${destination}`,
     cards: {

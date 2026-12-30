@@ -23,6 +23,7 @@ const ME = {
   username: 'ops-yi',
   display_name: '运营乙',
   is_super: false,
+  verify_phone_masked: '138****5678',
   permissions: [],
 };
 
@@ -42,7 +43,13 @@ afterEach(() => {
   for (const api of apis.splice(0)) api.auth.dispose();
 });
 
-function setup(options: { next?: 'totp' | 'change_password'; list?: () => Response } = {}) {
+function setup(
+  options: {
+    next?: 'totp' | 'change_password';
+    list?: () => Response;
+    me?: Record<string, unknown>;
+  } = {},
+) {
   const calls: { path: string; authorization: string | null }[] = [];
   const values = new Map<string, string>();
   let now = NOW;
@@ -64,7 +71,7 @@ function setup(options: { next?: 'totp' | 'change_password'; list?: () => Respon
       case '/admin/v1/auth/totp':
         return Promise.resolve(ok(SESSION));
       case '/admin/v1/me/permissions':
-        return Promise.resolve(ok(ME));
+        return Promise.resolve(ok({ ...ME, ...options.me }));
       case '/admin/v1/admins':
         return Promise.resolve(options.list?.() ?? ok({ items: [], total: 0 }));
       default:
@@ -165,9 +172,17 @@ it('loadPermissions reads /me/permissions every time and returns the account and
     username: 'ops-yi',
     snapshot: { isSuper: false, permissions: [], stepUp: {} },
     displayName: '运营乙',
+    adminId: 'a',
+    verifyPhoneMasked: '138****5678',
   });
   await api.loadPermissions();
   expect(calls.filter((call) => call.path === '/admin/v1/me/permissions')).toHaveLength(2);
+});
+
+it('loadPermissions says totpUnbound only when the server sends it', async () => {
+  const { api } = setup({ me: { totp_unbound: true } });
+  await signIn(api);
+  await expect(api.loadPermissions()).resolves.toMatchObject({ totpUnbound: true });
 });
 
 const EXPORTS = { url: '/admin/v1/exports', method: 'get', query: { page: 1 } } as const;
@@ -217,4 +232,16 @@ it('[AC-F1-08cs-UNIT#10] the marker changes nothing in what is sent', async () =
   expect(plain?.input).toBe(`${BASE_URL}/admin/v1/exports?page=1`);
   expect(Object.keys(marked?.init ?? {})).toEqual(Object.keys(plain?.init ?? {}));
   expect(marked).toEqual(plain);
+});
+
+it('loadPermissions keeps step_up_waived only when the server says true', async () => {
+  for (const [sent, kept] of [
+    [true, { stepUpWaived: true }],
+    [false, {}],
+  ] as const) {
+    const { api } = setup({ me: { step_up_waived: sent } });
+    await signIn(api);
+    const loaded = await api.loadPermissions();
+    expect('stepUpWaived' in loaded ? { stepUpWaived: loaded.stepUpWaived } : {}).toEqual(kept);
+  }
 });

@@ -164,11 +164,13 @@ function isolate(layer: HTMLElement, root: HTMLElement | null): () => void {
  */
 export function StepUpModal(props: StepUpModalProps): ReactElement | null {
   if (!props.open) return null;
-  return <StepUpDialog {...props} />;
+  // The other method is another opening: its own empty code, countdown and focus.
+  return <StepUpDialog key={props.tier} {...props} />;
 }
 
 function StepUpDialog(props: StepUpModalProps): ReactElement {
   const { tier, operation, details, maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
+  const { alternative, sendOnOpen = false } = props;
   const clock = props.clock ?? monotonicNow;
   const copy = stepUpTexts[tier];
   const descriptionId = useId();
@@ -191,12 +193,15 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   const [invalid, setInvalid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  /** A code has gone out to the phone. */
+  const [sent, setSent] = useState(!sendOnOpen);
+  const [switching, setSwitching] = useState(false);
   // Countdowns are kept as deadlines on a monotonic clock (ms) and recomputed on every tick, so
   // a throttled or sleeping machine does not stretch them and a wall-clock jump cannot cut them.
   const [now, setNow] = useState(clock);
   // Resend interval after a successful send (60 s): an SMS 20003 lifts it, 42901 replaces it.
   const [resendAt, setResendAt] = useState(() =>
-    tier === 'sms' ? now + RESEND_INTERVAL_SECONDS * 1000 : 0,
+    tier === 'sms' && !sendOnOpen ? now + RESEND_INTERVAL_SECONDS * 1000 : 0,
   );
   // Server throttle from 42901 (Retry-After). Only ever extended: no later response shortens it.
   const [throttleAt, setThrottleAt] = useState(0);
@@ -388,8 +393,38 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     setResending(false);
     if (result.ok) {
       sendRoundRef.current += 1;
+      setSent(true);
       startInterval(RESEND_INTERVAL_SECONDS);
     } else applyFailure(result, 'resend', sendRoundRef.current);
+  }
+
+  const sendFirst = useEffectEvent(() => void resend());
+  useEffect(() => {
+    if (tier !== 'sms' || !sendOnOpen) return;
+    // Deferred, so an effect that is undone at once (StrictMode) sends nothing.
+    const timer = setTimeout(sendFirst, 0);
+    return () => clearTimeout(timer);
+  }, [tier, sendOnOpen]);
+
+  async function changeMethod(): Promise<void> {
+    if (alternative === undefined || switching || busyRef.current) return;
+    const generation = generationRef.current;
+    setSwitching(true);
+    setError(undefined);
+    let result: StepUpResult;
+    try {
+      result = await alternative.onSelect();
+    } catch {
+      result = { ok: false, code: 0 };
+    }
+    // Closed meanwhile, or already the other method's dialog.
+    if (generation !== generationRef.current) return;
+    setSwitching(false);
+    if (result.ok) return;
+    // Asking for the other method says nothing about the code typed here: no field is marked.
+    setError(
+      result.code === ERROR_TOO_FREQUENT ? stepUpTexts.errors.frequent : stepUpTexts.errors.generic,
+    );
   }
 
   const footer: ReactNode = [
@@ -444,7 +479,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
               {line}
             </Typography.Text>
           ))}
-          {tier === 'sms' ? (
+          {tier === 'sms' && alternative === undefined && !sendOnOpen ? (
             <Typography.Text type="secondary">{stepUpTexts.smsExplanation}</Typography.Text>
           ) : null}
         </Flex>
@@ -452,7 +487,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
           {tier === 'sms' ? (
             <Flex align="center" justify="space-between" gap="small" className="step-up-sent">
               <Typography.Text>
-                {stepUpTexts.smsSentTo}
+                {sent ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}
                 <Typography.Text strong className="step-up-phone">
                   {maskedPhone}
                 </Typography.Text>
@@ -480,6 +515,17 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
             inputRef={inputRef}
             onEnter={() => void submit()}
           />
+          {alternative === undefined ? null : (
+            <Button
+              type="link"
+              size="small"
+              autoInsertSpace={false}
+              disabled={submitting || switching}
+              onClick={() => void changeMethod()}
+            >
+              {alternative.label}
+            </Button>
+          )}
         </Flex>
       </Flex>
     </Modal>

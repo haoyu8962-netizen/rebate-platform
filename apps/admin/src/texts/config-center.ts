@@ -10,6 +10,7 @@ const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
 export const configCenterTexts = {
   title: '配置中心',
   history: '变更记录',
+  dictItems: '文案字典',
   object: '配置项',
   groups: {
     withdraw: '提现设置',

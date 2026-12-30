@@ -29,9 +29,9 @@ it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管�
     { method: 'GET', path: '/admin/v1/admins?page=1&page_size=20' },
   ]);
   expect(within(main).getByRole('heading', { name: '后台账号与权限' })).toBeTruthy();
-  const note = within(main).getByRole('note');
-  expect(note.matches('.ant-alert-info') || note.closest('.ant-alert-info') !== null).toBe(true);
-  expect(note.textContent?.trim()).not.toBe('');
+  // The page can write now: one way to add an account, and no "read only" note above the table.
+  expect(within(main).getAllByRole('button', { name: '新建账号' })).toHaveLength(1);
+  expect(within(main).queryByRole('note')).toBeNull();
   expect(
     within(table)
       .getAllByRole('columnheader')
@@ -75,9 +75,7 @@ it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管�
   for (const name of ['名称', '最近登录', '操作']) {
     expect(within(main).queryByRole('columnheader', { name })).toBeNull();
   }
-  expect(
-    within(main).queryByRole('button', { name: /新建账号|权限设置|停用|启用|查询|重置/ }),
-  ).toBeNull();
+  expect(within(main).queryByRole('button', { name: /权限设置|停用|启用|查询|重置/ })).toBeNull();
   expect(within(main).queryByRole('link', { name: /新建账号|权限设置|停用|启用/ })).toBeNull();
   expect(within(main).queryByRole('textbox')).toBeNull();
 });

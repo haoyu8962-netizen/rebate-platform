@@ -32,6 +32,7 @@ import {
   tablePreset,
   timeColumn,
 } from '../../components/table-preset/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useListAddress } from '../../layout/list-memory.tsx';
 import { useAdminTier } from '../../layout/viewport.ts';
 import { createAccessControl, type AccessControl } from '../../providers/access-control/index.ts';
@@ -54,6 +55,7 @@ import { plannedButtonProps, usePlanned } from '../../components/planned/index.t
 import { LevelChangeDialog, UserRelationsCard, useDialogSwitch } from './relations.ts';
 import { RiskTag } from './RiskTag.tsx';
 import { useRiskStateActions } from './RiskStateActions.tsx';
+import { AssistEntries } from './assist/AssistEntries.tsx';
 import { USER_TABS_ADDRESS, UserTabs } from './tabs/UserTabs.tsx';
 import { useUnionBindingActions } from './UnionBindingActions.tsx';
 
@@ -73,6 +75,8 @@ export interface UserDetailViewProps {
   readonly access?: AccessControl | undefined;
   readonly onBack: () => void;
   readonly onOpenUser: (userId: string) => void;
+  /** The console clock when left out. */
+  readonly clock?: MarkerClock | undefined;
 }
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden' | 'missing';
@@ -98,6 +102,7 @@ export function UserDetailView({
   access = NO_ACCESS,
   onBack,
   onOpenUser,
+  clock = CONSOLE_CLOCK,
 }: UserDetailViewProps): ReactElement {
   const getProvider = useDataProvider();
   // Read here, on the first render: by the time the tabs mount the list page has tidied the address.
@@ -291,6 +296,12 @@ export function UserDetailView({
             onCloseError={() => setRevealError(undefined)}
             onOpenUser={onOpenUser}
             onUserChange={setUser}
+            clock={clock}
+            onProfileChange={(next) => {
+              // The number shown in full may no longer be the bound one.
+              setPhone(undefined);
+              setUser(next);
+            }}
           />
         }
       />
@@ -339,6 +350,8 @@ interface DetailBodyProps {
   readonly onCloseError: () => void;
   readonly onOpenUser: (userId: string) => void;
   readonly onUserChange: (user: UserDetail) => void;
+  readonly clock: MarkerClock;
+  readonly onProfileChange: (user: UserDetail) => void;
 }
 
 /** Keeps the columns of the basic information about even: the cells size themselves by content. */
@@ -355,6 +368,8 @@ function DetailBody({
   onCloseError,
   onOpenUser,
   onUserChange,
+  clock,
+  onProfileChange,
 }: DetailBodyProps): ReactElement {
   const f = t.fields;
   const { token } = theme.useToken();
@@ -548,7 +563,12 @@ function DetailBody({
 
   return (
     <Flex vertical gap={16}>
-      <Card title={t.basicTitle}>
+      <Card
+        title={t.basicTitle}
+        extra={
+          <AssistEntries user={user} access={access} clock={clock} onUserChange={onProfileChange} />
+        }
+      >
         <Flex vertical gap={16}>
           {revealError === undefined ? null : (
             <Alert type="error" showIcon closable message={revealError} onClose={onCloseError} />

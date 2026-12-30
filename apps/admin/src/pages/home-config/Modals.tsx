@@ -5,11 +5,14 @@
 // while the write is under way, and a refused write shows its reason above the buttons. A changed
 // choice or percentage is not dropped by Esc, and 【取消】 and the X ask first.
 import { LoadingOutlined } from '@ant-design/icons';
-import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio } from 'antd';
+import { Alert, Button, Checkbox, Descriptions, Flex, Form, Input, Modal, Radio } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DayField } from '../../components/date-range/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { errorIdOf } from '../../components/filter-card/index.ts';
+import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
-import { checkGrayPercent } from './model.ts';
+import { beijingMinute, checkGrayPercent, scheduleTime, type PageSchedule } from './model.ts';
 
 interface DialogProps {
   /** Name of the page the write goes to. */
@@ -142,6 +145,7 @@ function PercentField({
 
 /** The gray percentage a publish starts from. */
 const FIRST_PERCENT = '10';
+const MINUTES = { format: 'HH:mm' } as const;
 
 export interface PublishModalProps extends DialogProps {
   readonly version: number;
@@ -149,13 +153,16 @@ export interface PublishModalProps extends DialogProps {
   readonly dirty: boolean;
   /** The fully released version; without one only 100 is accepted. */
   readonly current: number | null;
-  readonly onSubmit: (grayPercent: number) => void;
+  readonly clock: MarkerClock;
+  /** `publishAt` only for a scheduled publish. */
+  readonly onSubmit: (grayPercent: number, publishAt?: string) => void;
 }
 
 export function PublishModal({
   version,
   dirty,
   current,
+  clock,
   onSubmit,
   ...dialog
 }: PublishModalProps): ReactElement {
@@ -163,34 +170,36 @@ export function PublishModal({
   const [mode, setMode] = useState<'partial' | 'full'>(firstMode);
   const [percent, setPercent] = useState(FIRST_PERCENT);
   const [error, setError] = useState<string>();
+  const [timed, setTimed] = useState(false);
+  const [at, setAt] = useState('');
+  const [atError, setAtError] = useState<string>();
+  const atId = useId();
   const checked = checkGrayPercent(percent);
   const submit = () => {
-    if (mode === 'full') {
-      onSubmit(100);
-      return;
-    }
-    if (!checked.ok) {
-      setError(checked.message);
-      return;
-    }
-    setError(undefined);
-    onSubmit(checked.value);
+    const publishAt = timed ? scheduleTime(at, clock.now()) : undefined;
+    const badTime = timed && publishAt === undefined;
+    const badPercent = mode === 'partial' && !checked.ok;
+    setAtError(badTime ? t.publish.scheduleInvalid : undefined);
+    setError(mode === 'partial' && !checked.ok ? checked.message : undefined);
+    if (badTime || badPercent) return;
+    const share = mode === 'full' || !checked.ok ? 100 : checked.value;
+    if (publishAt === undefined) onSubmit(share);
+    else onSubmit(share, publishAt);
   };
+  const effect =
+    mode === 'full' || current === null
+      ? t.publish.fullEffect(version)
+      : t.publish.grayEffect(version, checked.ok ? checked.value : null, current);
   return (
     <Frame
       {...dialog}
       title={t.publish.title(version)}
-      submit={t.publish.submit}
-      changed={mode !== firstMode || percent !== FIRST_PERCENT}
+      submit={timed ? t.publish.scheduleSubmit : t.publish.submit}
+      changed={mode !== firstMode || percent !== FIRST_PERCENT || timed}
       onSubmit={submit}
       facts={[
         [t.confirm.current, current === null ? t.history.none : t.version(current)],
-        [
-          t.confirm.effect,
-          mode === 'full' || current === null
-            ? t.publish.fullEffect(version)
-            : t.publish.grayEffect(version, checked.ok ? checked.value : null, current),
-        ],
+        [t.confirm.effect, timed && at !== '' ? t.publish.scheduleEffect(at, effect) : effect],
       ]}
     >
       {dirty ? (
@@ -229,6 +238,38 @@ export function PublishModal({
                 setError(undefined);
               }}
             />
+          ) : null}
+          <Checkbox
+            checked={timed}
+            disabled={dialog.writing}
+            onChange={(event) => {
+              setTimed(event.target.checked);
+              setAtError(undefined);
+            }}
+          >
+            {t.publish.schedule}
+          </Checkbox>
+          {timed ? (
+            <Form.Item
+              label={t.publish.scheduleAt}
+              htmlFor={atId}
+              validateStatus={atError === undefined ? '' : 'error'}
+              help={<span id={errorIdOf(atId)}>{atError ?? t.publish.scheduleHint}</span>}
+              style={{ marginBottom: 0 }}
+            >
+              <DayField
+                id={atId}
+                placeholder={t.publish.schedulePlaceholder}
+                showTime={MINUTES}
+                value={at}
+                disabled={dialog.writing}
+                describedBy={errorIdOf(atId)}
+                onChange={(value) => {
+                  setAt(value);
+                  setAtError(undefined);
+                }}
+              />
+            </Form.Item>
           ) : null}
         </Flex>
       </Form>
@@ -298,4 +339,60 @@ export interface ConfirmActionModalProps extends DialogProps {
 
 export function ConfirmActionModal({ effect, ...frame }: ConfirmActionModalProps): ReactElement {
   return <Frame {...frame} facts={[[t.confirm.effect, effect]]} />;
+}
+
+export interface CancelScheduleModalProps extends DialogProps {
+  readonly schedule: PageSchedule;
+  readonly onSubmit: () => void;
+}
+
+export function CancelScheduleModal({
+  schedule,
+  ...frame
+}: CancelScheduleModalProps): ReactElement {
+  return (
+    <Frame
+      {...frame}
+      title={t.scheduled.cancelTitle(schedule.version)}
+      submit={t.scheduled.cancelSubmit}
+      danger
+      facts={[
+        [t.scheduled.at, beijingMinute(schedule.publish_at)],
+        [t.confirm.effect, t.scheduled.cancelBody(schedule.version)],
+      ]}
+    />
+  );
+}
+
+/** What is going to be published by itself, with the way to stop it. */
+export function ScheduleNotice({
+  schedule,
+  disabled,
+  onCancel,
+}: {
+  readonly schedule: PageSchedule;
+  readonly disabled: boolean;
+  readonly onCancel: () => void;
+}): ReactElement {
+  return (
+    <Alert
+      type="info"
+      showIcon
+      message={t.scheduled.title(
+        schedule.version,
+        schedule.gray_percent,
+        beijingMinute(schedule.publish_at),
+      )}
+      description={
+        schedule.scheduled_by === null
+          ? t.scheduled.note
+          : t.scheduled.noteBy(schedule.scheduled_by)
+      }
+      action={
+        <Button size="small" danger disabled={disabled} onClick={onCancel}>
+          {t.actions.cancelSchedule}
+        </Button>
+      }
+    />
+  );
 }

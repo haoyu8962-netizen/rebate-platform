@@ -97,6 +97,8 @@ it('[AC-F1-14a-TODO#3] 千分位、北京时间最早时间及已知细分计数
 });
 
 for (const [index, [, title, destination, route]] of CARDS.entries()) {
+  // The appeals have their own page now: the case after this loop.
+  if (title === '待处理申诉') continue;
   it(`[AC-F1-14a-TODO#${index + 4}] ${title} 按服务端 route 保留筛选、落对应未接入占位页`, async () => {
     const server = createServer();
     const { todo: items } = server.state;
@@ -118,3 +120,43 @@ for (const [index, [, title, destination, route]] of CARDS.entries()) {
     expect(within(mainElement()).queryByRole('heading', { name: /昨日概览/ })).toBeNull();
   });
 }
+
+it('[AC-F1-14a-TODO#8] 待处理申诉 按服务端 route 保留筛选、落对应页面', async () => {
+  const { APPEALS, serverWithAppeals } =
+    await import('../admin-console-complete/dashboard-stubs.ts');
+  const index = CARDS.findIndex(([key]) => key === 'appeal_pending');
+  const [, title, destination, route] = CARDS[index]!;
+  const server = serverWithAppeals(createServer());
+  const { todo: items } = server.state;
+  const target = `${route}&dashboard_probe=case${index}`;
+  items[index]!.route = target;
+  await mount(server);
+  await loaded();
+  const link = card(title);
+  expect(
+    within(mainElement()).queryByRole('link', {
+      name: `${title} ${items[index]!.count}，进入${destination}`,
+    }),
+  ).toBe(link);
+  expect(link.getAttribute('href')).toBe(target);
+  await click(link);
+  await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));
+  // The list may rewrite the made-up `status=pending` (no appeal_status) or leave its default out of
+  // the address, so the filter is proved by the request and the selected tab, not by the address.
+  expect(window.location.pathname).toBe('/risk/appeals');
+  expect(new URLSearchParams(window.location.search).get('dashboard_probe')).toBe(`case${index}`);
+  const reads = server.log.filter(({ path }) => path === APPEALS);
+  expect(reads.map(({ method }) => method)).toEqual(['GET']);
+  expect(Object.fromEntries(new URLSearchParams(reads[0]!.search))).toEqual({
+    status: 'processing',
+    page: '1',
+    page_size: '20',
+  });
+  expect(
+    within(mainElement())
+      .queryAllByRole('tab', { selected: true })
+      .map((node) => node.textContent?.replace(/\d+$/, '').trim()),
+  ).toContain('处理中');
+  expect(mainElement().textContent).not.toContain('尚未接入');
+  expect(within(mainElement()).queryByRole('heading', { name: /昨日概览/ })).toBeNull();
+});
