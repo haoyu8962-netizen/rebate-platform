@@ -8,7 +8,11 @@ import { isRecord, type Errors, type Json } from './convert.ts';
 
 const t = homeConfigTexts.target;
 
-/** What contracts/routes.json asks of one parameter; a text unless `object`. */
+/**
+ * What the form checks of one parameter; a text unless `object`. The form checks only what it can
+ * edit: a parameter without a field (`jsonOnly`) has its type checked and nothing else, as the
+ * server checks its value against contracts/routes.json.
+ */
 export interface ParamRule {
   readonly required?: true;
   readonly object?: true;
@@ -28,20 +32,20 @@ const PLATFORM: ParamRule = { values: platform };
 const ADDRESS: ParamRule = { required: true, max: 2048, address: true };
 const ARTICLE: ParamRules = { article_id: { min: 1 } };
 
-/** Every parameter routes.json has for these routes; convert.test.ts holds the two together. */
+/** Every parameter routes.json has for these routes; convert.test.ts compares the two. */
 export const TARGET_ROUTES: Readonly<Record<string, ParamRules>> = {
   Search: { q: { max: 100 }, platform: PLATFORM },
   ProductDetail: {
     platform: { ...PLATFORM, required: true },
     product_key: { required: true, min: 3, max: 128 },
-    item_ref: { min: 1, max: 1024, jsonOnly: true },
+    item_ref: { jsonOnly: true },
   },
   Help: ARTICLE,
   Notice: ARTICLE,
   Rules: {},
   Messages: {},
   AgentChat: { context: { object: true, jsonOnly: true } },
-  InviteBackfill: { source: { values: ['me', 'login'], jsonOnly: true } },
+  InviteBackfill: { source: { jsonOnly: true } },
   Home: {},
   Me: {},
   About: {},
@@ -49,7 +53,7 @@ export const TARGET_ROUTES: Readonly<Record<string, ParamRules>> = {
   [EXTERNAL_ROUTE]: {
     url: ADDRESS,
     title: { max: 20 },
-    nav_style: { values: ['light', 'dark'], jsonOnly: true },
+    nav_style: { jsonOnly: true },
   },
 };
 

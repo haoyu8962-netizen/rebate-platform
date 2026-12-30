@@ -276,15 +276,19 @@ const ROUTES = (
   JSON.parse(routesText) as { readonly routes: Readonly<Record<string, { params: ParamsSchema }>> }
 ).routes;
 
-/** The rule a parameter of routes.json asks for; a keyword the rules do not know throws. */
-function ruleOf(schema: Json, required: boolean): Omit<ParamRule, 'jsonOnly'> {
+/**
+ * The rule the form must have for a parameter of routes.json: every limit when it has a field, the
+ * type alone when it has none. A type, or a limit on a field, that the rules do not know throws.
+ */
+function ruleOf(schema: Json, required: boolean, jsonOnly: boolean): ParamRule {
   const { type, description, additionalProperties, minLength, maxLength, enum: values } = schema;
   void description;
   void additionalProperties;
+  if (type !== 'string' && type !== 'object') throw new Error(`routes.json: type ${String(type)}`);
+  if (jsonOnly) return { ...(type === 'object' ? { object: true } : {}), jsonOnly };
   for (const key of Object.keys(schema))
     if (!/^(type|description|additionalProperties|minLength|maxLength|enum|pattern)$/.test(key))
       throw new Error(`routes.json: ${key} is not checked by the form`);
-  if (type !== 'string' && type !== 'object') throw new Error(`routes.json: type ${String(type)}`);
   if (schema['pattern'] !== undefined && schema['pattern'] !== '^https://')
     throw new Error(`routes.json: pattern ${String(schema['pattern'])}`);
   return {
@@ -297,28 +301,22 @@ function ruleOf(schema: Json, required: boolean): Omit<ParamRule, 'jsonOnly'> {
   };
 }
 
-it('[AC-F1-16a#36] 可选页面的每个参数都按 contracts/routes.json 的限制检查，一个不少', () => {
+it('[AC-F1-16a#36] 可选页面的参数与 contracts/routes.json 一个不差：有输入框的比对全部限制，没有输入框的只比对类型', () => {
   for (const [route, rules] of Object.entries(TARGET_ROUTES)) {
     const { properties, required } = ROUTES[route]!.params;
     const wanted = Object.fromEntries(
       Object.entries(properties).map(([key, schema]) => [
         key,
-        ruleOf(schema, required.includes(key)),
+        ruleOf(schema, required.includes(key), rules[key]?.jsonOnly === true),
       ]),
     );
-    const checked = Object.fromEntries(
-      Object.entries(rules).map(([key, { jsonOnly, ...rule }]) => {
-        void jsonOnly;
-        return [key, rule];
-      }),
-    );
-    expect(checked, route).toEqual(wanted);
+    expect(rules, route).toEqual(wanted);
   }
 });
 
 const LINK = homeConfigTexts.target.errors;
 const WEB = 'https://a.example/';
-/** Targets that routes.json refuses, with the parameter and what the form says. */
+/** Targets that routes.json and the form refuse, with the parameter and what the form says. */
 const REFUSED_PARAMS: readonly (readonly [string, Json, string, string])[] = [
   ['ProductDetail', { platform: 'jd', product_key: '12' }, 'product_key', LINK.short(3)],
   [
@@ -329,18 +327,18 @@ const REFUSED_PARAMS: readonly (readonly [string, Json, string, string])[] = [
   ],
   ['ProductDetail', { platform: 'amazon', product_key: '123' }, 'platform', LINK.choice],
   ['ProductDetail', { platform: 'jd', product_key: 123 }, 'product_key', LINK.shape],
-  ['ProductDetail', { platform: 'jd', product_key: '123', item_ref: '' }, 'item_ref', LINK.param],
+  ['ProductDetail', { platform: 'jd', product_key: '123', item_ref: 7 }, 'item_ref', LINK.shape],
   ['Search', { q: '字'.repeat(101) }, 'q', LINK.long(100)],
   ['Search', { platform: 'amazon' }, 'platform', LINK.choice],
   ['Help', { article_id: '' }, 'article_id', LINK.param],
   ['Notice', { article_id: 7 }, 'article_id', LINK.shape],
   ['WebPage', { url: WEB + 'x'.repeat(2048) }, 'url', LINK.long(2048)],
-  ['InviteBackfill', { source: 'push' }, 'source', LINK.choice],
+  ['InviteBackfill', { source: 7 }, 'source', LINK.shape],
   ['AgentChat', { context: 'x' }, 'context', LINK.shape],
   ['Rules', { tab: 'a' }, 'tab', LINK.unknown],
 ];
 
-it('[AC-F1-16a#37] 搜索置顶图和「更多服务」：参数不合契约的，新增和读到时就有都拦', () => {
+it('[AC-F1-16a#37] 搜索置顶图和「更多服务」：有输入框的参数不合契约、没有输入框的参数类型不对，新增和读到时就有都拦', () => {
   const entry = { image: 'I', icon: 'x', title: '一' };
   for (const kind of ['searchBanner', 'services'])
     for (const [route, params, key, text] of REFUSED_PARAMS) {
@@ -368,14 +366,14 @@ it('[AC-F1-16a#38] 首页：同样的参数新增和改过的照查，读到时�
   for (const params of [
     { url: WEB + 'x'.repeat(2048) },
     { url: WEB, title: '字'.repeat(21) },
-    { url: WEB, nav_style: 'blue' },
+    { url: WEB, nav_style: 7 },
   ]) {
     expect(slotErrors(slot('banner'), outside(params))).not.toEqual({});
     expect(unchanged('banner', outside(params))).toEqual({});
   }
 });
 
-it('[AC-F1-16a#39] 参数刚好在契约限制上的不拦；长度按字数算，网址路径里可以有空格', () => {
+it('[AC-F1-16a#39] 有输入框的参数刚好在契约限制上的不拦；长度按字数算，网址路径里可以有空格', () => {
   const check = (route: string, params: Json) =>
     targetErrors({ route, params }, { allowExternal: true, required: true });
   const fine: readonly (readonly [string, Json])[] = [

@@ -15,7 +15,7 @@ import { RangeFields } from './Field.tsx';
 import { imageError } from './image.ts';
 import { ImageField } from './ImageField.tsx';
 import { SlotDrawer } from './SlotDrawer.tsx';
-import { SLOTS } from './slots.ts';
+import { SLOTS, slotErrors } from './slots.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -494,7 +494,7 @@ it('[AC-F1-16a#41] 新增搜索置顶图：商品编号只填两个字符不能�
   expect(onFill.mock.calls).toEqual([[banner('123')]]);
 });
 
-it('[AC-F1-16a#42] 表单没有输入框的参数照原样显示，不合契约时错误标在这一项上', async () => {
+it('[AC-F1-16a#42] 契约没有的参数照原样显示，错误标在这一项上', async () => {
   const onFill = vi.fn();
   const slot = SLOTS.find((one) => one.kind === 'searchBanner')!;
   const action = { route: 'Rules', params: { tab: 'later' } };
@@ -510,4 +510,39 @@ it('[AC-F1-16a#42] 表单没有输入框的参数照原样显示，不合契约�
   await press(button(t.fill));
   expect(screen.getByText(homeConfigTexts.target.errors.unknown)).toBeTruthy();
   expect(onFill).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-16a#43] 没有输入框的参数只查类型：取值不在契约里时表单不拦，照原样显示和保留', async () => {
+  const slot = SLOTS.find((one) => one.kind === 'banner')!;
+  const actions: readonly (readonly [Json, string])[] = [
+    [{ route: 'InviteBackfill', params: { source: 'later' } }, 'later'],
+    [{ route: 'ExternalPage', params: { url: 'https://a.example/', nav_style: 'later' } }, 'later'],
+    [
+      {
+        route: 'ProductDetail',
+        params: { platform: 'jd', product_key: '123', item_ref: 'r'.repeat(1025) },
+      },
+      'r'.repeat(1025),
+    ],
+  ];
+  for (const [action, shown] of actions) {
+    const onFill = vi.fn();
+    const items = [{ image: 'I', action }];
+    const section: Json = { id: 'hero', type: 'banner', data_source: { kind: 'static', items } };
+    expect(slotErrors(slot, section)).toEqual({});
+    mount(
+      <SlotDrawer
+        added
+        slot={slot}
+        section={section}
+        refused={[]}
+        onClose={vi.fn()}
+        onFill={onFill}
+      />,
+    );
+    expect(screen.getByText(shown)).toBeTruthy();
+    await press(button(t.fill));
+    expect(onFill.mock.calls[0]?.[0]).toEqual(section);
+    cleanup();
+  }
 });
