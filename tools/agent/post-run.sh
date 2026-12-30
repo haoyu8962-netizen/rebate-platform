@@ -197,9 +197,50 @@ if [ "$exit_code" = 0 ]; then
   (cd "$TRUSTED" && node "$GUARD/protected-paths.ts" "${pp_args[@]}") \
     >"$WORK/protected-paths.json" 2>"$WORK/protected-paths.err" || pp_rc=$?
 
+  # CT-06zzzzzzzzf: a frozen test asset (class 1) the task ledger declares (modify_existing, or its
+  # exact path in protected_paths) is released as CI does it (`run.ts git --task`): the same
+  # function of the trusted root, which reads the ledger at HEAD (a run cannot change HEAD: exit 12)
+  # and answers per file. protected-paths.ts takes no task and names every hit. Only after a
+  # rule-test run and only class 1: classes 2 and 3 still go to `ask`, and the implementation phases
+  # come after the tests were frozen again. Whether the change stays inside the declared blocks is
+  # checked later (red-check, evidence-check). The outputs of the guards are kept as they are; the
+  # decision reads the copies without the released hits. When this step fails, nothing is released.
+  pg_json="$WORK/path-guard.json"
+  pp_json="$WORK/protected-paths.json"
+  if [ "$phase" = test ] && [ "$pp_rc" = 1 ]; then
+    if left="$(cd "$TRUSTED" && node --input-type=module -e '
+import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const [checks, cwd, base, branch, work] = process.argv.slice(1);
+const { releaseVerdicts } = await import(pathToFileURL(checks).href);
+const read = (name) => JSON.parse(readFileSync(`${work}/${name}.json`, "utf8"));
+const guard = read("protected-paths");
+const paths = read("path-guard");
+const verdicts = releaseVerdicts(cwd, base, branch, guard.hits.filter((h) => h.class === 1));
+for (const v of verdicts) {
+  console.error(`post-run: ${v.path}: ${v.released ? "released" : "refused"}: ${v.reason}`);
+}
+const refused = new Set(verdicts.filter((v) => !v.released).map((v) => v.path));
+const released = new Set(verdicts.map((v) => v.path).filter((p) => !refused.has(p)));
+const keep = (h) => h.class !== 1 || !released.has(h.path);
+const hits = guard.hits.filter(keep);
+const save = (name, value) =>
+  writeFileSync(`${work}/${name}.declared.json`, `${JSON.stringify(value, null, 2)}\n`);
+save("protected-paths", { ...guard, ok: hits.length === 0, hits });
+save("path-guard", { ...paths, protected_hits: (paths.protected_hits ?? []).filter(keep) });
+console.log(hits.length);
+' "$GUARD/lib/checks.ts" "$WT" "$base" "task/$TASK" "$WORK")"; then
+      pg_json="$WORK/path-guard.declared.json"
+      pp_json="$WORK/protected-paths.declared.json"
+      if [ "$left" = 0 ]; then pp_rc=0; fi
+    else
+      log "warning: the declarations of the task ledger could not be read; no protected path is released"
+    fi
+  fi
+
   decide+=(--base "$base" --impl "$RUN/impl.json"
-    --path-guard "$WORK/path-guard.json" --path-guard-exit "$pg_rc"
-    --protected "$WORK/protected-paths.json" --protected-exit "$pp_rc")
+    --path-guard "$pg_json" --path-guard-exit "$pg_rc"
+    --protected "$pp_json" --protected-exit "$pp_rc")
 fi
 
 node "$SELF_DIR/next-action.ts" "${decide[@]}"
