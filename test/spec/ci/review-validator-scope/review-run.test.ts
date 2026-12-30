@@ -50,6 +50,9 @@ it.each([
         'warning: 1 条 S0/S1 被判范围外，需人工核',
       ];
       writeStub(join(fx.trusted, 'tools', 'agent', 'validate-output.ts'), 'validate', [
+        // CT-06zzzzzzzzf: before the model runs, the wrapper tries the validator on a minimal
+        // output it pipes in; that call passes, the model's own output still gets 3.
+        { when: ['/dev/stdin'], exit: 0 },
         { exit: 3, stderr: messages.join('\n') },
       ]);
       const output = {
@@ -92,7 +95,10 @@ it.each([
         { COULI_CLAUDE_BIN: FAKE_CLAUDE, [outputVar]: modelOutput },
       );
 
-      expect(stubCalls(fx, 'validate'), result.stderr).toHaveLength(1);
+      // The model's output is validated exactly once, from the review file (the piped
+      // preflight call, if the wrapper makes one, is not counted).
+      const validated = stubCalls(fx, 'validate').filter((call) => !call.includes('/dev/stdin'));
+      expect(validated, result.stderr).toHaveLength(1);
       expect(result.status, result.stderr).toBe(13);
       expect(result.stderr).toContain('需人工核');
       const meta = readJson(join(fx.run, 'meta.json'));

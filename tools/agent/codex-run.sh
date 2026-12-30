@@ -127,6 +127,9 @@ TASK_PATHS=''
 TASK_TEST_PATHS=''
 PREV_HEAD=''
 WT_ARG=''
+# The task worktree as given and the directory it was resolved to, once (resolve_worktree).
+WT=''
+WT_REAL=''
 REVIEW_TYPE=''
 REVIEW_EFFORT=''
 # Review scope of this round (build_previous_round): full or incremental, why a full review
@@ -156,6 +159,7 @@ PLAN_JSON=''
 ARGS_PARSED=0
 ROOTS_RESOLVED=0
 ROUND_RELEASED=0
+ROUND_GIVEN_BACK=0
 # CT-06zzzu: the id of this call (UTC time and pid; never starts with `-`), given to every
 # release as --call, so that a repeated release of the same refused call gives back nothing more.
 CALL_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -220,15 +224,17 @@ EOF
 # task id, mode and options are known, the trusted root is resolved, it is not --dry-run and the
 # trusted root has state.ts; at most once per call. A failing release is a warning: the exit code
 # stays 2. CT-06zzzu: the release names this call (--call "$CALL_ID"), and the refusals that exit 2
-# directly once the trusted root is resolved go through refuse_start.
+# directly once the trusted root is resolved go through refuse_start; the one exception is
+# refuse_worktree_as_trusted, which runs nothing of that root and names another checkout ($2,
+# default the trusted root) as the source of state.ts. ROUND_GIVEN_BACK=1: state.ts did its work.
 release_refused_round() {
   # CT-06zzzza: a canary review counted no round, so it gives none back.
   [ -z "${COULI_CANARY_RUN:-}" ] || return 0
   [ "$ROUND_RELEASED" = 0 ] && [ "$ARGS_PARSED" = 1 ] && [ "$ROOTS_RESOLVED" = 1 ] &&
     [ "$DRY_RUN" = 0 ] || return 0
   ROUND_RELEASED=1
-  [ -f "$TRUSTED/tools/ops/state.ts" ] || return 0
-  local reason="${1%%;*}" kind_args
+  local reason="${1%%;*}" kind_args state_ts="${2:-$TRUSTED}/tools/ops/state.ts"
+  [ -f "$state_ts" ] || return 0
   # No leading dash or blank: the value must not read as an option.
   reason="${reason#"${reason%%[!- ]*}"}"
   [ -n "$reason" ] || reason=refused
@@ -237,9 +243,12 @@ release_refused_round() {
   else
     kind_args=(review --review-type "${REVIEW_TYPE:-general}")
   fi
-  node "$TRUSTED/tools/ops/state.ts" release "$TASK" "${kind_args[@]}" \
-    --engine "$AGENT_ENGINE" --reason "$reason" --call "$CALL_ID" >&2 ||
+  if node "$state_ts" release "$TASK" "${kind_args[@]}" \
+    --engine "$AGENT_ENGINE" --reason "$reason" --call "$CALL_ID" >&2; then
+    ROUND_GIVEN_BACK=1
+  else
     log "warning: the refused round was not released (tools/ops/state.ts release failed); it stays counted"
+  fi
 }
 
 fail_usage() {
@@ -555,8 +564,8 @@ resolve_codex_account() {
   fi
   # As they were before any `$(…)`: SELF_DIR, not SELF_REPO; TRUSTED_GIVEN, not TRUSTED.
   places=("$SELF_DIR" "$TRUSTED_GIVEN" "$RUNS")
-  # The worktree run_task uses (its WT) and the run directory; selfcheck has no task.
-  if [ -n "$TASK" ]; then places+=("${WT_ARG:-$RUNS/worktrees/$TASK}" "$RUNS/$TASK"); fi
+  # The worktree as given and the run directory; selfcheck has no task.
+  if [ -n "$TASK" ]; then places+=("$WT" "$RUNS/$TASK"); fi
   for root in "${places[@]}"; do
     if agent_path_has_newline "$root"; then
       refuse "COULI_CODEX_ACCOUNT_DIR cannot be used: the repository, the trusted root, the task worktree or the run-state directory has a newline in its path"
@@ -569,7 +578,7 @@ resolve_codex_account() {
     fail_usage "COULI_CODEX_ACCOUNT_DIR cannot be resolved: $name"
   name="$(basename "$dir")"
   roots=("$SELF_REPO" "$TRUSTED" "$RUNS")
-  if [ -n "$TASK" ]; then roots+=("${WT_ARG:-$RUNS/worktrees/$TASK}"); fi
+  if [ -n "$WT_REAL" ]; then roots+=("$WT_REAL"); fi
   # The same rule as for the codex binary, and by identity below like the other places.
   if is_under_tmp "$dir"; then in_tmp=1; fi
   tmp_roots=(/tmp)
@@ -625,8 +634,50 @@ claude_child_env() {
   if [ -n "$CLAUDE_ACCOUNT_DIR" ]; then export CLAUDE_CONFIG_DIR="$CLAUDE_ACCOUNT_DIR"; fi
 }
 
+# Sets WT (the worktree as given, or the task's default place) and WT_REAL, the directory `cd`
+# enters for it; empty when there is none (assert_position refuses that), and for selfcheck, which
+# has no task. Resolved here only: `cd` takes `link/..` by its text and the file system does not,
+# so a path that is read twice may name two directories. Everything after this uses WT_REAL.
+resolve_worktree() {
+  [ -n "$TASK" ] || return 0
+  WT="${WT_ARG:-$RUNS/worktrees/$TASK}"
+  # No `[ -d ]` first: it reads the path as the file system does, which is the second reading.
+  WT_REAL="$(CDPATH='' cd "$WT" 2>/dev/null && pwd -P)" || WT_REAL=''
+}
+
+# CT-06zzzzzzzzf: agent_is_task_worktree knows a task worktree by its place only. Wherever the
+# worktree is, it is never the source of its own gates; compared by identity (-ef), not by text.
+# Called before any script of the trusted root runs, --dry-run and canary included. The state.ts of
+# that root is the branch's own, so the round is given back by the one next to this script, which is
+# as trusted as the script itself and works on the same state (COULI_RUNS, or the same search from
+# this checkout). A script that lies in the worktree too has no independent copy: nothing runs.
+# dispatch.sh makes the same check before it counts (keep the two alike), so only a direct caller
+# that counted a round itself gets there.
+refuse_worktree_as_trusted() {
+  [ -n "$WT_REAL" ] && [ "$TRUSTED" -ef "$WT_REAL" ] || return 0
+  local why="the trusted root is the worktree under test: $TRUSTED" at="$SELF_DIR"
+  log "$why (规划/11 §2.4: gates are never read from the branch under test); nothing was started. Run from the main checkout or the trusted copy, or set COULI_TRUSTED_ROOT"
+  while :; do
+    if [ "$at" -ef "$WT_REAL" ]; then
+      log "a round counted for this call was not given back: this script lies in that worktree too. dispatch.sh stops before it counts one; if you counted it yourself, release it with tools/ops/state.ts of the real trusted root (state.ts release $TASK <kind> ...)"
+      exit 2
+    fi
+    [ "$at" != / ] || break
+    at="$(dirname "$at")"
+  done
+  ROOTS_RESOLVED=1
+  release_refused_round "$why" "$SELF_REPO"
+  if [ "$ROUND_GIVEN_BACK" = 1 ]; then
+    log "any round counted for this call was given back with tools/ops/state.ts of this script's own checkout, $SELF_REPO (its answer is above)"
+  fi
+  exit 2
+}
+
 resolve_roots() {
   agent_resolve_roots || exit 2
+  resolve_worktree
+  # First: every refusal below runs state.ts of the trusted root.
+  refuse_worktree_as_trusted
   ROOTS_RESOLVED=1
   # Whatever CODEX_HOME is, its default value included (CT-06zzzzzzzza: here and not in
   # resolve_tools, so that the caller's round is given back).
@@ -650,10 +701,9 @@ resolve_roots() {
 read_delivery_plan() {
   TASK_DELIVERY=''
   PLAN_JSON=''
-  local wt="${WT_ARG:-$RUNS/worktrees/$TASK}"
-  [ "$MODE" = review ] && [ "$REVIEW_TYPE" != spec-test ] && [ -d "$wt" ] &&
+  [ "$MODE" = review ] && [ "$REVIEW_TYPE" != spec-test ] && [ -n "$WT_REAL" ] &&
     [ -f "$TRUSTED/tools/ops/delivery-plan.ts" ] || return 0
-  PLAN_JSON="$(node "$TRUSTED/tools/ops/delivery-plan.ts" "$TASK" --worktree "$wt" --json 2>/dev/null || true)"
+  PLAN_JSON="$(node "$TRUSTED/tools/ops/delivery-plan.ts" "$TASK" --worktree "$WT_REAL" --json 2>/dev/null || true)"
   TASK_DELIVERY="$(plan_field delivery.tier)"
   case "$TASK_DELIVERY" in
     presentation | ordinary | strict) ;;
@@ -861,15 +911,30 @@ is_under_tmp() {
   return 1
 }
 
+# CT-06zzzzzzzzf: the trusted validator (its dependencies included) and schema, tried on a minimal
+# output of mode $1. Used before a call starts, so that a trusted root without installed dependencies
+# is found before the call and not once its answer is in; and by selfcheck. The validator's own
+# message goes to stderr when it fails.
+validator_ready() {
+  local minimal='{"task_done":true,"files_changed":[],"commands":[],"tests_passed":true,"deps_needed":[],"outside_needed":[],"blocked_reason":"","notes":""}'
+  if [ "$1" = review ]; then
+    minimal='{"verdict":"pass","summary":"preflight","findings":[],"out_of_scope":[],"checklist":[]}'
+  fi
+  local said rc=0
+  said="$(printf '%s\n' "$minimal" | node "$TRUSTED/tools/agent/validate-output.ts" \
+    --schema "$TRUSTED/tools/agent/schemas/$1.schema.json" --file /dev/stdin 2>&1)" || rc=$?
+  [ "$rc" = 0 ] || printf '%s\n' "$said" >&2
+  return "$rc"
+}
+
 position_fail() {
   log "position assertion failed: $1 (规划/11 §2.4 位置断言)"
   exit 12
 }
 
-# Position assertion, part 1 (before the run). Sets WT_REAL.
+# Position assertion, part 1 (before the run), on the WT_REAL of resolve_worktree.
 assert_position() {
-  [ -d "$WT" ] || refuse_start "worktree not found: $WT"
-  WT_REAL="$(cd "$WT" && pwd -P)"
+  [ -n "$WT_REAL" ] || refuse_start "worktree not found: $WT"
   git -C "$WT_REAL" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
     refuse_start "not a git worktree: $WT_REAL"
   local top common gitdir path
@@ -1500,7 +1565,7 @@ build_citable_block() {
     rc=$?
   if [ "$rc" != 0 ] || [ -z "$body" ]; then
     log "warning: review: the citable lines of the money checklist could not be computed (citable-lines.ts exit $rc); the prompt says so"
-    body="The citable lines could not be computed for this call (citable-lines.ts exit $rc). Each checklist entry must still cite a file:line inside the -U3 hunks of \`git diff $BASE_SHA\` (an untracked file: any of its lines); an item with no relevant change is marked na and cites one such line."
+    body="The citable lines could not be computed for this call (citable-lines.ts exit $rc). Each checklist entry must still cite a file:line inside the -U3 hunks of \`git diff $BASE_SHA\` (an untracked file: any of its lines); an item marked na cites no location (file \"\", line 0) and says in note why it does not apply."
   fi
   CITABLE_BLOCK="
 
@@ -1697,12 +1762,18 @@ build_review_prompt() {
   # Spec-test reviews also name the task's paths: findings about behaviour outside them (and
   # outside the rule-test locations) are out of scope (owner decision 2026-10-02).
   local paths_line='' engine_line=''
-  # claude-independent: who wrote what, from the trusted ledger, so that the reviewer knows the
-  # prompt's "written by" sentence may not apply (ops/approvals.yaml id 36).
   if [ "$AGENT_ENGINE" = claude-independent ]; then
     engine_line="
-- Reviewer: a fresh, independent Claude context (claude-independent) that wrote neither the change nor its rule tests; ledger implementer: ${TASK_IMPL:-unknown}, ledger rule-test author: ${TASK_TESTER:-unknown}"
+- Reviewer: a fresh, independent Claude context (claude-independent) that wrote neither the change nor its rule tests"
   fi
+  # Who wrote what, from the ledger, for every engine (CT-06zzzzzzzzf): the prompts name no author
+  # and refer to this line. tester: none is a task whose implementer wrote the tests.
+  local tester="${TASK_TESTER:-unknown}"
+  if [ "$tester" = none ]; then
+    tester='none (no separate test author: the implementer wrote the tests)'
+  fi
+  engine_line="${engine_line}
+- Authors: ledger implementer: ${TASK_IMPL:-unknown}, ledger rule-test author: $tester"
   if [ "$REVIEW_TYPE" = spec-test ]; then
     paths_line="
 - Allowed paths (the task's paths; the rule-test locations are added): ${TASK_PATHS:-(none listed)}"
@@ -1825,7 +1896,6 @@ run_task() {
   fi
 
   RUN="$RUNS/$TASK"
-  WT="${WT_ARG:-$RUNS/worktrees/$TASK}"
   if [ "$MODE" = review ]; then check_implementer; fi
   check_own_rule_tests
   check_breakers
@@ -1874,6 +1944,8 @@ run_task() {
     exit 0
   fi
 
+  validator_ready "$MODE" ||
+    refuse_start "the output validator of the trusted root does not accept a minimal $MODE output (exit $?, its message is above); nothing was started. Install the dependencies in the trusted root first: pnpm install --frozen-lockfile in $TRUSTED"
   archive_previous
   mkdir -p "$WORK"
   if [ "$AGENT_ENGINE" = claude-independent ]; then write_claude_context "$(claude_context_dir "$RUN")"; fi
@@ -2287,8 +2359,8 @@ run_canary() {
   resolve_review_effort
   local effort="$REVIEW_EFFORT"
   [ "$AGENT_ENGINE" = codex ] || effort=high
-  local wt_real head base_sha root dir n=1 started rc reason='' review_file=''
-  wt_real="$(cd "$WT_ARG" && pwd -P)"
+  local wt_real="$WT_REAL" head base_sha root dir n=1 started rc reason='' review_file=''
+  [ -n "$wt_real" ] || fail_usage "canary: --worktree must be an existing directory"
   head="$(git -C "$wt_real" rev-parse --verify HEAD)" || fail_usage "canary: no HEAD in $wt_real"
   base_sha="$(git -C "$wt_real" rev-parse --verify --quiet "$BASE_ARG^{commit}" || true)"
   [ -n "$base_sha" ] || fail_usage "canary: base ref is not a commit in the worktree: $BASE_ARG"
@@ -2436,14 +2508,15 @@ selfcheck() {
     bad "process-group kill: exit $rc, status: $(tr '\n' ' ' <"$tmp/status" 2>/dev/null || true)"
   fi
 
-  printf '%s\n' '{"task_done":true,"files_changed":[],"commands":[],"tests_passed":true,"deps_needed":[],"outside_needed":[],"blocked_reason":"","notes":""}' >"$tmp/impl.json"
-  if node "$TRUSTED/tools/agent/validate-output.ts" \
-    --schema "$TRUSTED/tools/agent/schemas/impl.schema.json" --file "$tmp/impl.json" 2>/dev/null; then
-    ok "validate-output.ts accepts a minimal impl output"
-  else
-    bad "validate-output.ts did not accept a minimal impl output"
-  fi
   rm -rf "$tmp"
+
+  for flag in impl review; do
+    if validator_ready "$flag" 2>/dev/null; then
+      ok "validate-output.ts accepts a minimal $flag output"
+    else
+      bad "validate-output.ts did not accept a minimal $flag output"
+    fi
+  done
 
   printf '\n--- impl argv (dry run, placeholders for task values) ---\n'
   MODE=impl

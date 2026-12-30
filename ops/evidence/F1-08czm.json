@@ -64,7 +64,7 @@
     "test/spec/frontend/admin-two-factor-optional/users.test.ts > [AC-F1-08czm#41] 改邀请人免验只确认原表单，取消不写，仍指定同一新上级",
     "test/spec/frontend/admin-two-factor-optional/users.test.ts > [AC-F1-08czm#42] 调等级免验只确认原表单，取消不写，保留目标等级和原因"
   ],
-  "risk_note": "F1-08czm (BR-ID-34, BR-ID-43). Admin console pages only; contract, server and database do not change. An operator switches the login two-step verification of the own account on and off (top bar menu), a super admin that of another account (with a reason); with it off, signing in takes the password alone. While the server waives step-up for the account, which it does in local and test environments only, the former code dialogs of the pages become a plain confirmation that still shows the operation, and the write goes out with the same body and Idempotency-Key and no token; a 10003 ends the waiver and the code dialog is back before anything is sent again. Money pages (payouts, adjustments, write-offs, reconciliation, settlement bills) are touched in this confirmation only; no amount is computed or changed. Not changed here by the owner's decision of 2026-12-30 (approvals 312): two older dialogs, PID activation and the manual payout entry, still ask for a code where BR-ID-34 asks for less; that is one check more, never one less, and has a task of its own (FU-ADMIN-STEPUP-UI-TIERS). Walked in a real browser against a throw-away copy of the real admin API and PostgreSQL; there the phone number and the SMS send are simulated in the browser. Not verified: a real SMS, the test environment, and the pages of payout, settlement, reconciliation and union accounts against a real server with this version.",
+  "risk_note": "F1-08czm (BR-ID-34, BR-ID-43). Admin console pages only; contract, server and database do not change. An operator switches the login two-step verification of the own account on and off (top bar menu), a super admin that of another account (with a reason); with it off, signing in takes the password alone. While the server waives step-up for the account, which it does in local and test environments only, the former code dialogs of the pages become a plain confirmation that still shows the operation, and the write goes out with the same body and Idempotency-Key and no token; a 10003 ends the waiver and the code dialog is back before anything is sent again. Money pages (payouts, adjustments, write-offs, reconciliation, settlement bills) are touched in this confirmation only; no amount is computed or changed. Not changed here by the owner's decision of 2026-12-30 (approvals 313): two older dialogs, PID activation and the manual payout entry, still ask for a code where BR-ID-34 asks for less; that is one check more, never one less, and has a task of its own (FU-ADMIN-STEPUP-UI-TIERS). Walked in a real browser against a throw-away copy of the real admin API and PostgreSQL; there the phone number and the SMS send are simulated in the browser. Not verified: a real SMS, the test environment, and the pages of payout, settlement, reconciliation and union accounts against a real server with this version.",
   "runs": [
     {
       "mode": "container",
@@ -176,7 +176,7 @@
       "checklist_complete": true,
       "review_type": "money",
       "round": 4,
-      "note": "Run by the task's main session through tools/agent/claude-run.sh, a new context, read only, no test run by the reviewer; the implementation is by a Claude session. Rounds 1 to 3 were by Codex through codex-run.sh and failed: the switch took only an authenticator code (S1, fixed: SMS as the other method), and the two older dialogs of approvals 312 (S1, left to their own task by the owner; round 3 failed on them because the decision was then written in the ledger only); round 3 also had one S2, the resend countdown starting again (fixed, with a unit case that fails without the fix). Then the ten Codex calls of the task were used up, and the owner decided on 2026-12-30 that an independent Claude does the last round (approvals 313). Round 4, an extra round registered as such, a full review of the whole change: pass, no finding."
+      "note": "Run by the task's main session through tools/agent/claude-run.sh, a new context, read only, no test run by the reviewer; the implementation is by a Claude session. Rounds 1 to 3 were by Codex through codex-run.sh and failed: the switch took only an authenticator code (S1, fixed: SMS as the other method), and the two older dialogs of approvals 313 (S1, left to their own task by the owner; round 3 failed on them because the decision was then written in the ledger only); round 3 also had one S2, the resend countdown starting again (fixed, with a unit case that fails without the fix). Then the ten Codex calls of the task were used up, and the owner decided on 2026-12-30 that an independent Claude does the last round (approvals 314). Round 4, an extra round registered as such, a full review of the whole change: pass, no finding."
     }
   ],
   "spec_test_review": {
@@ -185,15 +185,15 @@
     "model": "claude-opus-5-6",
     "rounds": 5,
     "last_verdict": "pass",
-    "note": "Rule tests written by Codex through tools/agent/codex-run.sh, apart from the implementation. The last change, one line of users.test.ts (the operations of tier none need not say verify on their button when nothing is waived), was made by an independent Claude (approvals 313), who did not see the implementation. Reviewed by another independent Claude, a subagent of the main session, read only, no test run by the reviewer. Rounds 1 and 2 on earlier states; round 3 pass; round 4 fail (one S1, the line above); round 5 at the final rule-test commit: pass, no finding. 60 cases, all red on the rule-test commit."
+    "note": "Rule tests written by Codex through tools/agent/codex-run.sh, apart from the implementation. The last change, one line of users.test.ts (the operations of tier none need not say verify on their button when nothing is waived), was made by an independent Claude (approvals 314), who did not see the implementation. Reviewed by another independent Claude, a subagent of the main session, read only, no test run by the reviewer. Rounds 1 and 2 on earlier states; round 3 pass; round 4 fail (one S1, the line above); round 5 at the final rule-test commit: pass, no finding. 60 cases, all red on the rule-test commit."
   },
   "trees": {
     "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
     "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
     "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
     "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
-    "test/spec": "b7c7637d49a37e3f2db58144643faea219f8b2dd",
-    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+    "test/spec": "9c40255da93fad2f4abf668326dedfbe6750fe49",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
   },
   "longrun": {
     "mode": "required-check",

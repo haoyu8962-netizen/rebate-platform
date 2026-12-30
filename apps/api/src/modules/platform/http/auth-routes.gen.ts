@@ -1243,6 +1243,11 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/notify-logs",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/app-versions",
     "auth": "admin"
   },
