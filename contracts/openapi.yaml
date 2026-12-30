@@ -104,7 +104,7 @@ tags:
   - name: admin-content
     description: Admin content operations; platform mark replacement images (permission point content.platform_icon, BR-TEXT-24).
   - name: admin-notify
-    description: Admin notification channels — per template code the push / SMS switches with SMS readiness, and the SMS signature and template CODE registration saved as pending with a synchronous test send to the operator's verify phone, retest, enable and discard (permission points content.article or notify.channels to read, notify.channels to write, fund codes also content.fund_terms to save or enable; 04 §3, §11.2; BR-TEXT-20, BR-TEXT-09).
+    description: Admin notification channels — per template code the push / SMS switches with SMS readiness, and the SMS signature and template CODE registration saved as pending with a synchronous test send to the operator's verify phone, retest, enable and discard (permission points content.article or notify.channels to read, notify.channels to write, fund codes also content.fund_terms to save or enable; 04 §3, §11.2; BR-TEXT-20, BR-TEXT-09); and the read-only send log (notify.channels; 01 F-ADM-15).
   - name: admin-config
     description: Admin configuration center and emergency switches (permission points config.* and switch.*, 04 §10, §10.2, §11.2; F1-10).
   - name: admin-risk
@@ -23312,6 +23312,149 @@ paths:
                   $ref: '#/components/examples/AdminTokenExpired'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /admin/v1/notify-logs:
+    get:
+      operationId: adminListNotifyLogs
+      tags:
+        - admin-notify
+      summary: Send log of inbox messages, pushes and template SMS, newest first
+      description: |
+        The send log (app.notify_logs; 01 F-ADM-15, F-MSG-05; retention BR-ID-30): one row per
+        message and channel. Verification code SMS are not in it, and a template whose push is
+        closed in the console writes no push row (BR-TEXT-20 细则「短信渠道登记与后台渠道开关」).
+        Permission point `notify.channels`, read only, no step-up; lacking it is 10403 with
+        `data.reason=admin_permission_denied`. Reading does not write an audit record.
+        Lists only the console's app rows; rows of other apps never appear.
+        Rows are sorted by `created_at` descending, then by `id` descending.
+        `from` (inclusive) and `to` (exclusive) are required and bound `created_at`, ISO 8601 times
+        with offset (04 §5). `from` not earlier than `to` (equal included), or a window longer than
+        31 days, is 20001 with `data.fields=[from, to]`. The other filters are optional and combine
+        with AND: `user_id` (a value that is not UUID-shaped is 20001 with `data.fields=[user_id]`),
+        `code`, `channel` and `status`; one that names nothing is an empty page.
+        Pages with `page` (a page past the last one is `items=[]`) and `page_size` ≤ 200 (above
+        200 is 20001, as AdminPageSize); `total` counts all rows matching the filters.
+        `status=success` of push and sms means the provider accepted the message (for an SMS alert
+        also that its answer was unclear and it is not sent again), never that it was delivered.
+        The items carry no dedupe key, provider receipt id, message text or phone number.
+      x-auth: admin
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/AdminPage'
+        - $ref: '#/components/parameters/AdminPageSize'
+        - name: from
+          in: query
+          required: true
+          description: Earliest created_at, inclusive (ISO 8601 with offset).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Latest created_at, exclusive (ISO 8601 with offset); at most 31 days after from.
+          schema:
+            type: string
+            format: date-time
+        - name: user_id
+          in: query
+          required: false
+          description: Only rows sent to this user (station-owner alerts, which have no user, never match).
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: code
+          in: query
+          required: false
+          description: Only rows of this template code.
+          schema:
+            $ref: '#/components/schemas/AdminNotifyTemplateCode'
+        - name: channel
+          in: query
+          required: false
+          description: Only rows of this channel.
+          schema:
+            type: string
+            enum:
+              - inbox
+              - push
+              - sms
+        - name: status
+          in: query
+          required: false
+          description: Only rows in this stored status (`unconfirmed` is not a status; see the item).
+          schema:
+            type: string
+            enum:
+              - queued
+              - success
+              - failed
+              - suppressed
+      responses:
+        '200':
+          description: One page of send log rows, newest first.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminNotifyLogPageResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  items:
+                    - id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a02
+                      user_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c04
+                      code: WD_SUCCESS
+                      channel: push
+                      status: suppressed
+                      unconfirmed: false
+                      suppress_reason: push_disabled
+                      planned_at: '2026-12-28T10:20:00+08:00'
+                      sent_at: null
+                      created_at: '2026-12-28T10:20:00+08:00'
+                    - id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a01
+                      user_id: null
+                      code: UNION_AUTH_EXPIRING
+                      channel: sms
+                      status: success
+                      unconfirmed: false
+                      suppress_reason: null
+                      planned_at: '2026-12-28T09:00:00+08:00'
+                      sent_at: '2026-12-28T09:00:02+08:00'
+                      created_at: '2026-12-28T09:00:00+08:00'
+                  page: 1
+                  page_size: 20
+                  total: 2
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not available (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                pageSizeTooLarge:
+                  $ref: '#/components/examples/AdminPageSizeInvalid'
+                windowInvalid:
+                  $ref: '#/components/examples/AdminNotifyLogWindowInvalid'
+                noPermission:
+                  $ref: '#/components/examples/AdminPermissionDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /admin/v1/app-versions:
     get:
       operationId: adminListAppVersions
@@ -37137,6 +37280,16 @@ components:
       value:
         code: 20902
         msg: 状态已变化，请刷新后重试
+        trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminNotifyLogWindowInvalid:
+      summary: 20001 send log with from not earlier than to, or a window longer than 31 days
+      value:
+        code: 20001
+        msg: 参数错误
+        data:
+          fields:
+            - from
+            - to
         trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminNotifySmsCodeLocked:
       summary: 20001 the code may not send SMS, so no SMS registration (notify_channel_locked)
@@ -52640,6 +52793,123 @@ components:
           type: string
         data:
           $ref: '#/components/schemas/AdminNotifySmsResult'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminNotifyLogListItem:
+      type: object
+      description: |
+        One send log row (app.notify_logs). No dedupe key, provider receipt id, message text or
+        phone number.
+      additionalProperties: false
+      required:
+        - id
+        - user_id
+        - code
+        - channel
+        - status
+        - unconfirmed
+        - suppress_reason
+        - planned_at
+        - sent_at
+        - created_at
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        user_id:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+          description: The recipient; null for an SMS alert to the station owner.
+        code:
+          $ref: '#/components/schemas/AdminNotifyTemplateCode'
+        channel:
+          type: string
+          description: inbox / push / sms.
+          enum:
+            - inbox
+            - push
+            - sms
+        status:
+          type: string
+          description: |
+            The stored status. success = written (inbox) or accepted by the provider (push, sms),
+            not delivered.
+          enum:
+            - queued
+            - success
+            - failed
+            - suppressed
+        unconfirmed:
+          type: boolean
+          description: |
+            The send was started and its result is not known (yet): a queued push already claimed, or
+            a failed SMS without a concluded attempt. Such a row shows as unconfirmed, not as its
+            status.
+        suppress_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - push_disabled
+            - null
+          description: Why it was not sent (the user turned this kind of push off); null unless status=suppressed.
+        planned_at:
+          type: string
+          format: date-time
+          description: When it was due to be sent.
+        sent_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it was written or accepted; null unless status=success.
+        created_at:
+          type: string
+          format: date-time
+          description: When the row was written.
+    AdminNotifyLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminNotifyLogListItem'
+        page:
+          type: integer
+          format: int32
+          minimum: 1
+        page_size:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+    AdminNotifyLogPageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminNotifyLogPage'
         trace_id:
           $ref: '#/components/schemas/TraceId'
     AdminDictSaveRequest:

@@ -998,6 +998,11 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "GET",
+      "path": "/admin/v1/notify-logs",
+      "operation_id": "adminListNotifyLogs"
+    },
+    {
+      "method": "GET",
       "path": "/admin/v1/app-versions",
       "operation_id": "adminListAppVersions"
     },
