@@ -94,6 +94,59 @@ it.each(SLOTS)(
   },
 );
 
+const ALL_SLOTS: readonly Slot[] = [
+  ...SLOTS,
+  {
+    slot: '首页活动入口',
+    key: 'home',
+    build: (item, own) => [staticCard('activity_entry', 'act', [picture(), picture(item)], own)],
+  },
+  {
+    slot: '首页弹窗',
+    key: 'home',
+    build: (item, own) => [staticCard('popup', 'popup', [picture(), picture(item)], own)],
+  },
+];
+
+it.each(ALL_SLOTS)(
+  '[AC-B1-36#4] $slot：条目只写一端而这一端落在 section 区间之外，保存与发布都拒收；只写一端且落在区间内或与 section 同一时刻的可存可发布',
+  async ({ key, build }) => {
+    // BR-TEXT-29「条目的区间不得超出所在 section 的区间」；§13 第 2 条。
+    const f = await setup(h);
+    const both = range(0, 10);
+    const opened = range(0, null);
+    const closing = range(null, 10);
+    const table: readonly (readonly [string, object, object])[] = [
+      ['只写开始：早于 section 开始', range(-1, null), both],
+      ['只写开始：晚于 section 结束', range(12, null), both],
+      ['只写结束：晚于 section 结束', range(null, 11), both],
+      ['只写结束：早于 section 开始', range(null, -2), both],
+      ['section 只有开始，条目开始更早', range(-1, null), opened],
+      ['section 只有开始，条目结束在它之前', range(null, -2), opened],
+      ['section 只有结束，条目结束更晚', range(null, 11), closing],
+      ['section 只有结束，条目开始在它之后', range(12, null), closing],
+    ];
+    const cases: Bad[] = table.map(([name, item, own]) => ({
+      name,
+      sections: build(item, own),
+      path: ITEM,
+    }));
+    let revision = await refusedBoth(h, f, key, cases);
+    for (const [item, own] of [
+      [range(2, null), both],
+      [range(null, 5), both],
+      [opened, both],
+      [closing, both],
+      [range(2, null), opened],
+      [range(null, 5), opened],
+      [range(2, null), closing],
+      [range(null, 5), closing],
+    ] as const) {
+      revision = await accepted(f, key, revision, build(item, own));
+    }
+  },
+);
+
 it.each(SLOTS)(
   '[AC-B1-36#4] $slot：条目或 section 的 start_at 晚于或等于 end_at，保存与发布都拒收；早于就可存可发布',
   async ({ key, build }) => {

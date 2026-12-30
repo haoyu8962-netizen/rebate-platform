@@ -315,3 +315,63 @@ it('[AC-B1-36#8] 关键词直达有一项不合约就整表拒收并指到那一
   });
   await written(f, 'keyword_routes', { from: 0, before: null, after: [RANK] });
 });
+
+it('[AC-B1-36#8] 关键词直达最多 50 项：51 项各自合法也整表拒收 fields=[keyword_routes]，值、版本、历史与审计都不变；50 项整表写成并公开下发', async () => {
+  // 契约 AdminSearchKeywordRoutesUpdateRequest maxItems 50；§13 第 7 条。
+  const f = await setup(h);
+  const all = Array.from({ length: 51 }, (_, index) => shortcut(RANK.target, `直达${index + 1}`));
+  const fifty = all.slice(0, 50);
+  const tooMany = (expected: number) =>
+    unchanged(f, async () => {
+      const response = await put(f, 'keyword_routes', all, expected);
+      expect(invalidFields(response, '51 项')).toEqual(['keyword_routes']);
+    });
+  await tooMany(0);
+  await written(f, 'keyword_routes', { from: 0, before: null, after: fifty });
+  expect((await publicSearch(h, f.appId)).keyword_routes).toEqual(fifty);
+  await tooMany(1);
+  expect(await settings(f)).toMatchObject({ keyword_routes: fifty, keyword_routes_version: 1 });
+});
+
+/** 每一项依次写入的三个值：首次、更新、清除。 */
+const STAGES: Readonly<Record<Field, readonly [unknown, unknown, unknown]>> = {
+  hot_words: [WORDS, [{ text: '电饭煲' }], []],
+  keyword_routes: [[RANK], [RANK, shortcut({ route: 'Help' }, '签到')], []],
+  default_word: ['洗衣液', '蓝牙耳机', null],
+};
+
+it('[AC-B1-36#8] 同一品牌三项都写过之后，更新、清除、再写回其中一项，另外两项的后台值、版本、历史与公开下发都不变', async () => {
+  // 契约三个写操作各「writes only that item」；§13 第 6 条。
+  const f = await setup(h);
+  const shown: Record<Field, unknown> = { hot_words: [], keyword_routes: [], default_word: null };
+  /** 写一项：别的配置项与它们的历史原样，公开接口三项都与预期一致。 */
+  const step = async (field: Field, from: number, before: unknown, after: unknown) => {
+    const others = async () => {
+      const { items, versions } = await snapshot(h, f.appId);
+      const other = (row: { key: string }) => row.key !== `search.${field}`;
+      return { items: items.filter(other), versions: versions.filter(other) };
+    };
+    const kept = await others();
+    await written(f, field, { from, before, after });
+    expect(await others(), `写 ${field} 不动别的配置项`).toEqual(kept);
+    shown[field] = after;
+    const { hot_words, keyword_routes, default_word } = await publicSearch(h, f.appId);
+    const now = { hot_words, keyword_routes, default_word: default_word ?? null };
+    expect(now, `写 ${field} 之后的公开下发`).toEqual(shown);
+  };
+  for (const field of FIELDS) await step(field, 0, null, STAGES[field][0]);
+  for (const field of FIELDS) {
+    const [first, second, cleared] = STAGES[field];
+    await step(field, 1, first, second);
+    await step(field, 2, second, cleared);
+    await step(field, 3, cleared, first);
+  }
+  expect(await settings(f)).toEqual({
+    hot_words: STAGES.hot_words[0],
+    hot_words_version: 4,
+    keyword_routes: STAGES.keyword_routes[0],
+    keyword_routes_version: 4,
+    default_word: STAGES.default_word[0],
+    default_word_version: 4,
+  });
+});

@@ -11,13 +11,16 @@ import {
   accepted,
   external,
   icon,
+  itemsOf,
   meItem,
   meSection,
   picture,
   poolCard,
+  reader,
   refusedBoth,
   searchBanner,
   searchScroll,
+  served,
   setup,
   staticCard,
   web,
@@ -271,4 +274,80 @@ it('[AC-B1-36#2] search 的横幅条目与商品条「更多」跳任一核心�
   const action = web(`${H5_ORIGIN}/topic/week`);
   revision = await accepted(f, 'search', revision, [searchBanner([picture({ action })])]);
   await accepted(f, 'search', revision, [searchScroll({ more_action: action })]);
+});
+
+it('[AC-B1-36#1] me 的条目缺名称、缺跳转、名称为空、字段类型不对或带没登记的键，保存与发布都拒收并指到该字段；名称 1 个字与 6 个字的可存可发布', async () => {
+  // contracts/home-schema.json $defs/me_item（required、minLength、封闭）；§13 第 1 条。
+  const f = await setup(h);
+  const picked = icon('help');
+  // 第一项合法，出错的是第二项。
+  const bad = (name: string, item: object, field: string): Bad => ({
+    name,
+    sections: [meSection([meItem(), item])],
+    path: `${ITEMS}.1.${field}`,
+  });
+  const revision = await refusedBoth(h, f, 'me', [
+    bad('缺名称', { icon: picked, action: HELP }, 'title'),
+    bad('缺跳转', { title: '常见问题', icon: picked }, 'action'),
+    bad('名称为空', meItem({ title: '' }), 'title'),
+    bad('名称是数字', meItem({ title: 5 }), 'title'),
+    bad('跳转为空值', meItem({ action: null }), 'action'),
+    bad('跳转没有路由', meItem({ action: { params: {} } }), 'action'),
+    bad('多余键 subtitle', meItem({ subtitle: '新手必看' }), 'subtitle'),
+    bad('多余键 url', meItem({ url: `${H5_ORIGIN}/topic` }), 'url'),
+  ]);
+  const items = [meItem({ title: '帮' }), meItem({ title: '一二三四五六' })];
+  await accepted(f, 'me', revision, [meSection(items)]);
+});
+
+it('[AC-B1-36#1] search 商品条的标题为空或不是文字、「更多」不是跳转目标，保存与发布都拒收并指到该字段；不带标题、标题 1 个字与 20 个字的可存可发布', async () => {
+  // $defs/slot_search_top 的 props（title 1–20 个字、more_action 为 in_app_target）；§13 第 1 条同类。
+  const f = await setup(h);
+  const title = '今日好价';
+  const bad = (name: string, props: object, field: string): Bad => ({
+    name,
+    sections: [searchScroll(props)],
+    path: `sections.0.props.${field}`,
+  });
+  let revision = await refusedBoth(h, f, 'search', [
+    bad('标题为空', { title: '' }, 'title'),
+    bad('标题是数字', { title: 5 }, 'title'),
+    bad('「更多」为空值', { title, more_action: null }, 'more_action'),
+    bad('「更多」没有路由', { title, more_action: { params: {} } }, 'more_action'),
+  ]);
+  for (const props of [{}, { title: '价' }, { title: '价'.repeat(20) }]) {
+    revision = await accepted(f, 'search', revision, [searchScroll(props)]);
+  }
+});
+
+it('[AC-B1-36#1] me 的图标只收配置素材域下的 PNG 或 SVG：摘要一致但在旧素材域、仿冒域名、http、别的格式、缺键或多键，保存与发布都拒收；PNG 与 SVG 可存可发布并原样下发', async () => {
+  // BR-TEXT-30 图标；$defs/icon_asset「under the OSS media domain … (<sha256>.png or .svg)」；§13 第 5 条。
+  const f = await setup(h);
+  const picked = icon('help');
+  const old = icon('help', 'png', 'https://old-media.slots.test/media/');
+  const wrong: readonly (readonly [string, object])[] = [
+    ['旧素材域的 PNG', old],
+    ['旧素材域的 SVG', icon('help', 'svg', 'https://old-media.slots.test/media/')],
+    ['只是前缀相同', icon('help', 'png', 'https://media.slots.test.evil.example.com/media/')],
+    ['借用户名伪装', icon('help', 'png', 'https://media.slots.test@evil.example.com/media/')],
+    ['素材域用 http', icon('help', 'png', 'http://media.slots.test/media/')],
+    ['JPG', { ...picked, url: picked.url.replace(/png$/, 'jpg') }],
+    ['SVG 文件名与摘要不一致', { ...icon('a', 'svg'), sha256: icon('b').sha256 }],
+    ['缺摘要', { url: picked.url }],
+    ['缺地址', { sha256: picked.sha256 }],
+    ['多余键', { ...picked, alt: '帮助' }],
+  ];
+  const cases = wrong.map(([name, value]): Bad => ({
+    name,
+    sections: [meSection([meItem(), meItem({ icon: value })])],
+    path: `${ITEMS}.1.icon`,
+  }));
+  const revision = await refusedBoth(h, f, 'me', cases);
+  const items = [meItem(), meItem({ title: '矢量图', icon: icon('vector', 'svg') })];
+  await accepted(f, 'me', revision, [meSection(items)]);
+  expect(itemsOf(await served(await reader(h), f.appId, 'me'))).toEqual(items);
+
+  // 首页金刚区的图标照旧可以是普通图片地址（$defs/icon_grid_item）。
+  const plain = picture({ title: '旧图标', icon: old.url });
+  await accepted(f, 'home', 0, [staticCard('icon_grid', 'icons', [plain])]);
 });

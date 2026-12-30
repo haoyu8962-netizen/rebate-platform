@@ -155,12 +155,71 @@ export async function seedPublished(h: Harness, f: Owner, key: string, sections:
   await mustStore(insert(), `page_key=${key} 的已发布版本`);
 }
 
+/** 种一个灰度中的页面：版本 1 全量、版本 2 灰度 percent%，两个版本都已发布。 */
+export async function seedGray(
+  h: Harness,
+  f: Owner,
+  key: string,
+  page: { readonly full: Sections; readonly gray: Sections; readonly percent: number },
+) {
+  const insert = async () => {
+    await h.db
+      .insertInto('page_versions')
+      .values(
+        [page.full, page.gray].map((sections, index) => ({
+          app_id: f.appId,
+          page_key: key,
+          version: index + 1,
+          sections: sql<string>`${JSON.stringify(sections)}::jsonb`,
+          status: 'published',
+          publish_at: NOW,
+          publisher: f.actor.id,
+          created_by_admin_id: f.actor.id,
+          created_at: NOW,
+        })),
+      )
+      .execute();
+    await h.db
+      .insertInto('pages')
+      .values({
+        app_id: f.appId,
+        page_key: key,
+        current_version: 1,
+        gray_version: 2,
+        gray_percent: page.percent,
+        revision: 3,
+        updated_by_admin_id: f.actor.id,
+        created_at: NOW,
+        updated_at: NOW,
+      })
+      .execute();
+  };
+  await mustStore(insert(), `page_key=${key} 的灰度版本`);
+}
+
+/**
+ * 一个确定命中（hit）或确定不命中 percent% 灰度的设备号。桶按 BR-ID-11 细则独立计算：
+ * sha256(app_id:device_id) 前八字节对 10000 取模，小于 percent×100 即命中。
+ */
+export function deviceFor(appId: string, percent: number, hit: boolean): string {
+  const limit = percent * 100;
+  let found: string | undefined;
+  for (let index = 0; index < 1000 && found === undefined; index += 1) {
+    const device = `019a0000-0000-7000-8000-${index.toString(16).padStart(12, '0')}`;
+    const digest = createHash('sha256').update(`${appId}:${device}`).digest();
+    const inGray = Number(digest.readBigUInt64BE(0) % 10_000n) < limit;
+    if (inGray === hit) found = device;
+  }
+  expect(found, `要有一个${hit ? '命中' : '不命中'}灰度的设备号`).toBeDefined();
+  return found!;
+}
+
 // ---- 页面内容 ------------------------------------------------------------------------------------
 
-/** 图标：地址文件名就是摘要，落在配置的素材域下。 */
-export function icon(name: string) {
+/** 图标：地址文件名就是摘要；默认是配置的素材域下的 PNG。 */
+export function icon(name: string, format: 'png' | 'svg' = 'png', base: string = MEDIA_BASE) {
   const sha256 = createHash('sha256').update(name).digest('hex');
-  return { url: `${MEDIA_BASE}${sha256}.png`, sha256 };
+  return { url: `${base}${sha256}.${format}`, sha256 };
 }
 export const HELP = { route: 'Help' };
 export const web = (url: string) => ({ route: 'WebPage', params: { url } });
@@ -331,20 +390,30 @@ export async function conforms(response: Response, method: 'get' | 'put', path: 
 /** 新的 api 入口实例（自己的缓存与时钟，时钟从 NOW 开始）。 */
 export const reader = (h: Harness): Promise<Fixture> => fixture(h, { entry: 'api' });
 
-function get(api: Fixture, appId: string, url: string): Promise<Response> {
+function get(api: Fixture, appId: string, url: string, device?: string): Promise<Response> {
   return api.app.inject({
     method: 'GET',
     url,
-    headers: { 'x-app-id': appId, 'x-platform': 'ios', 'x-app-version': '2.0.0' },
+    headers: {
+      'x-app-id': appId,
+      'x-platform': 'ios',
+      'x-app-version': '2.0.0',
+      ...(device === undefined ? {} : { 'x-device-id': device }),
+    },
   });
 }
 
 export type DeliveredPage = Schema<'Page'>;
 const PAGE_PATH = '/v1/pages/{page_key}';
 
-/** 游客（ios 2.0.0）读到的页面，已过契约。 */
-export async function served(api: Fixture, appId: string, key: string): Promise<DeliveredPage> {
-  const response = await get(api, appId, `/v1/pages/${encodeURIComponent(key)}`);
+/** 游客（ios 2.0.0，可带设备号）读到的页面，已过契约。 */
+export async function served(
+  api: Fixture,
+  appId: string,
+  key: string,
+  device?: string,
+): Promise<DeliveredPage> {
+  const response = await get(api, appId, `/v1/pages/${encodeURIComponent(key)}`, device);
   expect(response.statusCode, `${key} ${JSON.stringify(response.json())}`).toBe(200);
   await conforms(response, 'get', PAGE_PATH);
   return response.json<{ data: DeliveredPage }>().data;
