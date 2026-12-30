@@ -3,7 +3,7 @@ import { grant, seed } from '../../admin/accounts/kit.ts';
 import { page } from '../../admin/audit-query/kit.ts';
 import { expectView, reader, windowAt } from '../../admin/audit-view-funds-auth/kit.ts';
 import { signedIn, useHarness } from '../../admin/auth/kit.ts';
-import { CLEAN_SVG, jpeg, png } from './fixtures.ts';
+import { CLEAN_SVG, ICON_LIMIT, jpeg, padPng, png } from './fixtures.ts';
 import {
   ACTION,
   filePart,
@@ -101,3 +101,35 @@ it.each([
     await expectView(await reader(h, f.appId), windowAt(at), view);
   },
 );
+
+it('[AC-B1-36b#17] 没有 content.page 的人传什么都是 10403：分段、文件、purpose 不合格都一样，授权后才是各自的 20001', async () => {
+  const f = await setup(h);
+  const member = await seed(h, f.appId);
+  await grant(h, member, f.owner, ['content.article']);
+  const { admin_token: token } = await signedIn(f, member);
+  const requests = [
+    { name: '两个文件', purpose: 'page_icon', parts: [filePart(ICON), filePart(ICON)] },
+    { name: '没有分段', purpose: 'page_icon', parts: [] },
+    { name: '分段改名', purpose: 'page_icon', parts: [filePart(ICON, 'image')] },
+    { name: '类型不对', purpose: 'page_icon', parts: [filePart(jpeg(120, 120))] },
+    { name: '尺寸不对', purpose: 'page_icon', parts: [filePart(png(121, 120))] },
+    { name: '超过大小', purpose: 'page_icon', parts: [filePart(padPng(ICON, ICON_LIMIT + 1))] },
+    { name: 'purpose 不合法', purpose: 'popup', parts: [filePart(ICON)] },
+  ];
+  await writesNothing(h, f, async () => {
+    for (const { name, purpose, parts } of requests) {
+      const response = await upload(f, purpose, ICON, { token, body: multipart(parts) });
+      await rejected(response, 10403, { reason: 'admin_permission_denied' }, name);
+    }
+  });
+  await grant(h, member, f.owner, ['content.page']);
+  await writesNothing(h, f, async () => {
+    for (const { name, purpose, parts } of requests) {
+      const response = await upload(f, purpose, ICON, { token, body: multipart(parts) });
+      await rejected(response, 20001, undefined, name);
+      const fields = [purpose === 'popup' ? 'purpose' : 'file'];
+      expect(response.json().data, name).toMatchObject({ fields });
+    }
+  });
+  await success(f, await upload(f, 'page_icon', ICON, { token }), 'png');
+});

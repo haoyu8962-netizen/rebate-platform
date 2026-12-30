@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { useHarness } from '../../admin/auth/kit.ts';
 import {
   CLEAN_SVG,
+  headerPng,
   ICON_LIMIT,
   IMAGE_LIMIT,
   jpeg,
@@ -10,14 +11,16 @@ import {
   padPng,
   png,
   withThumbnail,
-  zeroPng,
 } from './fixtures.ts';
 import {
   digest,
+  expectUploadLogs,
   MEDIA_BASE,
   refusedFile,
+  rejected,
   setup,
   snapshot,
+  state,
   success,
   upload,
   uploadAudits,
@@ -44,8 +47,11 @@ it.each([
       height,
     });
     expect(first.stored.equals(bytes)).toBe(true);
+    await expectUploadLogs(h, f, [digest(bytes)]);
     const second = await success(f, await upload(f, purpose, bytes), ext);
     expect(second.asset).toEqual(first.asset);
+    // The same person uploading the same picture again is logged again.
+    await expectUploadLogs(h, f, [digest(bytes), digest(bytes)]);
     const after = await snapshot(h, f.appId);
     expect(after.pages).toEqual(before.pages);
     expect(after.versions).toEqual(before.versions);
@@ -116,10 +122,17 @@ it('[AC-B1-36b#7] page_image 宽、高各自 1 与 4096 像素可传，0 与 409
     const asJpeg = await upload(f, 'page_image', jpeg(width, height));
     expect((await success(f, asJpeg, 'jpg', label)).asset).toMatchObject({ width, height });
   }
+  const largest = { width: 4096, height: 4096 };
+  const largestPng = await upload(f, 'page_image', headerPng(4096, 4096));
+  expect((await success(f, largestPng, 'png', '4096×4096')).asset).toMatchObject(largest);
+  const largestJpeg = await upload(f, 'page_image', jpeg(4096, 4096));
+  expect((await success(f, largestJpeg, 'jpg', '4096×4096')).asset).toMatchObject(largest);
   await writesNothing(h, f, async () => {
     for (const { name, bytes } of [
-      { name: 'PNG 宽 0', bytes: zeroPng(0, 1) },
-      { name: 'PNG 高 0', bytes: zeroPng(1, 0) },
+      { name: 'PNG 宽 0', bytes: headerPng(0, 1) },
+      { name: 'PNG 高 0', bytes: headerPng(1, 0) },
+      { name: 'JPEG 宽 0', bytes: jpeg(0, 1) },
+      { name: 'JPEG 高 0', bytes: jpeg(1, 0) },
       { name: 'PNG 宽 4097', bytes: png(4097, 1) },
       { name: 'PNG 高 4097', bytes: png(1, 4097) },
       { name: 'JPEG 宽 4097', bytes: jpeg(4097, 1) },
@@ -160,3 +173,26 @@ it('[AC-B1-36b#9] page_icon 的 PNG 只收正好 120×120，差一像素 → dim
   });
   expect(await uploadAudits(h, f)).toHaveLength(1);
 });
+
+it.each([
+  { purpose: 'page_image', ext: 'jpg', bytes: jpeg(750, 300) },
+  { purpose: 'page_icon', ext: 'png', bytes: png(120, 120) },
+  { purpose: 'page_icon', ext: 'svg', bytes: CLEAN_SVG },
+] as const)(
+  '[AC-B1-36b#18] $purpose 传 $ext 时媒体库存不进去 → 50001，不写成功日志；恢复后重传成功，只有这一条日志',
+  async ({ purpose, ext, bytes }) => {
+    const f = await setup(h);
+    const before = await state(h, f);
+    const unavailable = new Error('synthetic media unavailable');
+    const put = vi.spyOn(f.media, 'put').mockRejectedValue(unavailable);
+    try {
+      await rejected(await upload(f, purpose, bytes), 50001);
+      expect(put).toHaveBeenCalled();
+      expect(await state(h, f)).toEqual(before);
+    } finally {
+      put.mockRestore();
+    }
+    const { asset } = await success(f, await upload(f, purpose, bytes), ext);
+    await expectUploadLogs(h, f, [asset.sha256]);
+  },
+);

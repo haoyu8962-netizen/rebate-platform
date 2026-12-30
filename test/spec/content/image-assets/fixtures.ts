@@ -5,8 +5,9 @@ export { png };
 export const IMAGE_LIMIT = 1_000_000;
 export const ICON_LIMIT = 102_400;
 
-/** Real encoded pixels for legal sizes; only impossible sizes (0) are patched into IHDR. */
-export const zeroPng = (width: number, height: number) => withDimensions(png(1, 1), width, height);
+/** Only IHDR carries the size: for sizes that are impossible (0) or too heavy to encode here. */
+export const headerPng = (width: number, height: number) =>
+  withDimensions(png(1, 1), width, height);
 
 /** Grows a PNG to exactly `size` bytes with one legal tEXt chunk after IHDR. */
 export function padPng(source: Buffer, size: number): Buffer {
@@ -79,6 +80,10 @@ export const CLEAN_SVGS = [
     bytes: Buffer.concat([Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n'), CLEAN_SVG]),
   },
 ] as const;
+
+/** Clean icons that differ in their outline only. */
+export const OUTLINES = ['M12 3l9 18H3z', 'M10 3h4v18h-4z'] as const;
+export const outlineSvg = (d: string) => svg(`<path fill="#ff6600" d="${d}"/>`);
 
 /** Every sample keeps the harmless artwork next to exactly one kind of unsafe content. */
 export const UNSAFE_SVGS = [
