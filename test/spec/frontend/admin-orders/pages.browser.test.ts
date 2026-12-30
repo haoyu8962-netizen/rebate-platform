@@ -92,7 +92,9 @@ it('[AC-F1-07e-BROWSER#1] 1440 订单列表筛选、表格及只读入口可见�
   await expect.element(main.getByRole('table')).toMatchTextContent('12,345.67');
   await expect.element(main.getByRole('table')).toMatchTextContent('138****5678');
   await expect.element(main.getByRole('table')).toMatchTextContent('UNATTRIBUTED');
-  await expect.element(main.getByRole('button', { name: /导入|导出/ })).not.toBeInTheDocument();
+  await expect.element(main.getByRole('button', { name: /^维权\/违规导入$/ })).toBeVisible();
+  await expect.element(main.getByRole('button', { name: /导入/ }).nth(1)).not.toBeInTheDocument();
+  await expect.element(main.getByRole('button', { name: /导出/ })).not.toBeInTheDocument();
   await expect.element(main.getByRole('link', { name: /导出/ })).not.toBeInTheDocument();
   await expect.element(document.querySelector<HTMLElement>('.ant-pagination')).toBeVisible();
   const number = main.getByText(NUMBER, { exact: true });
