@@ -245,3 +245,49 @@ it('[AC-B1-05o#u4] section：没有库句柄时拒绝', async () => {
   const reader = new PageReader(null, new FixedClock(START));
   await expect(reader.section('a', 'home', 'x', null, IOS)).rejects.toThrow(/database/);
 });
+
+it('[AC-B1-36#u23] 起止时间按注入时钟逐次判断：版本仍在缓存里，过点后 read 与 section 都变', async () => {
+  const timed = {
+    id: 'timed',
+    type: 'icon_grid',
+    data_source: {
+      kind: 'static',
+      items: [{ title: 'a', end_at: '2031-05-06T07:08:10.000Z' }, { title: 'b' }],
+    },
+  };
+  const gone = { id: 'gone', end_at: '2031-05-06T07:08:10.000Z' };
+  const f = fixture(
+    { 'a|me': { currentVersion: 1, grayVersion: null, grayPercent: 0 } },
+    { 'a|me|1': { status: 'published', sections: [timed, gone] } },
+  );
+  expect((await f.reader.read('a', 'me', null, guest))?.sections).toEqual([timed, gone]);
+  f.clock.set(new Date('2031-05-06T07:08:10.000Z'));
+  const left = { ...timed, data_source: { kind: 'static', items: [{ title: 'b' }] } };
+  expect((await f.reader.read('a', 'me', null, guest))?.sections).toEqual([left]);
+  expect(await f.reader.section('a', 'me', 'gone', null, IOS)).toBeNull();
+  expect(await f.reader.section('a', 'me', 'timed', null, IOS)).toEqual(left);
+  expect(f.version).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-B1-36#u24] me 发布过空页返回空 sections，没发布过返回 null', async () => {
+  const f = fixture(
+    { 'a|me': { currentVersion: 1, grayVersion: null, grayPercent: 0 } },
+    { 'a|me|1': { status: 'published', sections: [] } },
+  );
+  expect((await f.reader.read('a', 'me', null, guest))?.sections).toEqual([]);
+  expect(await f.reader.read('a', 'search', null, guest)).toBeNull();
+});
+
+it('[AC-B1-36#u25] search 的 banner 下发时带「推广」，首页 banner 不变', async () => {
+  const banner = { id: 'b', type: 'banner' };
+  const pointer = { currentVersion: 1, grayVersion: null, grayPercent: 0 };
+  const version = { status: 'published', sections: [banner] };
+  const f = fixture(
+    { 'a|search': pointer, 'a|home': pointer },
+    { 'a|search|1': version, 'a|home|1': version },
+  );
+  expect((await f.reader.read('a', 'search', null, guest))?.sections).toEqual([
+    { ...banner, ad_label: '推广' },
+  ]);
+  expect((await f.reader.read('a', 'home', null, guest))?.sections).toEqual([banner]);
+});

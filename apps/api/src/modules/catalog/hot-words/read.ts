@@ -1,13 +1,21 @@
-// B1-05m: GET /v1/search/hot-words (contracts getSearchHotWords; D10-419 (a) 1 / 3). The two
+// B1-05m: GET /v1/search/hot-words (contracts getSearchHotWords; D10-419 (a) 1 / 3). The two list
 // configuration items of the caller's app, returned as stored and in their order; no row gives an
 // empty list and nothing is made up. A stored value outside SearchHotWordsData (written around the
 // console's save check) is served as an empty list, never cut down, so the response stays within
 // the contract; the route table is not re-checked here (a target is checked when saved, and the
-// client checks it against its own table before opening).
+// client checks it against its own table before opening). B1-36: default_word is left out while it
+// is not set (never written, or cleared: stored as an empty string) or not usable, and the client
+// then shows text key search.placeholder.
 import type { Schema } from '@couli/contracts-ts';
 import type { Logger } from 'pino';
+import { SEARCH_DEFAULT_WORD_KEY } from '../../content/index.ts';
 import type { CatalogConfigReader } from '../ports.ts';
-import { SEARCH_HOT_WORDS_KEY, SEARCH_KEYWORD_ROUTES_KEY, searchHotWordsFit } from './check.ts';
+import {
+  SEARCH_HOT_WORDS_KEY,
+  SEARCH_KEYWORD_ROUTES_KEY,
+  isWord,
+  searchHotWordsFit,
+} from './check.ts';
 
 export type SearchHotWordsData = Schema<'SearchHotWordsData'>;
 
@@ -52,9 +60,10 @@ export async function readSearchHotWords(
   options: SearchHotWordsReadOptions,
   appId: string,
 ): Promise<SearchHotWordsData> {
-  const [words, routes] = await Promise.all([
+  const [words, routes, defaultWord] = await Promise.all([
     options.config.configValue(appId, SEARCH_HOT_WORDS_KEY),
     options.config.configValue(appId, SEARCH_KEYWORD_ROUTES_KEY),
+    options.config.configValue(appId, SEARCH_DEFAULT_WORD_KEY),
   ]);
   const listOf = <T>(key: string, row: { readonly value: unknown } | null, fits: boolean): T[] => {
     if (row === null) return [];
@@ -65,5 +74,6 @@ export async function readSearchHotWords(
   return {
     hot_words: listOf(SEARCH_HOT_WORDS_KEY, words, searchHotWordsFit(words?.value)),
     keyword_routes: listOf(SEARCH_KEYWORD_ROUTES_KEY, routes, keywordRoutesShaped(routes?.value)),
+    ...(isWord(defaultWord?.value) ? { default_word: defaultWord.value } : {}),
   };
 }

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { mediaUrlOf } from '../../platform/index.ts';
 import {
   mergeFields,
   sectionEnvelopeFields,
@@ -85,4 +86,86 @@ it('[AC-F1-09f] home-schema-only rules: missing id, two popups, duplicate id, un
   ).toContain('sections');
   expect(check([banner('dup'), banner('dup')], true)).toEqual(['sections.1.id']);
   expect(check([{ id: 'x', type: 'mystery_card', version: 1 }], true)).toEqual(['sections.0.type']);
+});
+
+const SHA = 'a'.repeat(64);
+const MEDIA = 'https://media.example.test';
+const slotCheck = createPageSectionsCheck(homeSectionsSchema(), MEDIA);
+const slotPage = (
+  key: string,
+  bridgeOrigins?: unknown,
+  h5BaseUrl: unknown = 'https://h5.test/m',
+) => ({
+  key,
+  h5BaseUrl,
+  bridgeOrigins,
+});
+const web = (url: string) => ({ route: 'WebPage', params: { url } });
+const more = (action: object, icon = mediaUrlOf(MEDIA, SHA, 'png')) => [
+  {
+    id: 'more_services',
+    type: 'icon_grid',
+    version: 1,
+    props: { columns: 4 },
+    data_source: {
+      kind: 'static',
+      items: [{ title: '说明', icon: { url: icon, sha256: SHA }, action }],
+    },
+  },
+];
+const top = (action: object) => [
+  {
+    id: 'search_top',
+    type: 'banner',
+    version: 1,
+    props: { height_ratio: 0.25 },
+    data_source: { kind: 'static', items: [{ image: 'https://example.com/a.png', action }] },
+  },
+];
+
+it('[AC-B1-36#u18] me / search 按各自的准入定义校验，不能互换，空页可存', () => {
+  expect(slotCheck(more({ route: 'Help' }), true, slotPage('me'))).toEqual([]);
+  expect(slotCheck(top({ route: 'Help' }), true, slotPage('search'))).toEqual([]);
+  expect(slotCheck(more({ route: 'Help' }), true, slotPage('search'))).not.toEqual([]);
+  expect(slotCheck(top({ route: 'Help' }), true, slotPage('me'))).not.toEqual([]);
+  expect(slotCheck([], true, slotPage('me'))).toEqual([]);
+});
+
+it.each([{ route: 'Wallet' }, { route: 'ExternalPage', params: { url: 'https://a.test/' } }])(
+  '[AC-B1-36#u19] 核心入口与外链 %j 在 me 上拒绝，首页原检查不变',
+  (action) => {
+    expect(slotCheck(more(action), true, slotPage('me'))).not.toEqual([]);
+    expect(slotCheck([banner('b', action)], true)).toEqual([]);
+  },
+);
+
+it('[AC-B1-36#u20] WebPage 只放行白名单来源；白名单没配或不可用只认 h5_base_url，它也不可用就全拒', () => {
+  const both = { origins: ['https://h5.test', 'https://act.test'] };
+  const allowed = (url: string, page: ReturnType<typeof slotPage>) => {
+    const fields = slotCheck(top(web(url)), true, page);
+    if (fields.length > 0) expect(fields).toContain(ACTION);
+    return fields.length === 0;
+  };
+  expect(allowed('https://act.test/a', slotPage('search', both))).toBe(true);
+  expect(allowed('https://h5.test/a', slotPage('search'))).toBe(true);
+  expect(allowed('https://act.test/a', slotPage('search'))).toBe(false);
+  expect(allowed('https://act.test/a', slotPage('search', { origins: ['*'] }))).toBe(false);
+  expect(allowed('https://h5.test.evil.test/', slotPage('search', both))).toBe(false);
+  expect(allowed('https://h5.test@evil.test/', slotPage('search', both))).toBe(false);
+  expect(allowed('https://h5 .test/a', slotPage('search', both))).toBe(false);
+  expect(allowed('https://h5.test/a', slotPage('search', both, null))).toBe(false);
+});
+
+it('[AC-B1-36#u21] 图标地址必须是摘要对应的媒体地址；徽标禁用词各页都拒', () => {
+  const other = `https://other.example.test/${SHA}.png`;
+  expect(slotCheck(more({ route: 'Help' }, other), true, slotPage('me'))).toEqual([
+    'sections.0.data_source.items.0.icon',
+  ]);
+  const badge = { badge: { kind: 'text', text: '返现' }, image: 'https://example.com/a.png' };
+  const grid = {
+    ...banner('grid'),
+    type: 'icon_grid',
+    data_source: { kind: 'static', items: [{ ...badge, title: 'a', action: { route: 'Help' } }] },
+  };
+  expect(slotCheck([grid], true)).toContain('sections.0.data_source.items.0.badge.text');
 });

@@ -15049,6 +15049,268 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       }
     }
   },
+  "adminGetSearchSettings": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    }
+  },
+  "adminUpdateSearchHotWords": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "body": {
+      "type": "object",
+      "description": "Writes config item `search.hot_words` only (the operation fixes the item; no key in the body).",
+      "additionalProperties": false,
+      "required": [
+        "hot_words",
+        "expected_version"
+      ],
+      "properties": {
+        "hot_words": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "description": "One hot word as the console saves it: text 1–20 characters with at least one character\nthat is not whitespace. An entry of only spaces (e.g. `{\"text\": \" \"}`) is refused with the\nwhole list, 20001 with `data.fields` naming it (`hot_words.<n>.text`); it is never stored,\nso GET /v1/search/hot-words never meets a blank entry.\n",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20,
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        "expected_version": {
+          "allOf": [
+            {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "description": "Version of the key's current value: 0 = never written (value null, the default applies);\nplus 1 on every change or rollback, never going back. The CAS value `expected_version`\nof the writes.\n"
+            }
+          ],
+          "description": "`hot_words_version` as the console showed it; a mismatch is 20902."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Optional free-text reason, kept in the audit record and the history version."
+        }
+      }
+    }
+  },
+  "adminUpdateSearchKeywordRoutes": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "body": {
+      "type": "object",
+      "description": "Writes config item `search.keyword_routes` only (the operation fixes the item; no key in the body).",
+      "additionalProperties": false,
+      "required": [
+        "keyword_routes",
+        "expected_version"
+      ],
+      "properties": {
+        "keyword_routes": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "keyword",
+              "target"
+            ],
+            "properties": {
+              "keyword": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20,
+                "pattern": "\\S",
+                "description": "Matched against the trimmed input as a whole word, ignoring case. At least one\ncharacter that is not whitespace: a keyword of only spaces is refused with the whole\nlist, 20001 with `data.fields` naming it (`keyword_routes.<n>.keyword`).\n"
+              },
+              "target": {
+                "type": "object",
+                "description": "Target of a keyword shortcut as the console saves it: a RouteTarget whose route the\nserver checks against contracts/routes.json; ExternalPage and WebPage only with an https\nurl (D10-419, D10-2383). Keyword shortcuts are not operation slots, so ExternalPage stays\nallowed here (BR-TEXT-30 适用范围).\n",
+                "allOf": [
+                  {
+                    "type": "object",
+                    "description": "In-app jump target {route, params} (contracts/routes.json; TECH-04). route stays a string on\npurpose: a server may return a route newer than an installed client, which then opens the\nupgrade page (03 §4.4), so the HTTP contract cannot pin the route list. The client checks\nroute and params against its own routes table (bridge RouteTarget) before opening; the\nserver only stores targets checked against routes.json when they are saved.\n",
+                    "additionalProperties": false,
+                    "required": [
+                      "route"
+                    ],
+                    "properties": {
+                      "route": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "type": "object",
+                      "required": [
+                        "route"
+                      ],
+                      "properties": {
+                        "route": {
+                          "type": "string",
+                          "enum": [
+                            "ExternalPage",
+                            "WebPage"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "type": "object",
+                      "required": [
+                        "params"
+                      ],
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "required": [
+                            "url"
+                          ],
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "maxLength": 2048,
+                              "pattern": "^https://[^\\s/?#]+"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "expected_version": {
+          "allOf": [
+            {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "description": "Version of the key's current value: 0 = never written (value null, the default applies);\nplus 1 on every change or rollback, never going back. The CAS value `expected_version`\nof the writes.\n"
+            }
+          ],
+          "description": "`keyword_routes_version` as the console showed it; a mismatch is 20902."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Optional free-text reason, kept in the audit record and the history version."
+        }
+      }
+    }
+  },
+  "adminUpdateSearchDefaultWord": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "body": {
+      "type": "object",
+      "description": "Writes config item `search.default_word` only (the operation fixes the item; no key in the body).",
+      "additionalProperties": false,
+      "required": [
+        "default_word",
+        "expected_version"
+      ],
+      "properties": {
+        "default_word": {
+          "description": "The search box default word (搜索框默认词), or null to clear it.",
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "A search box default word, 1–20 characters (as a hot word), with at least one character\nthat is not whitespace (a value of only spaces is refused, 20001).\n",
+              "minLength": 1,
+              "maxLength": 20,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_version": {
+          "allOf": [
+            {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "description": "Version of the key's current value: 0 = never written (value null, the default applies);\nplus 1 on every change or rollback, never going back. The CAS value `expected_version`\nof the writes.\n"
+            }
+          ],
+          "description": "`default_word_version` as the console showed it; a mismatch is 20902."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Optional free-text reason, kept in the audit record and the history version."
+        }
+      }
+    }
+  },
   "adminListAgreements": {
     "headers": {
       "type": "object",

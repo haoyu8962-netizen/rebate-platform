@@ -44,7 +44,19 @@ export type {
   ConfigItemSaveCheck,
 } from './application/config-item-admin.ts';
 // B1-05m: the ExternalPage url host checks (BR-ATTR-29 ①), for catalog's keyword shortcut saves.
-export { isUnionHost, normalisedHttpsHost } from './domain/pages/validate/external-url.ts';
+// B1-36: and the personal data placeholder check (BR-ID-33 细则) and the route table they need.
+export {
+  hasPersonalPlaceholder,
+  isUnionHost,
+  normalisedHttpsHost,
+} from './domain/pages/validate/external-url.ts';
+// B1-36: the WebPage url parse that page slots and catalog's keyword shortcuts share (BR-TEXT-30).
+export { webPageOrigin } from './domain/bridge-origins.ts';
+export { compileRouteTable, routeTable, type RouteTable } from './infra/route-table.ts';
+// B1-36: the search box default word (BR-TEXT-28), read by catalog's GET /v1/search/hot-words, and
+// the port of ContentAdminOptions.searchSettingsFields (app.module hands catalog's).
+export { SEARCH_DEFAULT_WORD_KEY } from './application/search-default-word-save-check.ts';
+export type { SearchSettingsFields } from './application/search-settings-admin.ts';
 export { KillSwitchAdmin } from './application/kill-switch-admin.ts';
 export type { KillSwitchAdminChecks } from './application/kill-switch-admin.ts';
 export { configRegistry } from './domain/config-registry.ts';
