@@ -151,3 +151,127 @@ it('[AC-ADMUI-FIX-system#4] saving a batch with nothing changed is allowed and s
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t.validation.batchNone));
   expect(onSave).not.toHaveBeenCalled();
 });
+
+const UNSET: ConfigRow = {
+  ...ROW,
+  key: 'clipboard.enabled.jd',
+  value: null,
+  value_type: 'boolean',
+  version: 0,
+};
+const WRITTEN: ConfigRow = { ...UNSET, key: 'clipboard.enabled.pdd', value: false, version: 1 };
+const BUSINESS: ConfigRow = { ...ROW, key: 'example.business', permission: 'config.business' };
+
+const batchOf = (
+  rows: readonly ConfigRow[],
+  {
+    notice = null,
+    onClose = () => {},
+    onSave = () => {},
+  }: {
+    readonly notice?: string | null;
+    readonly onClose?: () => void;
+    readonly onSave?: (...sent: unknown[]) => void;
+  } = {},
+) =>
+  shell(
+    <BatchDrawer
+      group="other"
+      rows={rows}
+      busy={false}
+      notice={notice}
+      onClose={onClose}
+      onSave={onSave}
+    />,
+  );
+const open = (drawer: ReactElement) => act(async () => render(drawer));
+const onThenOff = async () => {
+  for (const checked of ['true', 'false']) {
+    const toggle = screen.getByRole('switch', { name: /clipboard\.enabled\.jd/ });
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(toggle.getAttribute('aria-checked')).toBe(checked);
+  }
+};
+const enter = (value: string) =>
+  act(async () => {
+    fireEvent.change(screen.getByRole('spinbutton', { name: /favorites\.max_per_user/ }), {
+      target: { value },
+    });
+  });
+const range = async (name: string) => {
+  await act(async () => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: t.batchDrawer.scope }));
+  });
+  const option = [...document.querySelectorAll('.ant-select-item-option')].find((node) =>
+    node.textContent.startsWith(name),
+  );
+  await act(async () => {
+    fireEvent.click(option!);
+  });
+};
+/** To the other range and back: the rows of the first one unmount and mount again. */
+const awayAndBack = async () => {
+  await range(t.batchDrawer.scopes['config.business']);
+  expect(screen.queryByRole('spinbutton', { name: /favorites\.max_per_user/ })).toBeNull();
+  await range(t.batchDrawer.scopes['config.general']);
+  expect(screen.getByRole('spinbutton', { name: /favorites\.max_per_user/ })).toBeTruthy();
+};
+const counted = (n: number) => screen.queryByText(t.batchDrawer.changedCount(n)) !== null;
+
+it('[AC-F1-02zzzj#u16] batch drawer: a never-written switch clicked on and off, no reason typed, is asked about on 【取消】', async () => {
+  const onClose = vi.fn<() => void>();
+  await open(batchOf([UNSET, ROW], { onClose }));
+  await onThenOff();
+  expect(counted(1)).toBe(true);
+  await press(t.drawer.cancel);
+  expect(asked()).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-02zzzj#u17] batch drawer: what was changed before going to another range and back is still counted, marked and sent', async () => {
+  const onSave = vi.fn();
+  await open(batchOf([UNSET, ROW, BUSINESS], { onSave }));
+  await onThenOff();
+  await enter('300');
+  await awayAndBack();
+  expect(counted(2)).toBe(true);
+  expect(screen.getAllByText(t.batchDrawer.changed)).toHaveLength(2);
+  await type(new RegExp(t.drawer.reason), 'example');
+  await press(t.batchDrawer.save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave).toHaveBeenCalledWith(
+    'config.general',
+    [
+      { row: UNSET, value: false },
+      { row: ROW, value: 300 },
+    ],
+    'example',
+  );
+});
+
+it('[AC-F1-02zzzj#u18] batch drawer: after a re-read brought a value someone else wrote, only the item the operator changed is counted and sent', async () => {
+  const onSave = vi.fn();
+  const view = await open(batchOf([WRITTEN, ROW], { onSave }));
+  await enter('300');
+  await type(new RegExp(t.drawer.reason), 'example');
+  const theirs: ConfigRow = { ...WRITTEN, value: true, version: 2 };
+  await act(async () => view.rerender(batchOf([theirs, ROW], { onSave, notice: 'conflict' })));
+  expect(counted(1)).toBe(true);
+  expect(screen.getAllByText(t.batchDrawer.changed)).toHaveLength(1);
+  await press(t.batchDrawer.save);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave).toHaveBeenCalledWith('config.general', [{ row: ROW, value: 300 }], 'example');
+});
+
+it('[AC-F1-02zzzj#u19] batch drawer: going to another range and back changes nothing; saving says so and sends nothing', async () => {
+  const onSave = vi.fn();
+  await open(batchOf([UNSET, WRITTEN, ROW, BUSINESS], { onSave }));
+  await awayAndBack();
+  expect(counted(0)).toBe(true);
+  await type(new RegExp(t.drawer.reason), 'example');
+  await press(t.batchDrawer.save);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t.validation.batchNone));
+  expect(onSave).not.toHaveBeenCalled();
+});
