@@ -30,6 +30,8 @@ export interface KmsConfig {
   readonly ramRole: string;
   /** Absent with the RAM role. */
   readonly accessKeyFile?: string;
+  /** NotImplemented (B1-26d): the directory that stands in for KMS. */
+  readonly secretDir?: string;
 }
 
 const SHARED_NAMES = ['KMS_REGION_ID', 'KMS_ENDPOINT', 'KMS_KEY_ID'] as const;
