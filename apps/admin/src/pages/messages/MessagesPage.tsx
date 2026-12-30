@@ -3,8 +3,7 @@
 // code × variant: saved as 「待测试」, tested, then enabled. Reading needs content.article or
 // notify.channels (the server's 10403 shows no permission); every write needs notify.channels. The
 // verify phone is adminGetMyPermissions' verify_phone_masked. While the list is still planned the
-// whole page says so.
-// TODO(规划/11 §7): 「发送记录」 tab — blocked on 契约未出
+// whole page says so. The third tab is the send log (SendLogsTab), for notify.channels only.
 import { useDataProvider } from '@refinedev/core';
 import { Card, Flex, Tabs, Typography, message } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
@@ -12,12 +11,15 @@ import { Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { DelayedSpin } from '../../components/loading/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
+import { canOpenUser } from '../orders/model.ts';
 import { ChannelsTab } from './ChannelsTab.tsx';
 import { NoticeBar } from './NoticeBar.tsx';
+import { SendLogsTab } from './SendLogsTab.tsx';
 import {
   LIST_URL,
   ME_URL,
@@ -51,10 +53,14 @@ import { useStepUp } from './useStepUp.tsx';
 
 export interface MessagesPageProps {
   readonly access: AccessControl;
+  /** Clock of the send log's default window; the console's own when absent. */
+  readonly clock?: MarkerClock | undefined;
 }
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
-type TabKey = 'channels' | 'sms';
+type TabKey = 'channels' | 'sms' | 'logs';
+const tabOf = (key: string | undefined): TabKey =>
+  key === 'sms' || key === 'logs' ? key : 'channels';
 
 const TAB_ADDRESS = { keys: ['tab'] } as const;
 
@@ -67,13 +73,15 @@ interface Editing {
   readonly draft?: RegisterDraft;
 }
 
-export function MessagesPage({ access }: MessagesPageProps): ReactElement {
+export function MessagesPage({ access, clock }: MessagesPageProps): ReactElement {
   const listPlanned = usePlanned('adminListNotifyChannels');
   if (listPlanned) return <PlannedPage title={t.title} />;
   return (
     <MessagesContent
       canWrite={access.can('notify.channels')}
       canFund={access.can('content.fund_terms')}
+      linkUser={canOpenUser(access)}
+      clock={clock}
     />
   );
 }
@@ -81,9 +89,13 @@ export function MessagesPage({ access }: MessagesPageProps): ReactElement {
 function MessagesContent({
   canWrite,
   canFund,
+  linkUser,
+  clock,
 }: {
   readonly canWrite: boolean;
   readonly canFund: boolean;
+  readonly linkUser: boolean;
+  readonly clock: MarkerClock | undefined;
 }): ReactElement {
   const getProvider = useDataProvider();
   const switchPlanned = usePlanned('adminSwitchNotifyChannels');
@@ -91,11 +103,10 @@ function MessagesContent({
   const [items, setItems] = useState<readonly ChannelItem[]>([]);
   const itemsRef = useRef<readonly ChannelItem[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
-  // The tab lives in the address (tab=sms): going back or reloading returns to it.
+  // The tab lives in the address (tab=sms, tab=logs): going back or reloading returns to it.
   const address = useListAddress(TAB_ADDRESS);
-  const [tab, setTab] = useState<TabKey>(() =>
-    address.initial['tab'] === 'sms' ? 'sms' : 'channels',
-  );
+  const [openedOn] = useState<TabKey>(() => tabOf(address.initial['tab']));
+  const [tab, setTab] = useState<TabKey>(openedOn);
   const [focus, setFocus] = useState<string>();
   const [phone, setPhone] = useState<string | null | undefined>(undefined);
   const [phoneUnread, setPhoneUnread] = useState(false);
@@ -103,9 +114,9 @@ function MessagesContent({
   const [reloading, setReloading] = useState(false);
   const [toast, toastHolder] = message.useMessage();
   useEffect(() => {
-    address.write({ tab: tab === 'sms' ? 'sms' : undefined });
+    address.write({ tab: tab === 'channels' ? undefined : tab });
   }, [address, tab]);
-  useRestoreScroll(status === 'ready');
+  useRestoreScroll(status === 'ready' && openedOn !== 'logs');
   const [editing, setEditing] = useState<Editing>();
   const [fieldErrors, setFieldErrors] = useState<DrawerErrors>({});
   const [drawerNotice, setDrawerNotice] = useState<Notice>();
@@ -662,7 +673,7 @@ function MessagesContent({
         destroyOnHidden
         onChange={(key) => {
           setFocus(undefined);
-          setTab(key === 'sms' ? 'sms' : 'channels');
+          setTab(tabOf(key));
         }}
         items={[
           {
@@ -700,6 +711,19 @@ function MessagesContent({
                 onEdit={(code, variant) => openDrawer(code, variant)}
                 onTest={startTest}
                 onDiscard={(code, variant) => void discard(code, variant)}
+              />
+            ),
+          },
+          {
+            key: 'logs',
+            label: t.tabs.logs,
+            children: (
+              <SendLogsTab
+                items={items}
+                canRead={canWrite}
+                linkUser={linkUser}
+                restoreScroll={openedOn === 'logs'}
+                clock={clock}
               />
             ),
           },

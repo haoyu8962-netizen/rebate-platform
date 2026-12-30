@@ -1,0 +1,48 @@
+id: CT-06zzzzzzzzf
+repo: rebate-platform
+title: '评审与写测包装脚本的五处修正：启动前确认校验器可用、可信根不得等于被审工作树、评审提示词按台账写明作者并查「行为标准的测试会不会红」、na 项不引位置、写测后的越界判定与 CI 一致'
+type: guard-change
+# 2026-12-29 入账（approvals 312）。负责人在规划仓库的桌面会话让编排会话用 GPT 轻度档做评审与测试验收，并说现成的评审脚本有不合理的一并修改。只改用法和流程，评审通过的门槛不降。
+# (1) codex-run.sh：impl 与 review 在归档旧产出、启动模型之前，先让可信根的校验器校验一份最小合法产出；不过就退出 2、退回轮次，提示在可信根装依赖。原来可信根缺依赖时要等模型跑完才发现，一轮白跑。selfcheck 用同一函数，两种 schema 都查。
+# (2) codex-run.sh：可信根与被审工作树是同一个目录时拒绝启动（按目录本身比，软链接也算），退出 2。检查在可信根的任何脚本执行之前，--dry-run 也查；工作树路径只解析一次，比较的目录就是之后进入的目录。轮次由脚本自己所在检出的 state.ts 退回；脚本自己也在被审工作树里时什么都不执行、轮次不退，stderr 提示到真正的可信根处理。dispatch.sh 在认领与计数之前做同样的检查并停下（worktree-is-trusted-root，退出 2），所以经派工走不到「已计数却没人退」。门禁不从被审分支读（规划/11 §2.4）。
+# (3) 评审上下文对所有引擎、所有评审类型都输出 Authors 一行（实现方、写测方照台账；tester: none 写明测试是实现者自己写的）。
+#     prompts/review-general.md 加必做检查：描述运行行为的验收标准，测试不会红记 S1（false-green-test），有缺口记 S2（test-gap）；不描述运行行为的标准读内容核对。
+#     prompts/review-money.md 去掉写死的型号与作者，七项清单不动。
+# (4) citable-lines.ts 与 codex-run.sh 的兜底说明统一：na 项不引位置（file 为空串、line 为 0）。校验器不动。
+# (5) post-run.sh：写测结束后用 CI 的同一个判定函数读头提交上的本任务台账，台账登记过的第一类冻结文件不再报越界；只放行这一类，读不出台账就一处也不放行。
+# 冻结用例 [AC-CT-06zzzzzzzf#7]：它把校验器换成一律返回 3 的桩并断言只调用一次；(1) 之后启动前多一次管道输入的调用。桩让这一次通过，次数只数对模型产出的那一次，其余断言不动；改后的块在改动前的实现与改动后的实现上都绿。
+# 不做：review-contract.md、review-spec-test.md 里写死的作者；「别的任务分支一变就作废评审」那条断言；tools/guard/** 与校验器本身。
+# 台账与批准随本 PR 走，保护路径按下面的 protected_paths 放行（先例 CT-06zzzzzzzze）。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/agent/{codex-run.sh,dispatch.sh,post-run.sh,citable-lines.ts,README.md,codex-run.test.ts,dispatch.test.ts}'
+  - 'tools/agent/prompts/{review-general,review-money}.md'
+  - 'test/spec/ci/review-validator-scope/review-run.test.ts'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - 'tools/agent/codex-run.sh'
+  - 'tools/agent/dispatch.sh'
+  - 'tools/agent/post-run.sh'
+  - 'tools/agent/citable-lines.ts'
+  - 'tools/agent/README.md'
+  - 'tools/agent/codex-run.test.ts'
+  - 'tools/agent/dispatch.test.ts'
+  - 'tools/agent/prompts/review-general.md'
+  - 'tools/agent/prompts/review-money.md'
+modify_existing:
+  - file: 'test/spec/ci/review-validator-scope/review-run.test.ts'
+    test: '[AC-CT-06zzzzzzzf#7] codex-run.sh 将校验码 3 转为 13，保留产出和轮次'
+    reason: tighten_only
+    note: '启动前多一次管道输入的校验器调用：桩让这一次通过，调用次数只数对模型产出的那一次（仍恰好 1 次）。退出码 13、needs-human、保留产出与轮次的断言都不动；改后的块在改动前的实现与改动后的实现上都绿。'
+  - file: 'test/spec/ci/review-validator-scope/review-run.test.ts'
+    test: '[AC-CT-06zzzzzzzf#7] claude-run.sh 将校验码 3 转为 13，保留产出和轮次'
+    reason: tighten_only
+    note: '启动前多一次管道输入的校验器调用：桩让这一次通过，调用次数只数对模型产出的那一次（仍恰好 1 次）。退出码 13、needs-human、保留产出与轮次的断言都不动；改后的块在改动前的实现与改动后的实现上都绿。'
+owner_approval: 312
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+status: todo
