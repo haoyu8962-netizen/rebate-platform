@@ -17,6 +17,7 @@ import {
   bodyOf,
   checkForm,
   failureName,
+  failuresCsv,
   fileError,
   kindName,
   kindsFor,
@@ -274,4 +275,17 @@ it('[F1-10m-OPS-UNIT#7] 导入结果逐行显示文件行号与失败原因', as
   });
   const row = (await screen.findByText(failureName('order_not_found'))).closest('tr')!;
   expect(within(row).getByText('7')).toBeTruthy();
+});
+
+it('[F1-10m-REVIEW-UNIT#12] 下载失败的行：全部失败行都在文件里，带表头，Excel 能按 UTF-8 读', async () => {
+  const many = Array.from({ length: 21 }, (_, index) => ({
+    row_no: index + 2,
+    reason: 'order_not_found' as const,
+  }));
+  const csv = failuresCsv(many);
+  expect(csv.startsWith('\uFEFF')).toBe(true);
+  const lines = csv.slice(1).trimEnd().split('\r\n');
+  expect(lines).toHaveLength(22);
+  expect(lines[0]).toBe(`"${t.detail.rowNo}","${t.detail.reason}"`);
+  expect(lines[21]).toBe(`"22","${failureName('order_not_found')}"`);
 });

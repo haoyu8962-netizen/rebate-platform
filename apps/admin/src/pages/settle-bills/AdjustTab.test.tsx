@@ -283,3 +283,20 @@ it('[F1-10m-REVIEW-UNIT#9] 翻页期间候选变少、读到的条数与总数�
   await waitFor(() => expect(modal.textContent).not.toContain(t.decide.reading));
   expect(buttons(t.decide.approve).every((one) => one.disabled)).toBe(true);
 });
+
+it('[F1-10m-REVIEW-UNIT#10] 翻页期间前一页的候选作废、最后一条顶进已读过的页：条数碰巧等于新的总数，仍按读取失败处理', async () => {
+  const many = Array.from({ length: 200 }, (_, index) => candidate(index + 10, index + 10));
+  const server = createServer({
+    [BILLS]: ok(pageOf([])),
+    [LIST]: (request) => {
+      if (request.query['batch_id'] === undefined) return ok(pageOf(ROWS))(request);
+      // 第一页时共 201 条；读第二页前作废了一条，第 201 条已移进第一页，第二页是空的。
+      return ok(request.query['page'] === '1' ? pageOf(many, 201) : pageOf([], 200))(request);
+    },
+  });
+  await openAdjust(server, 'fund.settle_adjust');
+  const modal = await openDecision('approve');
+  await waitFor(() => expect(buttons('重试', modal)).toHaveLength(1));
+  expect(button(t.decide.approve, modal).disabled).toBe(true);
+  expect(server.writes()).toEqual([]);
+});

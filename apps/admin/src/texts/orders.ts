@@ -443,6 +443,8 @@ export const ordersTexts = {
       reasonSub: '原因细分',
       failures: '失败的行',
       noFailures: '没有失败的行',
+      download: '下载失败的行',
+      downloadName: (id: string) => `失败的行-${id}.csv`,
       pending: '还在处理，稍后刷新查看结果',
       rowNo: '文件行号',
       reason: '失败原因',

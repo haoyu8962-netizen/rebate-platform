@@ -20,6 +20,7 @@ import {
   IMPORT_STATUS,
   PAGE_SIZE,
   failureName,
+  failuresCsv,
   finished,
   kindName,
   rightsImportUrl,
@@ -32,6 +33,16 @@ const d = t.detail;
 const c = t.columns;
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
+
+function saveFailures({ import_id, failures }: ImportDetail): void {
+  const url = URL.createObjectURL(new Blob([failuresCsv(failures)], { type: 'text/csv' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = d.downloadName(import_id);
+  link.click();
+  // The browser takes the file over after the click; releasing it at once can cancel the download.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export function ImportDrawer({
   importId,
@@ -115,9 +126,16 @@ export function ImportDrawer({
           items={facts.map(([label, children]) => ({ key: label, label, children }))}
         />
         <Flex vertical gap={12}>
-          <Typography.Title level={5} style={{ margin: 0 }}>
-            {d.failures}
-          </Typography.Title>
+          <Flex align="center" justify="space-between">
+            <Typography.Title level={5} style={{ margin: 0 }}>
+              {d.failures}
+            </Typography.Title>
+            {data.failures.length === 0 ? null : (
+              <Button size="small" onClick={() => saveFailures(data)}>
+                {d.download}
+              </Button>
+            )}
+          </Flex>
           <Table<ImportFailure>
             {...tablePreset({
               minWidth: 480,

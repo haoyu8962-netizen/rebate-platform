@@ -1,5 +1,6 @@
 // 把一个分页列表读完（每页取契约允许的最大条数，逐页读）：核对重复、整批汇总这类要「全部」才算数的地方用。
-// 任何一页失败，或读到的条数与接口给的总数对不上（翻页期间列表变了），都算没读成，不给出部分结果。
+// 任何一页失败，翻页期间总数变了（前面的行少了一条，后面的行就会顶到已读过的页里，漏掉），或读到的条数与
+// 总数对不上，都算没读成，不给出部分结果。
 // `url` 为 undefined 时不读；条件或 `attempt` 变了就重读，旧条件的答复不会当成新条件的结果。
 import { useDataProvider, type BaseRecord } from '@refinedev/core';
 import { useEffect, useState } from 'react';
@@ -37,6 +38,7 @@ export function useReadAll<Row extends object>(
       const custom = getProvider().custom;
       if (custom === undefined) throw new Error('Missing custom data provider');
       const rows = new Map<Row[keyof Row], Row>();
+      let total: number | undefined;
       for (let page = 1; ; page += 1) {
         const { data } = await custom<Page<Row>>({
           url,
@@ -47,6 +49,8 @@ export function useReadAll<Row extends object>(
             ...(JSON.parse(queryKey) as Record<string, string>),
           },
         });
+        total ??= data.total;
+        if (data.total !== total) throw new Error('The list changed while it was read');
         for (const row of data.items) rows.set(row[idKey], row);
         const last = page * PAGE_MAX >= data.total;
         if (last ? rows.size !== data.total : data.items.length === 0 || !current)
