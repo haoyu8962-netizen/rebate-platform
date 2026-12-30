@@ -231,3 +231,33 @@ it(
   },
   FLOW_TIMEOUT,
 );
+
+// Times with seconds other than 00 are sent as typed, not cut to the minute or the day.
+
+it(
+  '[AC-F1-10q#37] 起止都是 10:00:37：请求一次，from 精确为 10:00:37、to 为 10:00:38，不截到整分钟，没有提示',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-20 10:00:37', '2026-12-20 10:00:37');
+    await press(server, QUERY);
+    await readsDone(server, 2);
+    expectRange(server.reads[1]!.query, '2026-12-20 10:00:37', '2026-12-20 10:00:38');
+    expect(bodyText()).not.toContain(squash(RANGE_ERROR));
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10q#38] 起 10:00:37、止 18:30:59：请求一次，from 精确为 10:00:37、to 为 18:31:00，不截到整分钟或整天，没有提示',
+  async () => {
+    const server = createServer();
+    await openLogs(server);
+    await typeRange('2026-12-20 10:00:37', '2026-12-20 18:30:59');
+    await press(server, QUERY);
+    await readsDone(server, 2);
+    expectRange(server.reads[1]!.query, '2026-12-20 10:00:37', '2026-12-20 18:31:00');
+    expect(bodyText()).not.toContain(squash(RANGE_ERROR));
+  },
+  FLOW_TIMEOUT,
+);
