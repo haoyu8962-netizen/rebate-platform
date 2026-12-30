@@ -1,7 +1,8 @@
 // Admin auth provider (BR-ID-34, CT-02f /admin/v1/auth/*). Login is a step machine:
 // credentials → change_password? → bind_totp | totp → done. Before the last step the client only
 // holds a login_ticket (memory only); the admin_token arrives after the dynamic code (or the
-// binding) is accepted. The session (token, absolute expiry, idle timeout, last activity) lives in
+// binding) is accepted, or at once after the password when the server says `session` (two-step
+// verification off): the ticket is then exchanged without a screen of its own. The session (token, absolute expiry, idle timeout, last activity) lives in
 // memory and the injected storage — sessionStorage by default, never localStorage. Idle time
 // counts from the last successful authenticated request; input events do not extend it. A while
 // before the session ends (EXPIRY_NOTICE_MS) the provider tells its subscribers so (F1-08cs); the
@@ -65,6 +66,9 @@ export interface LoginError {
   readonly fields?: readonly string[];
 }
 
+/** The steps that take a password: either may be the last one (`next` = session). */
+export type PasswordStep = 'credentials' | 'change_password';
+
 export interface LoginSnapshot {
   readonly step: 'credentials' | 'change_password' | 'totp' | 'bind_totp' | 'done';
   readonly username: string;
@@ -73,11 +77,14 @@ export interface LoginSnapshot {
   readonly secretLoading?: boolean;
   /** done only: the login finished by binding the authenticator (shows the binding-done page). */
   readonly bound?: boolean;
+  /** done only: the password alone finished the login; the page stays on this step until it leaves. */
+  readonly finishedAt?: PasswordStep;
   readonly error?: LoginError;
 }
 
 export interface AdminAuthProvider extends AuthProvider {
   login(input: LoginInput): Promise<AuthActionResponse>;
+  /** `{ revoked: true }`: the server has ended the session already, so it is not asked again. */
   logout(params?: unknown): Promise<AuthActionResponse>;
   check(params?: unknown): Promise<CheckResponse>;
   onError(error: unknown): Promise<OnErrorResponse>;
@@ -532,13 +539,9 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     data: AdminLoginStepData,
     username: string,
     mine: number,
+    from: PasswordStep,
   ): Promise<AuthActionResponse> {
-    // Declared ahead of its route: no server names this step yet, F1-08czm brings it to the page.
-    if (data.next === 'session') {
-      const error: LoginError = { key: 'error.unknown' };
-      toCredentials(error);
-      return failed(error);
-    }
+    if (data.next === 'session') return openSession(data.login_ticket, username, mine, from);
     // The previous ticket is spent: keep the new one before anything else can fail.
     pending = { step: data.next, ticket: data.login_ticket };
     if (data.next === 'bind_totp') {
@@ -546,6 +549,32 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
       return fetchSecret(data.login_ticket, username, mine);
     }
     setSnapshot({ step: data.next, username });
+    return { success: true };
+  }
+
+  /**
+   * Exchanges the ticket for the session; the shown step stays meanwhile. Any failure goes back to
+   * the first step: only the password is asked again, so the ticket is not kept for a retry.
+   */
+  async function openSession(
+    ticket: string,
+    username: string,
+    mine: number,
+    from: PasswordStep,
+  ): Promise<AuthActionResponse> {
+    pending = null;
+    let data: AdminSession;
+    try {
+      data = await post<AdminSession>('session', { login_ticket: ticket });
+    } catch (cause) {
+      if (mine !== epoch) return { success: false };
+      const error = loginErrorOf(cause);
+      toCredentials(error);
+      return failed(error);
+    }
+    if (mine !== epoch) return { success: false };
+    startSession(data);
+    setSnapshot({ step: 'done', username, finishedAt: from });
     return { success: true };
   }
 
@@ -636,7 +665,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
         return failed(error);
       }
       if (mine !== epoch) return { success: false };
-      return enterStep(data, username, mine);
+      return enterStep(data, username, mine, 'credentials');
     }
 
     const current = pending;
@@ -661,7 +690,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
         return stepFailure(cause, username);
       }
       if (mine !== epoch) return { success: false };
-      return enterStep(data, username, mine);
+      return enterStep(data, username, mine, 'change_password');
     }
 
     let data: AdminSession;
@@ -752,9 +781,9 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
    * Drops the local session at once, then revokes its token on the server (given up after
    * LOGOUT_TIMEOUT_MS). A second call before any new session starts joins the first; a call after
    * a new session started clears and revokes that session on its own. A late answer never
-   * touches a session started afterwards.
+   * touches a session started afterwards. With `revoked` only the local session goes.
    */
-  function logout(): Promise<AuthActionResponse> {
+  function logout(params?: unknown): Promise<AuthActionResponse> {
     if (logoutRequest !== null && logoutRequest.generation === generation) {
       return logoutRequest.promise;
     }
@@ -765,7 +794,9 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     if (session !== null) leftByUser = true;
     setSnapshot({ step: 'credentials', username: '' });
     endSession();
-    if (token === null) return Promise.resolve({ success: true, redirectTo: LOGIN_PATH });
+    const revoked = (params as { readonly revoked?: unknown } | undefined)?.revoked === true;
+    if (token === null || revoked)
+      return Promise.resolve({ success: true, redirectTo: LOGIN_PATH });
     const controller = new AbortController();
     const revoke = createDataProvider({
       baseUrl: options.api.baseUrl,

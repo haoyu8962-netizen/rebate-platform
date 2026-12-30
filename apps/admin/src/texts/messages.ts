@@ -231,7 +231,7 @@ export const messagesTexts = {
     failedKept: '原配置继续生效。',
     failedNext: '请核对签名与模板 CODE，再修改配置或重新测试。',
     noPhoneTitle: '请先登记验证手机号',
-    noPhoneBody: '你还没有登记验证手机号，请先到「我的账号」登记。',
+    noPhoneBody: '你还没有登记验证手机号，暂时不能测试发送。',
     noPhoneSaved: '新配置已保存为「待测试」，没有发送测试短信。',
     noPhoneKept: '原配置继续生效。',
     unknown: '没有收到确定的结果，测试短信可能已经发出。',

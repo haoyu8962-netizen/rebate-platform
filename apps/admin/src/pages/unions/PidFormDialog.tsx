@@ -6,6 +6,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -64,6 +65,9 @@ export function PidFormDialog({
   onConflict,
 }: PidFormDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
+  const editSubmit = waived ? t.pids.editSubmitWaived : t.pids.editSubmit;
+  const registerSubmit = waived ? t.pids.registerSubmitWaived : t.pids.registerSubmit;
   const platformId = useId();
   const accountId = useId();
   const accountHintId = useId();
@@ -223,6 +227,7 @@ export function PidFormDialog({
     }
     stepUp.ask({
       operation: operationOf(payload),
+      confirmed: true,
       run: (token) => void send(payload, token),
     });
   };
@@ -262,7 +267,7 @@ export function PidFormDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {editing ? t.pids.editSubmit : t.pids.registerSubmit}
+            {editing ? editSubmit : registerSubmit}
           </Button>
         </Flex>
       }

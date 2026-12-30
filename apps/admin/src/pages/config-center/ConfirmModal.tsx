@@ -3,6 +3,7 @@
 import { Button, Descriptions, Flex, Modal, Table, Typography, theme } from 'antd';
 import type { ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
   displayName,
@@ -33,7 +34,8 @@ function submitOf(request: WriteRequest, stepUp: boolean): string {
 
 export function ConfirmModal({ request, onCancel, onConfirm }: ConfirmModalProps): ReactElement {
   const { token } = theme.useToken();
-  const stepUp = needsStepUp(permissionOf(request));
+  const waived = useStepUpWaived();
+  const stepUp = needsStepUp(permissionOf(request)) && !waived;
   const small = { fontSize: token.fontSizeSM } as const;
   const item = (row: ConfigRow) => (
     <Flex vertical>

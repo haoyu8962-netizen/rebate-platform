@@ -530,6 +530,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

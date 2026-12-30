@@ -36,6 +36,7 @@ import {
   useRevealNotices,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import {
   endsSession,
   keyConflict,
@@ -169,6 +170,7 @@ export function ManualPaid({
   onBusyChange,
 }: ManualPaidProps): ReactElement {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const { token } = theme.useToken();
   // F1-08at (D10-2075): a marker without business data while the result is unknown, for the prompt
   // after signing in again; cleared once a settled answer comes (not by a 10001).
@@ -602,7 +604,7 @@ export function ManualPaid({
                 type="warning"
                 showIcon
                 message={t.unknownTitle}
-                description={t.unknownDescription}
+                description={waived ? t.unknownDescriptionWaived : t.unknownDescription}
               />
             ) : null}
             {failure === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
@@ -619,6 +621,7 @@ export function ManualPaid({
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

@@ -4,6 +4,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -35,6 +36,7 @@ export function RetireDialog({
   onConflict,
 }: RetireDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
@@ -107,7 +109,7 @@ export function RetireDialog({
       expected_row_version: row.row_version,
       ...(note === '' ? {} : { reason: note }),
     };
-    stepUp.ask({ operation, run: (token) => void send(payload, token) });
+    stepUp.ask({ operation, confirmed: true, run: (token) => void send(payload, token) });
   };
 
   // 结果未知后直接关闭（可能已经生效）；又改过才问。
@@ -143,7 +145,7 @@ export function RetireDialog({
             aria-busy={busy || undefined}
             onClick={submit}
           >
-            {t.pids.retireSubmit}
+            {waived ? t.pids.retireSubmitWaived : t.pids.retireSubmit}
           </Button>
         </Flex>
       }

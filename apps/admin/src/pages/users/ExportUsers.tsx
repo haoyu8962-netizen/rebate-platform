@@ -10,7 +10,7 @@ import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message } from 
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { StepUpModal } from '../../components/step-up/index.ts';
+import { StepUpModal, useStepUpWaived } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -120,6 +120,7 @@ function ExportDialog({
 }: ExportDialogProps): ReactElement {
   const getProvider = useDataProvider();
   const reasonId = useId();
+  const waived = useStepUpWaived();
   const [unmasked, setUnmasked] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonFieldError, setReasonFieldError] = useState<string>();
@@ -228,7 +229,7 @@ function ExportDialog({
           <Flex justify="end" gap={8}>
             {discard.button}
             <Button type="primary" loading={busy} onClick={submit}>
-              {unmasked ? t.submitVerified : t.submit}
+              {unmasked && !waived ? t.submitVerified : t.submit}
             </Button>
           </Flex>
         }
