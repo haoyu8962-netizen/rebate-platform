@@ -5399,6 +5399,7 @@ export class AppModule {
                     growth: createGrowthHistory({ logger }),
                     deletion: createUserDeletionStatusReader({ db }),
                   }),
+                adminNames: (db) => createAdminDisplayNameReader(db).displayNames,
               }),
             ]
           : []),
