@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../../shared/api/app-api.ts';
@@ -9,6 +9,10 @@ import { helpActions, helpTexts, orderHelp } from '../../../../texts/help.ts';
 import { HelpPage } from './help-page.tsx';
 import type { HelpBridge } from './parts.tsx';
 import { MemoryRouter } from './router.ts';
+
+vi.setConfig({ testTimeout: 60_000 });
+// The guide is loaded on the first tap; a cold start takes longer than the 1 s default.
+configure({ asyncUtilTimeout: 10_000 });
 
 const clients: ReturnType<typeof createQueryClient>[] = [];
 afterEach(() => {
