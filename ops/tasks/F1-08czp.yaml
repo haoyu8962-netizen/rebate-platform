@@ -17,6 +17,7 @@ deps: [F1-08czn]
 paths:
   - 'apps/admin/src/pages/commission-rules/**'
   - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/pages/admins/accounts.test.tsx' # UNIT#22 在 CI 上贴着 30 秒上限（18.6、26.2 秒，本单超时一次）：只换更省的查找方式，断言和上限不动
 test_paths:
   - 'test/spec/frontend/admin-commission-rules-autosave/**' # 新目录
   - 'test/spec/frontend/admin-commission-rules-save/**' # 触发方式改为离开输入框
