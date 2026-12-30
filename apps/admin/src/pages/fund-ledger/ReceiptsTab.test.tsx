@@ -312,3 +312,38 @@ it('[F1-10m-FUND-UNIT#21] 结果未知时离开页面（刷新、重新登录）
   await openReceipts(serverWith([], []), 'fund.cash_entry');
   await waitFor(() => expect(document.body.textContent).toContain(prompt));
 });
+
+it('[F1-10m-REVIEW-UNIT#11] 对话框开着跨过北京时间零点：查重读到新的一天为止，读完前不提交，别人当天录入的会提醒', async () => {
+  let now = Date.parse('2026-12-31T15:59:00Z');
+  const today = { ...RECEIPT, receipt_date: '2027-01-01' };
+  const server = createServer(
+    {
+      [SNAPSHOTS]: ok(pageOf([])),
+      [RECEIPTS]: (request) =>
+        ok(pageOf(request.query['date_to'] === '2027-01-01' ? [today] : []))(request),
+    },
+    [ok({ receipt: today })],
+  );
+  await mount(
+    server,
+    <FundLedgerPage access={accessOf('fund.view', 'fund.cash_entry')} clock={{ now: () => now }} />,
+  );
+  await openTab(fundLedgerTexts.tabs.receipts);
+  await click(button(t.entry));
+  const modal = await dialogOpen(t.create.title);
+  await choose(modal, t.create.platform, '京东');
+  await type(modal, t.create.date, '2026-12-31');
+  await type(modal, t.create.amount, '1234.56');
+  await waitFor(() => expect(button(t.create.submit, modal).disabled).toBe(false));
+  expect(server.reads(RECEIPTS).at(-1)!.query['date_to']).toBe('2026-12-31');
+
+  now = Date.parse('2026-12-31T16:02:00Z');
+  await click(button(t.create.submit, modal));
+  expect(server.writes()).toEqual([]);
+  await waitFor(() => expect(server.reads(RECEIPTS).at(-1)!.query['date_to']).toBe('2027-01-01'));
+  await type(modal, t.create.date, '2027-01-01');
+  await waitFor(() => expect(modal.textContent).toContain(t.create.duplicate));
+  await click(button(t.create.submit, modal));
+  await dialogClosed(t.create.title);
+  expect(server.writes()).toHaveLength(1);
+});

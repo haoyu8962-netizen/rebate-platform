@@ -49,6 +49,14 @@ export const basisName = (code: string): string =>
 export const failureName = (code: string): string =>
   dictName('rights_import_failure_reason', code) ?? code;
 
+/** The failed rows as a CSV file (every one of them, not the page shown); the mark lets Excel read it as UTF-8. */
+export function failuresCsv(failures: readonly ImportFailure[]): string {
+  const { rowNo, reason } = ordersTexts.rightsImports.detail;
+  const lines = failures.map((row) => [String(row.row_no), failureName(row.reason)]);
+  const quoted = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
+  return `\uFEFF${[[rowNo, reason], ...lines].map((line) => line.map(quoted).join(',')).join('\r\n')}\r\n`;
+}
+
 const statusName = (code: string): string => dictName('rights_imports.status', code) ?? code;
 export const IMPORT_STATUS = {
   queued: { label: statusName('queued'), color: 'default' },
