@@ -63,8 +63,8 @@ it.each(['staging', 'prod'] as const)(
     });
     expect(await ports.review.review('合成输出。')).toBe('pass');
     expect(f.calls.map(({ init }) => requestContent(init))).toEqual([
-      { service: 'llm_query_moderation', content: '合成保温杯' },
-      { service: 'llm_response_moderation', content: '合成输出。' },
+      { service: 'query_security_check', content: '合成保温杯' },
+      { service: 'response_security_check', content: '合成输出。' },
     ]);
     for (const call of f.calls) {
       expect(call.url).toBe(endpoint);
@@ -149,8 +149,8 @@ it('[AC-B3-03m#12] 输出按句审核，通过前不下发，命中后结束', a
   expect(await guard.end()).toEqual([]);
   expect(guard.stopped).toBe(true);
   expect(f.calls.map(({ init }) => requestContent(init))).toEqual([
-    { service: 'llm_response_moderation', content: '合成第一句。' },
-    { service: 'llm_response_moderation', content: '合成第二句。' },
+    { service: 'response_security_check', content: '合成第一句。' },
+    { service: 'response_security_check', content: '合成第二句。' },
   ]);
 });
 
@@ -213,7 +213,7 @@ it.each(['high', 'http'] as const)(
     }
     expect(r.text()).not.toContain('合成模型说明');
     expect(
-      f.calls.filter(({ init }) => requestContent(init).service === 'llm_response_moderation')
+      f.calls.filter(({ init }) => requestContent(init).service === 'response_security_check')
         .length,
     ).toBeGreaterThan(0);
   },

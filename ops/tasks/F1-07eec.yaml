@@ -5,6 +5,8 @@ type: impl
 # 2026-12-29 入账。来由：PR #1421（头 6aae83399，不碰后台网页）的 verify-unit 首轮只红这一条
 # apps/admin/src/pages/orders/detail-writes/marker.test.ts:330「expected [] to deeply equal [{ event: 'unknown_code', … }]」，未改代码重跑即绿；本机单文件 3 次全绿。
 # 判断（未复现）：用例等到「未知状态」文字出现就同步断言诊断事件，事件在渲染之后才发出，机器忙时晚一步。与 F1-07eeb 同一文件、同一类问题。
+# 第二次：#1393 头 593b15814 的 verify-unit（运行 52740959508、作业 163234216252），同一行同一句；该单没有改这个文件。
+# 已复现（2026-12-30）：让 React 调度器的任务（Node 下是 setImmediate）晚 30 毫秒执行，改前必红在同一行，改后通过。没有随机数参与，没有种子。
 # 只做：这一条改为等事件出现再断言（waitFor），断言内容不变（恰好一次、枚举名与码、页面只 GET 一次详情）；不改实现、不改别的用例。实现方单测，不是冻结块。
 refs: [BR-FUND-06]
 refs_hash:
@@ -16,5 +18,5 @@ impl: claude
 tester: none
 accept:
   - 'pnpm verify'
-status: todo
-pr: null
+status: done
+pr: 1443

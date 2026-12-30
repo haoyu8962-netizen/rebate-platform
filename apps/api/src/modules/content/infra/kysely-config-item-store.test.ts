@@ -141,3 +141,18 @@ it.each([0, 1])(
     );
   },
 );
+
+it('[AC-B1-36#u32] 值为 null 时当前行与历史都写 jsonb 的 null 字面量，不是 SQL NULL', async () => {
+  const f = await fixture(actor.loginName, ADMIN_ID);
+  const write = { actor, key: 'search.default_word', value: null, reason: null, at: f.clock.now() };
+  await f.store.transaction(async (tx) => {
+    await tx.change({ ...write, expectedVersion: 0 });
+    await tx.change({ ...write, expectedVersion: 1 });
+    await tx.history({ ...write, expectedVersion: 1 }, 2);
+  });
+  expect(f.queries).toHaveLength(3);
+  for (const query of f.queries) {
+    expect(query.sql).toMatch(/\$\d+::jsonb/);
+    expect(query.parameters).toContain('null');
+  }
+});

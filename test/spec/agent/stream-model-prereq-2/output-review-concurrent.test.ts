@@ -158,7 +158,7 @@ it.each(INTERLEAVED)(
     expect(s.configValue).toHaveBeenCalledWith(APP_B, TIMEOUT_KEY);
     expect(wire.seen, 'one output review request per review').toHaveLength(4);
     expect(wire.seen.map((request) => request.service)).toEqual(
-      Array.from({ length: 4 }, () => 'llm_response_moderation'),
+      Array.from({ length: 4 }, () => 'response_security_check'),
     );
     expect(s.unexpectedFetch).not.toHaveBeenCalled();
   },

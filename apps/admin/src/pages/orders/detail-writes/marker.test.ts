@@ -327,9 +327,12 @@ it('[AC-F1-07ee-UNIT#13] 未知展示状态显示 UNKNOWN、上报一次，不�
       ),
     );
     expect(await screen.findByText(ordersTexts.detail.status.unknownDisplay)).toBeDefined();
-    expect(reports).toEqual([
-      { event: 'unknown_code', enum: 'display_status', code: 'SETTLING_V2' },
-    ]);
+    // The report leaves from an effect, which may run after the text is on the page.
+    await waitFor(() =>
+      expect(reports).toEqual([
+        { event: 'unknown_code', enum: 'display_status', code: 'SETTLING_V2' },
+      ]),
+    );
     // Unknown status: no write entry and no 【同步此单】.
     expect(screen.queryByRole('button', { name: ordersTexts.sync.thisOrderEntry })).toBeNull();
     for (const name of Object.values(ordersTexts.writes.entries))

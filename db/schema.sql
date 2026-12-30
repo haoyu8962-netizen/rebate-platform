@@ -5402,7 +5402,7 @@ CREATE TABLE app.page_versions (
     created_by_admin_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT page_versions_counts_check CHECK (((render_count >= 0) AND (error_count >= 0))),
-    CONSTRAINT page_versions_page_key_check CHECK ((page_key ~ '^(home|custom:[a-z0-9_-]{1,57})$'::text)),
+    CONSTRAINT page_versions_page_key_check CHECK ((page_key ~ '^(home|me|search|custom:[a-z0-9_-]{1,57})$'::text)),
     CONSTRAINT page_versions_publish_check CHECK ((((status = 'draft'::text) = (publish_at IS NULL)) AND ((publish_at IS NULL) = (publisher IS NULL)))),
     CONSTRAINT page_versions_sections_check CHECK ((jsonb_typeof(sections) = 'array'::text)),
     CONSTRAINT page_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'rolled_back'::text]))),
@@ -5430,7 +5430,7 @@ CREATE TABLE app.pages (
     scheduled_by_admin_id uuid,
     CONSTRAINT pages_gray_check CHECK ((((gray_version IS NULL) AND (gray_percent = 0)) OR ((gray_version IS NOT NULL) AND ((gray_percent >= 1) AND (gray_percent <= 99)) AND (current_version IS NOT NULL) AND (gray_version <> current_version)))),
     CONSTRAINT pages_gray_percent_check CHECK (((gray_percent >= 0) AND (gray_percent <= 100))),
-    CONSTRAINT pages_page_key_check CHECK ((page_key ~ '^(home|custom:[a-z0-9_-]{1,57})$'::text)),
+    CONSTRAINT pages_page_key_check CHECK ((page_key ~ '^(home|me|search|custom:[a-z0-9_-]{1,57})$'::text)),
     CONSTRAINT pages_revision_check CHECK ((revision >= 0)),
     CONSTRAINT pages_scheduled_check CHECK ((((scheduled_version IS NULL) AND (scheduled_gray_percent IS NULL) AND (scheduled_at IS NULL) AND (scheduled_by_admin_id IS NULL)) OR ((scheduled_version IS NOT NULL) AND (scheduled_gray_percent IS NOT NULL) AND (scheduled_at IS NOT NULL) AND (scheduled_by_admin_id IS NOT NULL) AND ((scheduled_gray_percent >= 1) AND (scheduled_gray_percent <= 100)))))
 );

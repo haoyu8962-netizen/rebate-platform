@@ -75,6 +75,7 @@ import {
   processItemRefCipher,
   normalizePoolTags,
   searchConfigSaveCheck,
+  searchSettingsFields,
   type Catalog,
   type CatalogCardEntry,
   type PoolLinkParser,
@@ -691,13 +692,15 @@ function contentAdminChecks(): Pick<ContentAdminOptions, 'configItemChecks' | 'k
 /**
  * The options of ContentAdminModule.forAdmin on the admin entry: admin's audit writer, the checks
  * above, and (CT-07g, D10-2034) catalog's normalization of pool tags for the home configuration's
- * save, so content keeps no copy of it.
+ * save, so content keeps no copy of it; and (B1-36) catalog's location of a refused hot word or
+ * keyword shortcut, for the console's search settings.
  */
 export function contentAdminOptions(): ContentAdminOptions {
   return {
     auditWriter: (db, clock) => createAuditWriter({ db, clock, sensitiveKeys: SENSITIVE_KEYS }),
     ...contentAdminChecks(),
     normalizePoolTags,
+    searchSettingsFields,
   };
 }
 

@@ -24,8 +24,8 @@ it.each(['staging', 'prod'] as const)(
     await f.time.to(1_234);
     expect(await ports.review.review('合成输出。')).toBe('pass');
     expect(f.calls.map(({ init }) => requestContent(init))).toEqual([
-      { service: 'llm_query_moderation', content: '合成保温杯' },
-      { service: 'llm_response_moderation', content: '合成输出。' },
+      { service: 'query_security_check', content: '合成保温杯' },
+      { service: 'response_security_check', content: '合成输出。' },
     ]);
 
     for (const [index, call] of f.calls.entries()) {

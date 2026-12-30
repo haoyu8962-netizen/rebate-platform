@@ -6,8 +6,8 @@ import { CONTENT, SIDES, fixture, response, verdictBody } from './kit.ts';
 // Code=200 才成功；none 无风险。其余已知风险等级按 BR-AI-18「命中」拒绝。
 it('[AC-B3-06b#1][BR-AI-18] 默认差异表只声明文档字段、值与两种审核场景', () => {
   expect(defaultAliyunReviewDifferences()).toEqual({
-    inputService: 'llm_query_moderation',
-    outputService: 'llm_response_moderation',
+    inputService: 'query_security_check',
+    outputService: 'response_security_check',
     codePath: ['Code'],
     successCode: 200,
     verdictPath: ['Data', 'RiskLevel'],

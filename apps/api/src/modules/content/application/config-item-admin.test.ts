@@ -11,6 +11,7 @@ import {
   type ConfigItemTx,
   type ConfigItemWrite,
 } from './config-item-admin.ts';
+import { searchDefaultWordSaveCheck } from './search-default-word-save-check.ts';
 
 const AT = new Date('2026-10-01T00:00:00.000Z');
 const clock: Clock = { now: () => AT } as Clock;
@@ -316,4 +317,33 @@ it('[AC-B1-34s#6] batch lists only the calendar keys whose dates fail and writes
     ),
   ).toStrictEqual(['calendar.cn_holidays.2028', 'calendar.cn_makeup_workdays.2028']);
   expect([writes, audits]).toStrictEqual([[], []]);
+});
+
+const WORD = 'search.default_word';
+
+it('[AC-B1-36#u30] 默认词经单条、批量、回滚都可写成 null，写入与审计里就是 null', async () => {
+  const f = fake({ [WORD]: row(WORD, '洗衣液', 3) }, { [`${WORD}@1`]: null });
+  const admin = f.admin.withChecks({ save: searchDefaultWordSaveCheck() });
+  const change = { value: null, expected_version: 3 };
+  expect(await admin.update(actor, WORD, change)).toMatchObject({ value: null, version: 4 });
+  await admin.batch(actor, { items: [{ key: WORD, ...change }] });
+  await admin.rollback(actor, WORD, { to_version: 1, expected_version: 3 });
+  expect(f.writes.map((write) => write.value)).toStrictEqual([null, null, null]);
+  for (const audit of f.audits) {
+    expect(audit).toMatchObject({ before: { value: '洗衣液' }, after: { value: null } });
+  }
+});
+
+it('[AC-B1-36#u31] 默认词写空串经单条、批量、回滚都拒绝，不写', async () => {
+  const f = fake({ [WORD]: row(WORD, '洗衣液', 3) }, { [`${WORD}@1`]: '' });
+  const admin = f.admin.withChecks({ save: searchDefaultWordSaveCheck() });
+  const change = { value: '', expected_version: 3 };
+  expect(await fieldsOf(admin.update(actor, WORD, change))).toStrictEqual(['value']);
+  expect(await fieldsOf(admin.batch(actor, { items: [{ key: WORD, ...change }] }))).toStrictEqual([
+    WORD,
+  ]);
+  expect(
+    await fieldsOf(admin.rollback(actor, WORD, { to_version: 1, expected_version: 3 })),
+  ).toStrictEqual(['to_version']);
+  expect([f.writes, f.audits]).toStrictEqual([[], []]);
 });

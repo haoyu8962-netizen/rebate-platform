@@ -50,7 +50,7 @@ export const EMPTY_DRAFT: Draft = { dateFrom: '', dateTo: '' };
 const DAY = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 
 /** A real calendar day written YYYY-MM-DD. */
-function isDay(value: string): boolean {
+export function isDay(value: string): boolean {
   const found = DAY.exec(value);
   if (found === null) return false;
   const [year, month, date] = [Number(found[1]), Number(found[2]), Number(found[3])];
@@ -104,3 +104,11 @@ export function listQuery(filters: Filters, page: number): Record<string, string
 
 export const codeOf = (cause: unknown): number | undefined =>
   cause instanceof AdminApiError ? cause.code : undefined;
+
+/** The tabs of the page; the first is the default (left out of the address). */
+export const FUND_TABS = ['daily', 'receipts'] as const;
+export type FundTab = (typeof FUND_TABS)[number];
+
+/** The tab an address names, else the first. */
+export const tabFrom = (value: string | undefined): FundTab =>
+  FUND_TABS.find((tab) => tab === value) ?? 'daily';

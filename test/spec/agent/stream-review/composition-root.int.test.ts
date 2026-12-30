@@ -204,7 +204,7 @@ it.each([
       if (appEnv === 'staging' && configured && endpoint !== undefined) {
         expect(assembled.mock.calls[0]?.[0].options).toMatchObject({ credentials, endpoint });
         const inputCalls = wire.calls.filter(
-          ({ init }) => requestContent(init).service === 'llm_query_moderation',
+          ({ init }) => requestContent(init).service === 'query_security_check',
         );
         expect(inputCalls).toHaveLength(1);
         expect(inputCalls[0]?.url).toBe(endpoint);

@@ -6,6 +6,7 @@ export {
   searchConfigSaveCheck,
   searchHotWordsFit,
   searchKeywordRoutesFit,
+  searchSettingsFields,
 } from './check.ts';
 export type { SearchConfigCheckContext } from './check.ts';
 export { readSearchHotWords } from './read.ts';

@@ -56,7 +56,7 @@ it('[AC-CT-06zzzzzzzp#1] ci.yml fixes runner placement and preserves timeouts', 
     const runnerLines = body.match(/^ {4}runs-on:.*$/gm);
     expect.soft(runnerLines, `${id} runner`).toEqual([`    runs-on: ${routed ? ROUTE : HOSTED}`]);
     if (routed) {
-      const minutes = SPEC_JOBS.includes(id) ? 30 : 40;
+      const minutes = SPEC_JOBS.includes(id) ? 45 : 40;
       const timeoutLines = body.match(/^ {4}timeout-minutes:.*$/gm);
       expect.soft(timeoutLines, `${id} timeout`).toEqual([`    timeout-minutes: ${minutes}`]);
     }

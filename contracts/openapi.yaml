@@ -19676,7 +19676,6 @@ paths:
         `expected_version` of the matching write. Implemented by B1-36.
       x-auth: admin
       x-signed: false
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
@@ -19754,7 +19753,6 @@ paths:
         period. Implemented by B1-36.
       x-auth: admin
       x-signed: false
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
@@ -19850,7 +19848,6 @@ paths:
         config_item_change, before and after values). Implemented by B1-36.
       x-auth: admin
       x-signed: false
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
@@ -19953,7 +19950,6 @@ paths:
         audit log (action config_item_change). Implemented by B1-36.
       x-auth: admin
       x-signed: false
-      x-implementation: planned
       x-error-codes:
         - 10001
         - 10403
