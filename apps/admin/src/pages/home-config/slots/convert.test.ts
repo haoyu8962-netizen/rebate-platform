@@ -163,3 +163,105 @@ it('[AC-F1-16a#26] 名称只在「更多服务」必填，首页金刚区新加�
   expect(errorsIn('icons')).toEqual({});
   expect(errorsIn('services')).toEqual({ 'data_source.items.0.title': t.errors.title });
 });
+
+// What the server refuses on saving is checked even when it was read that way and not touched.
+const AT = 'data_source.items.0';
+const RULES = { route: 'Rules' };
+const day = (n: number) => `2026-12-0${n}T00:00:00+08:00`;
+const unchanged = (kind: string, section: Json) =>
+  blockingErrors(slot(kind), section, section, [0]);
+
+it('[AC-F1-16a#28] 读到时就有动画没有静态图：没动过也照拦', () => {
+  const popup = withProp(newSection(slot('popup'), []), 'lottie', { url: 'L', sha256: 's' });
+  expect(unchanged('popup', popup)).toEqual({
+    'props.image': homeConfigTexts.popupAsset.needImage,
+  });
+});
+
+it('[AC-F1-16a#29] 搜索置顶图读到时就跳 App 外的页面：没动过也照拦', () => {
+  const action = { route: 'ExternalPage', params: { url: 'https://a.example' } };
+  const banner = withItems(newSection(slot('searchBanner'), []), [{ image: 'I', action }]);
+  expect(unchanged('searchBanner', banner)).toEqual({
+    [`${AT}.action.route`]: homeConfigTexts.target.errors.external,
+  });
+});
+
+it('[AC-F1-16a#30] 首页金刚区读到时徽标就有 3 个字：没动过也照拦', () => {
+  const grid = withItems(newSection(slot('icons'), []), [
+    { icon: 'x', action: RULES, badge: { kind: 'text', text: '三个字' } },
+  ]);
+  expect(unchanged('icons', grid)).toEqual({ [`${AT}.badge.text`]: t.errors.badge });
+});
+
+it('[AC-F1-16a#31] 读到时起止时间就颠倒：没动过照拦，只改开始时间、改完仍颠倒也照拦', () => {
+  const late = { ...BANNER, start_at: day(5), end_at: day(2) };
+  expect(unchanged('banner', late)).toEqual({ end_at: t.errors.order });
+  const moved = { ...late, start_at: day(4) };
+  expect(blockingErrors(slot('banner'), moved, late, [0])).toEqual({ end_at: t.errors.order });
+
+  const item = { image: 'I', action: RULES, start_at: day(5), end_at: day(2) };
+  const read = withItems(BANNER, [item]);
+  const draft = withItems(BANNER, [{ ...item, start_at: day(4) }]);
+  const wanted = { [`${AT}.end_at`]: t.errors.order };
+  expect(unchanged('banner', read)).toEqual(wanted);
+  expect(blockingErrors(slot('banner'), draft, read, [0])).toEqual(wanted);
+});
+
+it('[AC-F1-16a#32] 读到时条目时间就超出区块时间：没动过照拦，只改区块时间、改完仍超出也照拦', () => {
+  const item = { image: 'I', action: RULES, start_at: day(1), end_at: day(9) };
+  const read = withItems({ ...BANNER, start_at: day(3), end_at: day(6) }, [item]);
+  const wanted = {
+    [`${AT}.start_at`]: t.errors.outside,
+    [`${AT}.end_at`]: t.errors.outside,
+  };
+  expect(unchanged('banner', read)).toEqual(wanted);
+  const draft = { ...read, start_at: day(2), end_at: day(7) };
+  expect(blockingErrors(slot('banner'), draft, read, [0])).toEqual(wanted);
+});
+
+it('[AC-F1-16a#33] 搜索置顶图读到时网页缺网址、网址不是 https、商品缺参数：没动过也照拦', () => {
+  const errors = homeConfigTexts.target.errors;
+  const cases: readonly (readonly [Json, Json])[] = [
+    [{ route: 'WebPage' }, { url: errors.param }],
+    [{ route: 'WebPage', params: { url: 'http://a.example' } }, { url: errors.url }],
+    [{ route: 'ProductDetail', params: { platform: 'jd' } }, { product_key: errors.param }],
+  ];
+  for (const [action, params] of cases) {
+    const banner = withItems(newSection(slot('searchBanner'), []), [{ image: 'I', action }]);
+    expect(unchanged('searchBanner', banner)).toEqual(
+      Object.fromEntries(
+        Object.entries(params).map(([key, text]) => [`${AT}.action.params.${key}`, text]),
+      ),
+    );
+  }
+});
+
+it('[AC-F1-16a#34] 首页读到时外部网页网址不合格、页面代号为空、弹窗时段写错：没动过也照拦', () => {
+  const errors = homeConfigTexts.target.errors;
+  const home = (action: Json) => unchanged('banner', withItems(BANNER, [{ image: 'I', action }]));
+  expect(home({ route: 'ExternalPage' })).toEqual({ [`${AT}.action.params.url`]: errors.param });
+  expect(home({ route: 'ExternalPage', params: { url: 'http://a.example' } })).toEqual({
+    [`${AT}.action.params.url`]: errors.url,
+  });
+  expect(home({ route: '' })).toEqual({ [`${AT}.action.route`]: errors.required });
+  const popup = withProp(newSection(slot('popup'), []), 'image', 'I');
+  expect(unchanged('popup', withProp(popup, 'time_window', ['9:00', '22:00']))).toEqual({
+    'props.time_window': t.errors.window,
+  });
+});
+
+it('[AC-F1-16a#35] 契约允许的缺项，读到时就有、没动过都不拦；新建时照查', () => {
+  const cases: readonly (readonly [string, Json])[] = [
+    ['banner', withItems(BANNER, [])],
+    ['banner', withItems(BANNER, [{ alt: 'a' }])],
+    ['banner', withItems(BANNER, [{ image: 'I', action: { route: 'ProductDetail' } }])],
+    ['icons', withItems(newSection(slot('icons'), []), [{ title: 'a' }])],
+    ['searchBanner', withItems(newSection(slot('searchBanner'), []), [{ alt: 'a' }])],
+    ['popup', { type: 'popup', data_source: { kind: 'static', items: [] } }],
+    ['popup', withProp(newSection(slot('popup'), []), 'time_window', ['22:00', '09:00'])],
+  ];
+  for (const [kind, section] of cases) {
+    expect(slotErrors(slot(kind), section)).not.toEqual({});
+    expect(unchanged(kind, section)).toEqual({});
+  }
+});

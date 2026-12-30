@@ -12,7 +12,7 @@ import {
   type Errors,
   type Json,
 } from './convert.ts';
-import { targetErrors } from './target.ts';
+import { EXTERNAL_ROUTE, targetErrors } from './target.ts';
 
 const t = homeConfigTexts.slots;
 
@@ -176,89 +176,153 @@ function msOf(record: Json, key: 'start_at' | 'end_at'): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
-function rangeErrors(record: Json, outer?: Json): Errors {
+/**
+ * Every check of the forms and who stands behind it. `open`: only the form asks for it, the contract
+ * and the server's save check accept the section without it. `refused`: the contract
+ * (contracts/home-schema.json, adminCreatePageConfigVersion) or the save check turns it down.
+ */
+const CHECKS = {
+  // Optional in static_item, icon_grid_item and section_popup.
+  image: 'open',
+  icon: 'open',
+  noTarget: 'open',
+  daily: 'open',
+  noWindow: 'open',
+  // time_window fixes the form of each end, not their order; items has no minItems.
+  windowOrder: 'open',
+  empty: 'open',
+  // On home a target is route_target: its params are open, apart from the url of ExternalPage.
+  homeParam: 'open',
+  // section_popup: lottie requires image; time_of_day.
+  lottieImage: 'refused',
+  windowFormat: 'refused',
+  // BR-TEXT-29: start before end, an item inside its section's range.
+  order: 'refused',
+  outside: 'refused',
+  // badge: 1 or 2 characters with kind text.
+  badge: 'refused',
+  // route_target: a named route; in_app_target: no ExternalPage, params as in routes.json.
+  route: 'refused',
+  param: 'refused',
+  // me_item and slot_me_more_services.
+  title: 'refused',
+  titleLong: 'refused',
+  tooMany: 'refused',
+} as const satisfies Readonly<Record<string, 'open' | 'refused'>>;
+
+interface Problem {
+  readonly check: keyof typeof CHECKS;
+  readonly text: string;
+}
+type Problems = Readonly<Record<string, Problem>>;
+
+const textsOf = (problems: Problems): Errors =>
+  Object.fromEntries(Object.entries(problems).map(([path, { text }]) => [path, text]));
+
+function rangeProblems(record: Json, outer?: Json): Problems {
   const start = msOf(record, 'start_at');
   const end = msOf(record, 'end_at');
-  if (start !== undefined && end !== undefined && start >= end) return { end_at: t.errors.order };
+  if (start !== undefined && end !== undefined && start >= end)
+    return { end_at: { check: 'order', text: t.errors.order } };
   if (outer === undefined) return {};
   const from = msOf(outer, 'start_at') ?? Number.NEGATIVE_INFINITY;
   const to = msOf(outer, 'end_at') ?? Number.POSITIVE_INFINITY;
+  const outside: Problem = { check: 'outside', text: t.errors.outside };
   return {
-    ...(start !== undefined && (start < from || start >= to) ? { start_at: t.errors.outside } : {}),
-    ...(end !== undefined && (end > to || end <= from) ? { end_at: t.errors.outside } : {}),
+    ...(start !== undefined && (start < from || start >= to) ? { start_at: outside } : {}),
+    ...(end !== undefined && (end > to || end <= from) ? { end_at: outside } : {}),
   };
 }
 
-function itemErrors(slot: Slot, item: Json, section: Json): Errors {
-  const errors: Record<string, string> = { ...rangeErrors(item, section) };
+function targetProblems(slot: Slot, action: Json | undefined, required: boolean): Problems {
+  const checkOf = (path: string): Problem['check'] => {
+    if (action === undefined) return 'noTarget';
+    if (path === 'route') return 'route';
+    return slot.page === HOME_KEY && action['route'] !== EXTERNAL_ROUTE ? 'homeParam' : 'param';
+  };
+  return Object.fromEntries(
+    Object.entries(targetErrors(action, { allowExternal: slot.allowExternal, required })).map(
+      ([path, text]) => [`action.${path}`, { check: checkOf(path), text }],
+    ),
+  );
+}
+
+function itemProblems(slot: Slot, item: Json, section: Json): Problems {
+  const problems: Record<string, Problem> = { ...rangeProblems(item, section) };
   if (slot.items === 'picture') {
-    if (item['image'] === undefined) errors['image'] = t.errors.image;
+    if (item['image'] === undefined) problems['image'] = { check: 'image', text: t.errors.image };
   } else {
-    if (item['icon'] === undefined && item['image'] === undefined) errors['icon'] = t.errors.icon;
+    if (item['icon'] === undefined && item['image'] === undefined)
+      problems['icon'] = { check: 'icon', text: t.errors.icon };
     const title = item['title'];
     if (slot.titleMax !== undefined) {
-      if (title === undefined) errors['title'] = t.errors.title;
+      if (title === undefined) problems['title'] = { check: 'title', text: t.errors.title };
       else if (typeof title === 'string' && rawCodePointLength(title) > slot.titleMax)
-        errors['title'] = t.errors.titleLong(slot.titleMax);
+        problems['title'] = { check: 'titleLong', text: t.errors.titleLong(slot.titleMax) };
     }
     const badge = item['badge'];
     if (isRecord(badge) && badge['kind'] === 'text') {
       const text = badge['text'];
       const length = typeof text === 'string' ? rawCodePointLength(text) : 0;
-      if (length < 1 || length > 2) errors['badge.text'] = t.errors.badge;
+      if (length < 1 || length > 2)
+        problems['badge.text'] = { check: 'badge', text: t.errors.badge };
     }
   }
   const action = item['action'];
   if (action === undefined || isRecord(action))
-    for (const [path, text] of Object.entries(
-      targetErrors(action, { allowExternal: slot.allowExternal, required: true }),
-    ))
-      errors[`action.${path}`] = text;
-  return errors;
+    Object.assign(problems, targetProblems(slot, action, true));
+  return problems;
 }
 
-/** What the forms check before filling in, by path in the section; the rest is the server's. */
-export function slotErrors(slot: Slot, section: Json): Errors {
-  const errors: Record<string, string> = { ...rangeErrors(section) };
+function windowCheck(value: unknown): Problem['check'] | undefined {
+  if (value === undefined) return 'noWindow';
+  const daily = windowOf(value);
+  if (daily === undefined) return undefined;
+  if (!daily.every((time) => TIME_OF_DAY.test(time))) return 'windowFormat';
+  return daily[0] < daily[1] ? undefined : 'windowOrder';
+}
+
+function slotProblems(slot: Slot, section: Json): Problems {
+  const problems: Record<string, Problem> = { ...rangeProblems(section) };
   if (slot.type === 'popup') {
     if (propOf(section, 'image') === undefined)
-      errors['props.image'] =
+      problems['props.image'] =
         propOf(section, 'lottie') === undefined
-          ? t.errors.image
-          : homeConfigTexts.popupAsset.needImage;
-    if (propOf(section, 'daily_max') === undefined) errors['props.daily_max'] = t.errors.daily;
-    const daily = windowOf(propOf(section, 'time_window'));
-    if (
-      daily !== undefined &&
-      !(daily.every((time) => TIME_OF_DAY.test(time)) && daily[0] < daily[1])
-    )
-      errors['props.time_window'] = t.errors.window;
+          ? { check: 'image', text: t.errors.image }
+          : { check: 'lottieImage', text: homeConfigTexts.popupAsset.needImage };
+    if (propOf(section, 'daily_max') === undefined)
+      problems['props.daily_max'] = { check: 'daily', text: t.errors.daily };
+    const check = windowCheck(propOf(section, 'time_window'));
+    if (check !== undefined) problems['props.time_window'] = { check, text: t.errors.window };
     const action = firstAction(section);
     if (isRecord(action))
-      for (const [path, text] of Object.entries(
-        targetErrors(action, { allowExternal: slot.allowExternal, required: false }),
-      ))
-        errors[`data_source.items.0.action.${path}`] = text;
+      for (const [path, problem] of Object.entries(targetProblems(slot, action, false)))
+        problems[`data_source.items.0.${path}`] = problem;
   }
   if (slot.items !== undefined) {
     const items = itemsOf(section) ?? [];
     if (items.length === 0 && slot.removedWhenEmpty !== true)
-      errors['data_source.items'] = t.errors.empty;
+      problems['data_source.items'] = { check: 'empty', text: t.errors.empty };
     if (slot.maxItems !== undefined && items.length > slot.maxItems)
-      errors['data_source.items'] = t.errors.tooMany(slot.maxItems);
+      problems['data_source.items'] = { check: 'tooMany', text: t.errors.tooMany(slot.maxItems) };
     items.forEach((item, index) => {
       if (!isRecord(item)) return;
-      for (const [path, text] of Object.entries(itemErrors(slot, item, section)))
-        errors[`data_source.items.${index}.${path}`] = text;
+      for (const [path, problem] of Object.entries(itemProblems(slot, item, section)))
+        problems[`data_source.items.${index}.${path}`] = problem;
     });
   }
-  return errors;
+  return problems;
+}
+
+/** What the forms check before filling in, by path in the section; the rest is the server's. */
+export function slotErrors(slot: Slot, section: Json): Errors {
+  return textsOf(slotProblems(slot, section));
 }
 
 /**
- * What keeps the form from filling in. On home and search the contract leaves open most of what the
- * forms ask for, so a problem that was there when the section was read and was not touched since does
- * not block: the server decides on it. `keys` as for `stillRefused`.
+ * What keeps the form from filling in. On home and search an `open` problem that was there when the
+ * section was read and was not touched since does not block; what would be refused on saving always
+ * does. `keys` as for `stillRefused`.
  */
 export function blockingErrors(
   slot: Slot,
@@ -266,18 +330,21 @@ export function blockingErrors(
   read: Json,
   keys: readonly number[],
 ): Errors {
-  const problems = slotErrors(slot, section);
+  const problems = slotProblems(slot, section);
   // The contract closes the items of `me`: every check there is its own.
-  if (slot.page === ME_KEY) return problems;
-  const untouched = new Map<string, string>();
-  for (const [path, text] of Object.entries(slotErrors(slot, read))) {
+  if (slot.page === ME_KEY) return textsOf(problems);
+  const untouched = new Map<string, Problem['check']>();
+  for (const [path, { check, text }] of Object.entries(slotProblems(slot, read))) {
+    if (CHECKS[check] !== 'open') continue;
     // A target counts as one value: another page may lack a parameter of the same name.
     const field = /^.*?\.action(?=\.)/.exec(path)?.[0] ?? path;
     for (const now of Object.keys(stillRefused([field], read, section, keys, text)))
-      untouched.set(now + path.slice(field.length), text);
+      untouched.set(now + path.slice(field.length), check);
   }
-  return Object.fromEntries(
-    Object.entries(problems).filter(([path, text]) => untouched.get(path) !== text),
+  return textsOf(
+    Object.fromEntries(
+      Object.entries(problems).filter(([path, { check }]) => untouched.get(path) !== check),
+    ),
   );
 }
 
