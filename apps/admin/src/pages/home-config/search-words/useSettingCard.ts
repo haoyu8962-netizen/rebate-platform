@@ -2,7 +2,7 @@
 // card's own value and version are taken from an answer, so the input of the other cards stays.
 // 20902 → read again, the draft is kept and the value online is shown, saving again is up to the
 // operator; an unknown result → read again and compared, never resent; 20001 → each path at its
-// row and in the notice.
+// row and in the notice, where an edit drops the lines that name a row.
 import { useDataProvider } from '@refinedev/core';
 import { useRef, useState } from 'react';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
@@ -19,8 +19,8 @@ import {
 export interface CardNotice {
   readonly type: 'error' | 'warning' | 'info';
   readonly text: string;
-  /** Refused places, one per line. */
-  readonly places?: readonly string[];
+  /** Refused places, one per line; `atRow` = also marked in the form, named by its row number. */
+  readonly places?: readonly { readonly text: string; readonly atRow: boolean }[];
   /** The value online now; empty = not set. */
   readonly live?: readonly string[];
   readonly reload?: boolean;
@@ -44,6 +44,13 @@ export interface CardEvents {
   readonly onForbidden: () => void;
 }
 
+/** Row numbers may have moved and the row may be gone; its own mark in the form tells the rest. */
+function afterEdit(notice: CardNotice | undefined): CardNotice | undefined {
+  if (notice?.places === undefined) return notice;
+  const places = notice.places.filter(({ atRow }) => !atRow);
+  return places.length === 0 ? undefined : { ...notice, places };
+}
+
 export function useSettingCard<Draft>(
   spec: CardSpec<Draft>,
   initial: SearchSettings,
@@ -52,6 +59,8 @@ export function useSettingCard<Draft>(
   const getProvider = useDataProvider();
   const stateOf = (settings: SearchSettings) => ({
     draft: spec.draftOf(settings),
+    /** As stored: words may have spaces around them, which a save would trim. */
+    value: settings[spec.field],
     version: settings[`${spec.field}_version` as const],
   });
   const [saved, setSaved] = useState(() => stateOf(initial));
@@ -109,9 +118,9 @@ export function useSettingCard<Draft>(
       const found: Record<string, string> = {};
       const places = fieldsOf(cause).map((path) => {
         const at = spec.locate(path, draft);
-        if (at === undefined) return path;
+        if (at === undefined) return { text: path, atRow: false };
         found[at.key] = t.check.refused;
-        return t.errors.located(at.place, path);
+        return { text: t.errors.located(at.place, path), atRow: true };
       });
       setErrors(found);
       setNotice(
@@ -165,9 +174,11 @@ export function useSettingCard<Draft>(
     errors,
     notice,
     busy,
-    dirty: !sameValue(spec.valueOf(draft), spec.valueOf(saved.draft)),
+    dirty:
+      !sameValue(spec.rawOf(draft), saved.value) && !sameValue(spec.valueOf(draft), saved.value),
     edit: (next, touched) => {
       setDraft(next);
+      setNotice(afterEdit);
       setErrors((all) =>
         touched === undefined
           ? {}

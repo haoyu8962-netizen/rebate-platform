@@ -24,6 +24,8 @@ export interface CardSpec<Draft> {
   readonly url: string;
   readonly saved: string;
   readonly draftOf: (settings: SearchSettings) => Draft;
+  /** The value of the draft as typed: equal to the stored one until it is edited. */
+  readonly rawOf: (draft: Draft) => unknown;
   /** The value as it is sent. */
   readonly valueOf: (draft: Draft) => unknown;
   readonly check: (draft: Draft) => FieldErrors;
@@ -61,6 +63,7 @@ export const HOT_WORDS: CardSpec<readonly WordRow[]> = {
   url: '/admin/v1/search/hot-words',
   saved: t.hotWords.saved,
   draftOf: (settings) => settings.hot_words.map(({ text }) => ({ key: newRowKey(), text })),
+  rawOf: (rows) => rows.map(({ text }) => ({ text })),
   valueOf: (rows) => rows.map(({ text }) => ({ text: text.trim() })),
   check: (rows) => {
     const errors: Record<string, string> = {};
@@ -89,6 +92,7 @@ export const DEFAULT_WORD: CardSpec<string> = {
   url: '/admin/v1/search/default-word',
   saved: t.defaultWord.saved,
   draftOf: (settings) => settings.default_word ?? '',
+  rawOf: (text) => (text === '' ? null : text),
   valueOf: (text) => (text.trim() === '' ? null : text.trim()),
   check: (text): FieldErrors => {
     const problem = text.trim() === '' ? undefined : wordProblem(text);
@@ -115,6 +119,7 @@ export const KEYWORD_ROUTES: CardSpec<readonly RouteRow[]> = {
   saved: t.routes.saved,
   draftOf: (settings) =>
     settings.keyword_routes.map(({ keyword, target }) => ({ key: newRowKey(), keyword, target })),
+  rawOf: (rows) => rows.map(({ keyword, target }) => ({ keyword, target })),
   valueOf: (rows) => rows.map(({ keyword, target }) => ({ keyword: keyword.trim(), target })),
   check: (rows) => {
     const errors: Record<string, string> = {};

@@ -315,3 +315,80 @@ it('[AC-F1-17a#10] 跳转目标的下拉不列非页面和各端都没上线的�
   ])
     expect(offered).not.toContain(name);
 });
+
+it('[AC-F1-17a#11] 20001 后一编辑，提示里带行号的位置就清掉，认不出的路径留着；版本冲突的提示不受编辑影响', async () => {
+  await open();
+  await type(field(t.hotWords.label(1)), 'other');
+  onWrite = () => answer({ fields: ['hot_words.1.text'] }, 20001, 400);
+  await press(t.hotWords.save);
+  const place = t.errors.located(t.hotWords.label(2), 'hot_words.1.text');
+  expect(await screen.findByText(place)).toBeTruthy();
+  await waitFor(() => expect(button(t.hotWords.remove(1)).disabled).toBe(false));
+  await press(t.hotWords.remove(1));
+  expect(field(t.hotWords.label(1)).value).toBe('beta');
+  expect(screen.queryByText(place)).toBeNull();
+  expect(screen.queryByText(t.errors.invalid)).toBeNull();
+
+  // The other refused row keeps its mark, though its number has changed.
+  onWrite = () => answer({ fields: ['keyword_routes.1.keyword', 'something.else'] }, 20001, 400);
+  const keywordOf = (n: number) =>
+    within(screen.getByRole('group', { name: t.routes.row(n) })).getByLabelText(t.routes.keyword);
+  await type(keywordOf(1), 'top');
+  await press(t.routes.save);
+  const second = t.errors.located(t.routes.keywordOf(2), 'keyword_routes.1.keyword');
+  expect(await screen.findByText(second)).toBeTruthy();
+  await waitFor(() => expect(button(t.routes.remove(1)).disabled).toBe(false));
+  await press(t.routes.remove(1));
+  expect(screen.queryByText(second)).toBeNull();
+  expect(screen.getByText('something.else')).toBeTruthy();
+  expect(keywordOf(1).getAttribute('aria-invalid')).toBe('true');
+
+  onWrite = () => answer({ resource: 'config_item' }, 20902, 409);
+  await press(t.hotWords.save);
+  expect(await screen.findByText(t.errors.conflict)).toBeTruthy();
+  await waitFor(() => expect(field(t.hotWords.label(1)).disabled).toBe(false));
+  await type(field(t.hotWords.label(1)), 'mine');
+  expect(screen.getByText(t.errors.conflict)).toBeTruthy();
+});
+
+it('[AC-F1-17a#12] 已存的词带首尾空格：没编辑不算改动，只删掉空格也能保存', async () => {
+  const [rank, page] = SETTINGS.keyword_routes;
+  online = {
+    ...SETTINGS,
+    hot_words: [{ text: ' alpha ' }, { text: 'beta' }],
+    default_word: ' gamma ',
+    keyword_routes: [{ ...rank!, keyword: ' rank ' }, page!],
+  };
+  await open();
+  const keyword = within(screen.getByRole('group', { name: t.routes.row(1) })).getByLabelText(
+    t.routes.keyword,
+  );
+  const cards = [
+    { input: field(t.hotWords.label(1)), stored: ' alpha ', save: t.hotWords.save },
+    { input: field(t.defaultWord.label), stored: ' gamma ', save: t.defaultWord.save },
+    { input: keyword, stored: ' rank ', save: t.routes.save },
+  ];
+  for (const { input, stored, save } of cards) {
+    expect(button(save).disabled).toBe(true);
+    await type(input, stored.trim());
+    expect(button(save).disabled).toBe(false);
+    await type(input, stored);
+    expect(button(save).disabled).toBe(true);
+    await type(input, stored.trim());
+  }
+  onWrite = () => answer(SETTINGS);
+  for (const [index, { save }] of cards.entries()) {
+    await press(save);
+    await waitFor(() => expect(writes()).toHaveLength(index + 1));
+  }
+  expect(writes().map(({ body }) => body)).toEqual([
+    { hot_words: SETTINGS.hot_words, expected_version: 3 },
+    { default_word: 'gamma', expected_version: 5 },
+    { keyword_routes: SETTINGS.keyword_routes, expected_version: 1 },
+  ]);
+
+  // Spaces typed around a word stored without them are not a change: they would not be sent.
+  await waitFor(() => expect(field(t.defaultWord.label).disabled).toBe(false));
+  await type(field(t.defaultWord.label), ' gamma ');
+  expect(button(t.defaultWord.save).disabled).toBe(true);
+});

@@ -231,7 +231,7 @@ function NoticeBar({
 }): ReactElement {
   const { token } = theme.useToken();
   const live = notice.live?.length === 0 ? [t.live.none] : notice.live;
-  const lines = notice.places ?? live;
+  const lines = notice.places?.map(({ text }) => text) ?? live;
   return (
     <Alert
       type={notice.type}
