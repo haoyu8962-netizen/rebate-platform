@@ -26,8 +26,8 @@ import {
   amounts,
   answered,
   cardText,
-  conclusionsIn,
   countOf,
+  expectLevel,
   expectNoLedgerFigures,
   mount,
   shown,
@@ -155,7 +155,7 @@ it(
     const server = await mount();
     await answered(server, 1);
     await expectFirstLedger();
-    expect(conclusionsIn(await cardText('垫资水位'))).toEqual(['正常']);
+    expectLevel('正常');
 
     const recover = server.answer(FUND_LEDGER, unavailable);
     await click(action(main(), REFRESH));
@@ -168,7 +168,7 @@ it(
     await click(action(main(), REFRESH));
     await answered(server, 3);
     await expectFirstLedger();
-    expect(conclusionsIn(await cardText('垫资水位'))).toEqual(['正常']);
+    expectLevel('正常');
 
     server.answer(FUND_LEDGER, denied);
     await click(action(main(), REFRESH));

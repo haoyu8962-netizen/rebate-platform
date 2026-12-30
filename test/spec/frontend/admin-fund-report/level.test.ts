@@ -19,15 +19,17 @@ import {
   amounts,
   answered,
   cardText,
-  conclusionsIn,
+  expectLevel,
   mount,
   remindersIn,
   shown,
+  type Conclusion,
 } from './helpers.ts';
 
 // 垫资水位 in detail. The page repeats `water_level` of the reading and works nothing out itself;
 // when it is null, the empty field tells why: no W is 「未录入」, W and P there is 「已过期」, W
-// without P is 「暂无结论」. P is shown whenever the reading has it, whatever W is.
+// without P is 「暂无结论」. P is shown whenever the reading has it, whatever W is. The conclusion is
+// a text of its own; the reminder next to it holds the same words and does not stand in for it.
 
 const W = /企业支付宝余额 ?W/;
 const P = /预计提现 ?P/;
@@ -58,48 +60,55 @@ it(
 );
 
 it(
-  '[AC-F1-08gb#19] 结论只照接口的 water_level：P ¥21,000.00 时 W ¥31,499.99「水位低」；W ¥31,500.00、恰好两小时前取数、接口给 normal 显示「正常」，同一组数接口给 low 显示「水位低」；多一秒、接口给 null 显示「已过期」；每次只有一种结论',
+  '[AC-F1-08gb#19] 结论只照接口的 water_level：P ¥21,000.00 时 W ¥31,499.99「水位低」；W ¥31,500.00、恰好两小时前取数、接口给 normal 显示「正常」，同一组数接口给 low 显示「水位低」；多一秒、接口给 null 显示「已过期」；每次只有一种结论，结论名是独立文字，水位低与已过期另带各自的提醒句',
   async () => {
     // 1.5 × 2100000 = 3150000
     let text = await level({ watermark: watermark(3149999, TWO_HOURS), water_level: 'low' });
     expect(amountAfter(text, W)).toBe('¥31,499.99');
-    expect(conclusionsIn(text)).toEqual(['水位低']);
+    expectLevel('水位低');
 
     const edge = watermark(3150000, TWO_HOURS);
     text = await level({ watermark: edge, water_level: 'normal' });
     expect(amountAfter(text, W)).toBe('¥31,500.00');
-    expect(conclusionsIn(text)).toEqual(['正常']);
+    expectLevel('正常');
 
     text = await level({ watermark: edge, water_level: 'low' });
     expect(amountAfter(text, W)).toBe('¥31,500.00');
-    expect(conclusionsIn(text), 'the page does not judge by itself').toEqual(['水位低']);
+    expectLevel('水位低', 'the page does not judge by itself');
 
     text = await level({ watermark: watermark(3150000, OVER_TWO_HOURS), water_level: null });
     expect(amountAfter(text, W)).toBe('¥31,500.00');
-    expect(conclusionsIn(text)).toEqual(['已过期']);
+    expectLevel('已过期');
   },
   FLOW_TIMEOUT,
 );
 
 it(
-  '[AC-F1-08gb#20] 提醒句与打款队列页逐字相同：未录入、已过期、水位低各显示自己的一句，不带另外两句；正常与暂无结论时三句都不出现',
+  '[AC-F1-08gb#20] 提醒句与打款队列页逐字相同：未录入、已过期、水位低各显示自己的一句，不带另外两句，句子之外另有独立的结论名；正常与暂无结论时三句都不出现',
   async () => {
-    const readings: readonly (readonly [Partial<Ledger>, readonly string[]])[] = [
-      [{ watermark: null, water_level: null }, ['企业支付宝余额未录入，支付宝打款会被拒绝。']],
+    const readings: readonly (readonly [Partial<Ledger>, Conclusion, readonly string[]])[] = [
+      [
+        { watermark: null, water_level: null },
+        '未录入',
+        ['企业支付宝余额未录入，支付宝打款会被拒绝。'],
+      ],
       [
         { watermark: watermark(4000000, STALE), water_level: null },
+        '已过期',
         ['企业支付宝余额已过期，请重新录入后再打款。'],
       ],
       [
         { watermark: watermark(3000000, FRESH), water_level: 'low' },
+        '水位低',
         ['企业支付宝水位低，余额可能不够打款。'],
       ],
-      [{}, []],
-      [{ forecast_withdrawal_fen: null, water_level: null }, []],
+      [{}, '正常', []],
+      [{ forecast_withdrawal_fen: null, water_level: null }, '暂无结论', []],
     ];
-    for (const [over, reminders] of readings) {
+    for (const [over, conclusion, reminders] of readings) {
       expect(remindersIn(await level(over)), 'on the card').toEqual(reminders);
       expect(remindersIn(shown()), 'on the whole page').toEqual(reminders);
+      expectLevel(conclusion);
     }
   },
   FLOW_TIMEOUT,
@@ -111,12 +120,12 @@ it(
     const missing = { forecast_withdrawal_fen: null, water_level: null };
     for (const measuredAt of [FRESH, STALE]) {
       const text = await level({ ...missing, watermark: watermark(4000000, measuredAt) });
-      expect(conclusionsIn(text), measuredAt).toEqual(['暂无结论']);
+      expectLevel('暂无结论', measuredAt);
       expect(amounts(text), 'W only, no made-up P').toEqual(['¥40,000.00']);
     }
 
     let text = await level({ ...missing, watermark: null });
-    expect(conclusionsIn(text)).toEqual(['未录入']);
+    expectLevel('未录入');
     expect(amounts(text)).toEqual([]);
 
     text = await level({
@@ -124,7 +133,7 @@ it(
       forecast_withdrawal_fen: 0,
       water_level: null,
     });
-    expect(conclusionsIn(text)).toEqual(['已过期']);
+    expectLevel('已过期');
     expect(amountAfter(text, P)).toBe('¥0.00');
   },
   FLOW_TIMEOUT,

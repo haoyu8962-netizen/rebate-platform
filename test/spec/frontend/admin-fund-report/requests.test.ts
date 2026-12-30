@@ -10,6 +10,7 @@ import {
   answered,
   cardText,
   countOf,
+  expectLevel,
   hasCard,
   mount,
   shown,
@@ -70,7 +71,7 @@ it(
     const level = await cardText('垫资水位');
     expect(amounts(level)).toEqual(expect.arrayContaining(['¥25,000.00', '¥19,000.00']));
     expect(level).not.toMatch(/40,000\.00|21,000\.00/);
-    expect(level).toMatch(/水位低/);
+    expectLevel('水位低');
     expect(shown(), 'the time of the later reading').toMatch(/2026-10-31 01:10/);
     expect(shown(), 'not the first one').not.toMatch(/2026-10-31 01:04/);
   },

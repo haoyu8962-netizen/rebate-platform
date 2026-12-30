@@ -135,10 +135,6 @@ export async function cardText(title: CardTitle): Promise<string> {
 /** What 垫资水位 may say about W and P; exactly one of them for any reading. */
 export const CONCLUSIONS = ['未录入', '已过期', '水位低', '正常', '暂无结论'] as const;
 export type Conclusion = (typeof CONCLUSIONS)[number];
-/** The conclusions said in `text`. */
-export function conclusionsIn(text: string): Conclusion[] {
-  return CONCLUSIONS.filter((one) => squash(text).includes(one));
-}
 
 /** The reminders, word for word those of the payout queue page; the other conclusions have none. */
 export const REMINDERS = {
@@ -152,6 +148,36 @@ export function remindersIn(text: string): string[] {
 }
 
 /**
+ * The conclusions `root` gives as texts of their own: the whole text of some element is the name.
+ * A reminder holds the same words, so neither the sentence nor a word marked up in it counts.
+ */
+export function conclusionsIn(root: Element): Conclusion[] {
+  const sentences: readonly string[] = Object.values(REMINDERS);
+  const names = [root, ...root.querySelectorAll('*')]
+    .filter((node) => !sentences.includes(squash(node.parentElement?.textContent)))
+    .map((node) => squash(node.textContent));
+  return CONCLUSIONS.filter((one) => names.includes(one));
+}
+/** The conclusions whose words are anywhere in `text`, be it inside a longer sentence. */
+function mentionedIn(text: string): Conclusion[] {
+  return CONCLUSIONS.filter((one) => squash(text).includes(one));
+}
+
+/**
+ * Checks that 垫资水位 gives `conclusion` as a text of its own together with its reminder (正常 and
+ * 暂无结论 have none), and that the words of no other conclusion are on the card.
+ */
+export function expectLevel(conclusion: Conclusion, note = 'the reading'): void {
+  const level = card('垫资水位');
+  const own = Object.entries(REMINDERS).flatMap(([name, sentence]) =>
+    name === conclusion ? [sentence] : [],
+  );
+  expect(conclusionsIn(level), `${note}: the conclusion as its own text`).toEqual([conclusion]);
+  expect(mentionedIn(shown(level)), `${note}: no other conclusion`).toEqual([conclusion]);
+  expect(remindersIn(shown(level)), `${note}: its reminder`).toEqual(own);
+}
+
+/**
  * Checks that nothing of a ledger reading is on the page: no amount, no 「N 人」 and no conclusion
  * about W. 「正常」 is an everyday word, so outside the card it counts only as a text of its own.
  */
@@ -161,6 +187,7 @@ export function expectNoLedgerFigures(): void {
   expect(countOf(text, '人'), 'no number of users').toEqual([]);
   expect(text, 'a failed read says nothing about W').not.toMatch(/未录入|已过期|水位低|暂无结论/);
   expect(titled(main(), '正常'), 'no 「正常」 of an earlier reading').toHaveLength(0);
+  expect(conclusionsIn(main()), 'no conclusion as a text of its own').toEqual([]);
   const level = hasCard('垫资水位') ? shown(card('垫资水位')) : '';
-  expect(conclusionsIn(level), 'no conclusion on the card').toEqual([]);
+  expect(mentionedIn(level), 'no conclusion on the card').toEqual([]);
 }

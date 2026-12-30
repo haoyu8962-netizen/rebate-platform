@@ -20,6 +20,7 @@ import {
   card,
   cardText,
   countOf,
+  expectLevel,
   mount,
 } from './helpers.ts';
 
@@ -124,7 +125,7 @@ it(
     let text = await cardText('垫资水位');
     expect(amountAfter(text, W)).toBe('¥40,000.00');
     expect(amountAfter(text, P)).toBe('¥21,000.00');
-    expect(text).toMatch(/正常/);
+    expectLevel('正常');
     expect(text).not.toMatch(/水位低|未录入|已过期/);
 
     // 3000000 < 1.5 × 2100000 = 3150000
@@ -132,7 +133,7 @@ it(
     text = await cardText('垫资水位');
     expect(amountAfter(text, W)).toBe('¥30,000.00');
     expect(amountAfter(text, P)).toBe('¥21,000.00');
-    expect(text).toMatch(/水位低/);
+    expectLevel('水位低');
     expect(text).not.toMatch(/正常|未录入|已过期/);
   },
   FLOW_TIMEOUT,
@@ -143,13 +144,13 @@ it(
   async () => {
     await open(ledger({ watermark: null, water_level: null }));
     let text = await cardText('垫资水位');
-    expect(text).toMatch(/未录入/);
+    expectLevel('未录入');
     expect(text).not.toMatch(/已过期|正常|水位低/);
     expect(amounts(text), 'a missing W is not ¥0.00').not.toContain('¥0.00');
 
     await open(ledger({ watermark: watermark(4000000, STALE), water_level: null }));
     text = await cardText('垫资水位');
-    expect(text).toMatch(/已过期/);
+    expectLevel('已过期');
     expect(text).not.toMatch(/未录入|正常|水位低/);
     expect(amountAfter(text, W)).toBe('¥40,000.00');
   },
@@ -168,7 +169,7 @@ it(
     await open(ledger({ forecast_withdrawal_fen: 0 }));
     text = await cardText('垫资水位');
     expect(amountAfter(text, P)).toBe('¥0.00');
-    expect(text).toMatch(/正常/);
+    expectLevel('正常');
   },
   FLOW_TIMEOUT,
 );
