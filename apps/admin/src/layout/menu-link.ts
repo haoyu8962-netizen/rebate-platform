@@ -5,7 +5,7 @@ import { useHasUnsaved, useLeaveGuard } from '../components/unsaved/index.ts';
 import { listResetState } from './list-memory.tsx';
 
 /** Menus whose page is not built yet: App shows the placeholder, the sidebar greys them. */
-export const UNCONNECTED_MENUS: ReadonlySet<string> = new Set();
+export const UNCONNECTED_MENUS: ReadonlySet<string> = new Set(['reports']);
 
 /** A click that opens the link here; any other button or a modifier key is the browser's. */
 const opensHere = (event: MouseEvent): boolean =>
