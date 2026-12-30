@@ -154,6 +154,10 @@ const cleanupMenus = () => {
   for (const menu of screen.queryAllByRole('menu')) menu.remove();
 };
 
+/** 按标签文字找勾选框：几十个勾选框逐个算无障碍名称，在慢的机器上要二十多秒。 */
+const findBox = (label: RegExp) =>
+  screen.findByLabelText<HTMLInputElement>(label, { selector: 'input[type="checkbox"]' });
+
 /** 填动态码（对话框里唯一的 6 位输入框之外，短信验证码框已被盖住）。 */
 async function verify(code: string): Promise<void> {
   const input = await screen.findByLabelText(/动态码|动态验证码/, { selector: 'input' });
@@ -474,8 +478,7 @@ it('[F1-10m-ACCOUNT-UNIT#22] 调整权限点：以打开时读到的最新账号
   mount(<AdminsPage />);
   await openAccount();
   press(t.permissionsEdit.action);
-  const box = (point: string) =>
-    screen.findByRole<HTMLInputElement>('checkbox', { name: new RegExp(`\\b${point}$`) });
+  const box = (point: string) => findBox(new RegExp(`\\b${point}$`));
   // 列表里的 permissions 是空的：勾选以重新读到的为准。
   expect((await box('user\\.lookup')).checked).toBe(true);
   press(t.permissionsEdit.submit);
@@ -508,7 +511,7 @@ it('[F1-10m-ACCOUNT-UNIT#23] 调整权限点结果未知：重读后说明与本
   mount(<AdminsPage />);
   await openAccount();
   press(t.permissionsEdit.action);
-  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: /risk\.freeze$/ });
+  const box = await findBox(/risk\.freeze$/);
   fireEvent.click(box);
   press(t.permissionsEdit.submit);
   await verify('123456');
