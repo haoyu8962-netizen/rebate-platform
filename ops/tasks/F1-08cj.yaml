@@ -55,4 +55,5 @@ accept:
   - 'test/spec/frontend/admin-commission-rules/**'
   - 'test/spec/frontend/admin-commission-rules-editor/**'
   - 'test/spec/frontend/admin-commission-rules-publish/**'
-status: todo
+status: done
+pr: 1392

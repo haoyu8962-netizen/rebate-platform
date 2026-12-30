@@ -22,6 +22,13 @@ paths:
   - 'apps/admin/src/App.return-target.test.ts'
 test_paths:
   - 'test/spec/frontend/admin-console-funds/**' # 新目录
+  - 'test/spec/frontend/admin-orders/pages.browser.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-orders/pages.browser.test.ts'
+    test: '[AC-F1-07e-BROWSER#1] 1440 订单列表筛选、表格及只读入口可见且等宽订单号，截图 admin-orders'
+    reason: rule_change
+    br: [BR-FUND-06, BR-ATTR-26]
+    note: '订单页接入维权 / 违规单导入后，「没有名字含导入的按钮」一句失效：改为名字含「导入」的按钮恰好一个，即【维权/违规导入】；没有名字含「导出」的按钮与链接照旧断言，其余断言不动'
 impl: claude
 tester: codex
 accept:
