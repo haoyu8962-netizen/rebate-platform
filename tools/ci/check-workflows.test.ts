@@ -375,8 +375,8 @@ it('rejects write permissions on a routed job, at job level or workflow level', 
       inJob(
         t,
         'verify-spec-3',
-        '    timeout-minutes: 30\n',
-        '    timeout-minutes: 30\n    permissions:\n      contents: write\n',
+        '    timeout-minutes: 45\n',
+        '    timeout-minutes: 45\n    permissions:\n      contents: write\n',
       ),
     ),
   );
@@ -495,8 +495,8 @@ it('a step-level timeout-minutes does not stand in for the job-level one', () =>
   const addedStep = fixture((edit) =>
     edit('.github/workflows/ci.yml', (t) => {
       const shard = '      - run: pnpm --filter @couli/spec-tests run test --shard=2/3\n';
-      const noJobTimeout = inJob(t, 'verify-spec-2', '    timeout-minutes: 30\n', '');
-      return inJob(noJobTimeout, 'verify-spec-2', shard, `${shard}        timeout-minutes: 30\n`);
+      const noJobTimeout = inJob(t, 'verify-spec-2', '    timeout-minutes: 45\n', '');
+      return inJob(noJobTimeout, 'verify-spec-2', shard, `${shard}        timeout-minutes: 45\n`);
     }),
   );
   expect([codes(stepOnly), codes(addedStep)]).toEqual([
@@ -512,7 +512,7 @@ it('rejects a routed job timeout that is not one positive integer', () => {
   const results = variants.map((value) => {
     const root = fixture((edit) =>
       edit('.github/workflows/ci.yml', (t) =>
-        inJob(t, 'verify-spec-1', '    timeout-minutes: 30\n', `    timeout-minutes: ${value}\n`),
+        inJob(t, 'verify-spec-1', '    timeout-minutes: 45\n', `    timeout-minutes: ${value}\n`),
       ),
     );
     return codes(root);
@@ -522,8 +522,8 @@ it('rejects a routed job timeout that is not one positive integer', () => {
       inJob(
         t,
         'verify-spec-1',
-        '    timeout-minutes: 30\n',
-        '    timeout-minutes: 30\n    timeout-minutes: 30\n',
+        '    timeout-minutes: 45\n',
+        '    timeout-minutes: 45\n    timeout-minutes: 45\n',
       ),
     ),
   );

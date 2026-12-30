@@ -291,6 +291,10 @@ jobs:
   # timeout-minutes 30 each (D10-298); after a day of runs:
   # if the p90 is still above 20 minutes or verify-unit becomes the critical path, tools and the
   # spec tests are split further.
+  # 2026-12-30 (CT-06spectime, approvals 311): 45 minutes for verify-spec-1 / -2 / -3. Of 11 recent
+  # passes of shard 1, 4 took 28 to 29.7 minutes; twice on #1393 it was cut off at 30, once with all
+  # 11803 tests already passed. Shards, commands and tests are unchanged. If it goes past 40,
+  # split into four shards instead of raising again.
   # D10-935 (CT-06zzzv): verify-unit, verify-spec-1 / -2 / -3 and the other heavy jobs below are also
   # skipped when ledger-only-detect says only=true (the pull request changes nothing but
   # ops/tasks/<id>.yaml or docs/**, D10-1024 E); verify-static never is. On push ledger-only-detect is skipped, its output
@@ -473,7 +477,7 @@ jobs:
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
     # The expression is fixed by tools/ci/check-workflows.ts.
     runs-on: ${{ (vars.SELF_HOSTED_CI == 'on' && vars.SELF_HOSTED_CI_IDLE == 'on' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","couli-ci"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -511,7 +515,7 @@ jobs:
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
     # The expression is fixed by tools/ci/check-workflows.ts.
     runs-on: ${{ (vars.SELF_HOSTED_CI == 'on' && vars.SELF_HOSTED_CI_IDLE == 'on' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","couli-ci"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,7 +553,7 @@ jobs:
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
     # The expression is fixed by tools/ci/check-workflows.ts.
     runs-on: ${{ (vars.SELF_HOSTED_CI == 'on' && vars.SELF_HOSTED_CI_IDLE == 'on' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","couli-ci"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

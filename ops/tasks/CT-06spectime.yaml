@@ -10,11 +10,19 @@ type: test-change
 #   只重跑这一片（代码未改）16 分 29 秒全过。近两天 verify-spec-1 有两次用了 29 分钟，不是孤例。
 # 第二次：#1433（只改台账，没有代码）头提交 d08b6921a，运行 52553193417、作业 162600861820（verify-spec-1），同样 30 分钟超时被取消，已完成 2545 条，没有失败用例。
 # 做：给这三个作业留出余量（调高时限，或再分一片，属性测试第 1 片有先例 #1280）。改时限、分片属门禁改动，动手前先问负责人；分片总数、用例、断言都不减。
+# 第三、四次：#1393 的 verify-spec-1，运行 52696251143 与 52705212500（作业 163114265589），都跑满 30 分钟被取消；后一次 11803 条已全部通过。
+# 定：负责人 2026-12-30 同意三片都放宽到 45 分钟（ops/approvals.yaml 第 311 条）。写死 30 的工具测试 tools/ci/check-workflows.test.ts 跟着改数字。
 refs: []
 refs_hash: {}
 deps: []
 paths:
   - '.github/workflows/ci.yml'
+  - 'tools/ci/check-workflows.test.ts'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - '.github/workflows/ci.yml'
+  - 'tools/ci/check-workflows.test.ts'
+  - 'ops/approvals.yaml'
 impl: claude
 tester: none
 accept:
