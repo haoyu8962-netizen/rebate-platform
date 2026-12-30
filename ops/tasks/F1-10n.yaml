@@ -121,4 +121,5 @@ tester: claude-independent
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-*/**'
-status: todo
+status: done
+pr: 1396

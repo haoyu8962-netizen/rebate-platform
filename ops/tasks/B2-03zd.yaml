@@ -79,4 +79,5 @@ accept:
   - 'test/spec/frontend/admin-commission-rules-editor/**'
   - 'test/spec/frontend/admin-commission-rules-publish/**'
   - 'test/spec/frontend/admin-commission-rules-immediate/**'
-status: todo
+status: done
+pr: 1417

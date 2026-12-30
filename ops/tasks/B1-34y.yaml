@@ -34,4 +34,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/admin/me-totp-unbound/**'
   - 'test/spec/content/admin-dict-copies/**'
-status: todo
+status: done
+pr: 1416
