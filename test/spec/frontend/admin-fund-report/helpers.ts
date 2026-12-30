@@ -147,34 +147,42 @@ export function remindersIn(text: string): string[] {
   return Object.values(REMINDERS).filter((one) => squash(text).includes(one));
 }
 
-/**
- * The conclusions `root` gives as texts of their own: the whole text of some element is the name.
- * A reminder holds the same words, so neither the sentence nor a word marked up in it counts.
- */
-export function conclusionsIn(root: Element): Conclusion[] {
-  const sentences: readonly string[] = Object.values(REMINDERS);
-  const names = [root, ...root.querySelectorAll('*')]
-    .filter((node) => !sentences.includes(squash(node.parentElement?.textContent)))
-    .map((node) => squash(node.textContent));
-  return CONCLUSIONS.filter((one) => names.includes(one));
+/** Each of `parts` as many times as it is in `text`. */
+function occurrences<T extends string>(text: string, parts: readonly T[]): T[] {
+  return parts.flatMap((part) => Array.from({ length: text.split(part).length - 1 }, () => part));
 }
-/** The conclusions whose words are anywhere in `text`, be it inside a longer sentence. */
+/**
+ * The conclusions given in `text` (a flat textContent), repeats kept. The reminders hold the same
+ * words, so every whole reminder is cut out first; working on the text and not on the elements,
+ * this does not depend on how a reminder is marked up. The cut leaves a bar, so that the texts on
+ * its two sides do not join into a name.
+ */
+function conclusionsIn(text: string): Conclusion[] {
+  const rest = Object.values(REMINDERS).reduce<string>(
+    (left, sentence) => left.split(sentence).join('|'),
+    squash(text),
+  );
+  return occurrences(rest, CONCLUSIONS);
+}
+/** The conclusions whose words are anywhere in `text`, be it inside a reminder. */
 function mentionedIn(text: string): Conclusion[] {
   return CONCLUSIONS.filter((one) => squash(text).includes(one));
 }
 
 /**
- * Checks that 垫资水位 gives `conclusion` as a text of its own together with its reminder (正常 and
- * 暂无结论 have none), and that the words of no other conclusion are on the card.
+ * Checks that 垫资水位 gives `conclusion` once besides the reminders and no other conclusion, and
+ * that its own reminder is there once and no other one (正常 and 暂无结论 have none).
  */
 export function expectLevel(conclusion: Conclusion, note = 'the reading'): void {
-  const level = card('垫资水位');
+  const text = squash(card('垫资水位').textContent);
+  const found = conclusionsIn(text);
+  // 「未录入」 may stand both in the place of W and as the conclusion.
+  const given = conclusion === '未录入' ? [...new Set(found)] : found;
+  expect(given, `${note}: the conclusion, reminders left out`).toEqual([conclusion]);
   const own = Object.entries(REMINDERS).flatMap(([name, sentence]) =>
     name === conclusion ? [sentence] : [],
   );
-  expect(conclusionsIn(level), `${note}: the conclusion as its own text`).toEqual([conclusion]);
-  expect(mentionedIn(shown(level)), `${note}: no other conclusion`).toEqual([conclusion]);
-  expect(remindersIn(shown(level)), `${note}: its reminder`).toEqual(own);
+  expect(occurrences(text, Object.values(REMINDERS)), `${note}: its reminder`).toEqual(own);
 }
 
 /**
@@ -187,7 +195,7 @@ export function expectNoLedgerFigures(): void {
   expect(countOf(text, '人'), 'no number of users').toEqual([]);
   expect(text, 'a failed read says nothing about W').not.toMatch(/未录入|已过期|水位低|暂无结论/);
   expect(titled(main(), '正常'), 'no 「正常」 of an earlier reading').toHaveLength(0);
-  expect(conclusionsIn(main()), 'no conclusion as a text of its own').toEqual([]);
-  const level = hasCard('垫资水位') ? shown(card('垫资水位')) : '';
-  expect(mentionedIn(level), 'no conclusion on the card').toEqual([]);
+  const level = hasCard('垫资水位') ? squash(card('垫资水位').textContent) : '';
+  expect(conclusionsIn(level), 'no conclusion on the card').toEqual([]);
+  expect(mentionedIn(level), 'nor its words in the error or no-access text').toEqual([]);
 }
