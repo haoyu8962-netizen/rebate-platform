@@ -1,6 +1,7 @@
-// 月结账单（资源 settle-bills，菜单 资金 / 月结账单；规格 admin-settle-bills.md，F1-08d 第一段只读）：
+// 月结账单（资源 settle-bills，菜单 资金 / 月结账单；规格 admin-settle-bills.md）：「月结账单」与
+// 「结算补差」（AdjustTab.tsx，持 fund.settle_adjust 或 fund.view 才有）两个页签。
 // 账单列表 GET /admin/v1/settle-bills（账单月区间 / 账单状态筛选，页码分页），【查看】进
-// settle-bills/{bill_id} 详情。持 settle.bill 或 fund.view 可看；两者都没有时本页说明无权限、不发请求。
+// settle-bills/{bill_id} 详情。持 settle.bill 或 fund.view 可看；两者都没有时该页签说明无权限、不发请求。
 // 合计只作展示（契约 D10-280 ③）：列里是各平台之和，按平台的拆分在展开行里。
 // 后台体验 X-1：已查询的条件与页码写进地址（不新增历史记录），从详情【返回】、浏览器后退或刷新时
 // 原样还原，滚动位置也还原；新进入的地址只认 awaiting_confirm（工作台卡片）。
@@ -13,6 +14,7 @@ import {
   Flex,
   Select,
   Table,
+  Tabs,
   Tag,
   Typography,
   theme,
@@ -28,7 +30,7 @@ import { HelpTip } from '../../components/help-tip/index.ts';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { MoneyText } from '../../components/money-text/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { PlannedPage, PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
 import {
   ROW_ACTION,
@@ -38,11 +40,14 @@ import {
   moneyColumn,
   tablePreset,
 } from '../../components/table-preset/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
+import { ADJUST_WRITE, canReadAdjust, tabFrom, type SettleTab } from './adjust.ts';
+import { AdjustTab } from './AdjustTab.tsx';
 import {
   AWAITING_PARAM,
   BILL_STATUS,
@@ -96,13 +101,92 @@ export function SettleForbidden(): ReactElement {
 
 export interface SettleBillsPageProps {
   readonly access: AccessControl;
+  /** Console clock (epoch ms): today's date of a candidate run, the unknown-result marker. */
+  readonly clock?: MarkerClock | undefined;
 }
 
-export function SettleBillsPage({ access }: SettleBillsPageProps): ReactElement {
+export function SettleBillsPage({
+  access,
+  clock = CONSOLE_CLOCK,
+}: SettleBillsPageProps): ReactElement {
   const planned = usePlanned('listAdminSettleBills');
   if (planned) return <PlannedPage title={t.title} />;
+  if (canReadAdjust(access)) return <SettleTabs access={access} clock={clock} />;
   if (!canReadSettleBills(access)) return <SettleForbidden />;
-  return <SettleBillsContent />;
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader title={t.title} note={t.notYet} />
+      <SettleBillsContent restoreScroll />
+    </Flex>
+  );
+}
+
+const TAB_ADDRESS = { keys: ['tab'] } as const;
+
+/** Only the tab opened reads its list. */
+function SettleTabs({
+  access,
+  clock,
+}: {
+  readonly access: AccessControl;
+  readonly clock: MarkerClock;
+}): ReactElement {
+  const address = useListAddress(TAB_ADDRESS);
+  const [first] = useState<SettleTab>(() => tabFrom(address.initial['tab']));
+  const [tab, setTab] = useState<SettleTab>(first);
+  const [running, setRunning] = useState(false);
+  const adjustPlanned = usePlanned('adminListSettleAdjustments');
+  const runPlanned = usePlanned('adminRunSettleAdjust');
+  const changeTab = (key: string) => {
+    const next = tabFrom(key);
+    setTab(next);
+    address.write({ tab: next === 'bills' ? undefined : next });
+  };
+  const entry =
+    tab === 'adjust' && access.can(ADJUST_WRITE) && !adjustPlanned && !runPlanned ? (
+      <Button autoInsertSpace={false} onClick={() => setRunning(true)}>
+        {t.adjust.runEntry}
+      </Button>
+    ) : undefined;
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader title={t.title} note={t.notYet} extra={entry} />
+      <Tabs
+        activeKey={tab}
+        onChange={changeTab}
+        items={[
+          {
+            key: 'bills',
+            label: t.tabs.bills,
+            children: canReadSettleBills(access) ? (
+              <Flex vertical gap={16}>
+                <SettleBillsContent restoreScroll={first === 'bills'} />
+              </Flex>
+            ) : (
+              <Card>
+                <Forbidden name={t.title} />
+              </Card>
+            ),
+          },
+          {
+            key: 'adjust',
+            label: t.tabs.adjust,
+            children: adjustPlanned ? (
+              <PlannedPanel />
+            ) : (
+              <AdjustTab
+                access={access}
+                clock={clock}
+                running={running}
+                onRunClose={() => setRunning(false)}
+                restoreScroll={first === 'adjust'}
+              />
+            ),
+          },
+        ]}
+      />
+    </Flex>
+  );
 }
 
 /** The address parameters of the list (X-1); a new entry reads only awaiting_confirm. */
@@ -114,7 +198,7 @@ const ADDRESS = {
 /** Width of the expand column. */
 const EXPAND_WIDTH = 40;
 
-function SettleBillsContent(): ReactElement {
+function SettleBillsContent({ restoreScroll }: { readonly restoreScroll: boolean }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const navigate = useNavigate();
@@ -174,7 +258,7 @@ function SettleBillsContent(): ReactElement {
     });
   }, [address, start, filters, page]);
 
-  useRestoreScroll(status === 'ready');
+  useRestoreScroll(restoreScroll && status === 'ready');
 
   const reload = () => {
     setStatus('loading');
@@ -369,8 +453,7 @@ function SettleBillsContent(): ReactElement {
   );
 
   return (
-    <Flex vertical gap={16}>
-      <PageHeader title={t.title} note={t.notYet} />
+    <>
       <FilterCard onSubmit={runQuery} onReset={reset} dirty={draftDiffers(draft, filters)}>
         <FilterField
           label={t.filter.month}
@@ -414,6 +497,6 @@ function SettleBillsContent(): ReactElement {
         </FilterField>
       </FilterCard>
       {body}
-    </Flex>
+    </>
   );
 }
