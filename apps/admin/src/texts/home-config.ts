@@ -173,12 +173,17 @@ export const homeConfigTexts = {
       article_id: '文章编号',
       url: '网址',
       title: '副标题',
-    },
+    } as Readonly<Record<string, string>>,
     errors: {
       required: '请选择或填写要跳转的页面',
       external: '这个位置只能跳 App 内的页面',
       param: '请填写这一项',
       url: '请填写以 https 开头的完整网址',
+      short: (min: number): string => `至少 ${min} 个字符`,
+      long: (max: number): string => `最多 ${max} 个字符`,
+      choice: '这个值不在可选范围内，请重新选择',
+      shape: '格式不对，请用 JSON 修改',
+      unknown: '所选页面没有这个参数，请用 JSON 去掉，或换选其他页面',
     },
   },
   /** 运营位表单（F1-16a）。 */

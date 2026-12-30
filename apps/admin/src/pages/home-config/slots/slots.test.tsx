@@ -468,3 +468,46 @@ it('[AC-F1-16a#27] 已有弹窗没写次数和时段（契约允许）能原样�
   expect(screen.getByText(t.errors.daily)).toBeTruthy();
   expect(onFill).toHaveBeenCalledTimes(1);
 });
+
+it('[AC-F1-16a#41] 新增搜索置顶图：商品编号只填两个字符不能填入，补到三个能填入', async () => {
+  const onFill = vi.fn();
+  const slot = SLOTS.find((one) => one.kind === 'searchBanner')!;
+  const banner = (product_key: string): Json => ({
+    id: 'search_top',
+    ...slot.start,
+    data_source: {
+      kind: 'static',
+      items: [
+        { image: 'I', action: { route: 'ProductDetail', params: { platform: 'jd', product_key } } },
+      ],
+    },
+  });
+  const form = { slot, added: true, refused: [], onClose: vi.fn(), onFill };
+  mount(<SlotDrawer {...form} section={banner('')} />);
+  const key = screen.getByLabelText(homeConfigTexts.target.names['product_key']!);
+  await type(key, '12');
+  await press(button(t.fill));
+  expect(screen.getByText(homeConfigTexts.target.errors.short(3))).toBeTruthy();
+  expect(onFill).not.toHaveBeenCalled();
+  await type(key, '123');
+  await press(button(t.fill));
+  expect(onFill.mock.calls).toEqual([[banner('123')]]);
+});
+
+it('[AC-F1-16a#42] 表单没有输入框的参数照原样显示，不合契约时错误标在这一项上', async () => {
+  const onFill = vi.fn();
+  const slot = SLOTS.find((one) => one.kind === 'searchBanner')!;
+  const action = { route: 'Rules', params: { tab: 'later' } };
+  const section: Json = {
+    id: 'search_top',
+    type: 'banner',
+    data_source: { kind: 'static', items: [{ image: 'I', action }] },
+  };
+  mount(
+    <SlotDrawer slot={slot} section={section} refused={[]} onClose={vi.fn()} onFill={onFill} />,
+  );
+  expect(screen.getByText('later')).toBeTruthy();
+  await press(button(t.fill));
+  expect(screen.getByText(homeConfigTexts.target.errors.unknown)).toBeTruthy();
+  expect(onFill).not.toHaveBeenCalled();
+});

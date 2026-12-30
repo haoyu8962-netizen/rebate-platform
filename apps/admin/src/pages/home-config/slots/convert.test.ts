@@ -1,7 +1,9 @@
 // What the forms change in the sections, and what they leave as it is.
 import { expect, it } from 'vitest';
+import routesText from '../../../../../../contracts/routes.json?raw';
 import { homeConfigTexts } from '../../../texts/home-config.ts';
 import {
+  firstAction,
   moved,
   placeAfterMove,
   renumber,
@@ -21,7 +23,7 @@ import {
   slotErrors,
   slotOf,
 } from './slots.ts';
-import { targetErrors } from './target.ts';
+import { TARGET_ROUTES, targetErrors, type ParamRule } from './target.ts';
 
 const t = homeConfigTexts.slots;
 const slot = (kind: string) => SLOTS.find((one) => one.kind === kind)!;
@@ -264,4 +266,143 @@ it('[AC-F1-16a#35] 契约允许的缺项，读到时就有、没动过都不拦�
     expect(slotErrors(slot(kind), section)).not.toEqual({});
     expect(unchanged(kind, section)).toEqual({});
   }
+});
+
+interface ParamsSchema {
+  readonly properties: Readonly<Record<string, Json>>;
+  readonly required: readonly string[];
+}
+const ROUTES = (
+  JSON.parse(routesText) as { readonly routes: Readonly<Record<string, { params: ParamsSchema }>> }
+).routes;
+
+/** The rule a parameter of routes.json asks for; a keyword the rules do not know throws. */
+function ruleOf(schema: Json, required: boolean): Omit<ParamRule, 'jsonOnly'> {
+  const { type, description, additionalProperties, minLength, maxLength, enum: values } = schema;
+  void description;
+  void additionalProperties;
+  for (const key of Object.keys(schema))
+    if (!/^(type|description|additionalProperties|minLength|maxLength|enum|pattern)$/.test(key))
+      throw new Error(`routes.json: ${key} is not checked by the form`);
+  if (type !== 'string' && type !== 'object') throw new Error(`routes.json: type ${String(type)}`);
+  if (schema['pattern'] !== undefined && schema['pattern'] !== '^https://')
+    throw new Error(`routes.json: pattern ${String(schema['pattern'])}`);
+  return {
+    ...(required ? { required: true } : {}),
+    ...(type === 'object' ? { object: true } : {}),
+    ...(minLength === undefined ? {} : { min: minLength as number }),
+    ...(maxLength === undefined ? {} : { max: maxLength as number }),
+    ...(values === undefined ? {} : { values: values as string[] }),
+    ...(schema['pattern'] === undefined ? {} : { address: true }),
+  };
+}
+
+it('[AC-F1-16a#36] 可选页面的每个参数都按 contracts/routes.json 的限制检查，一个不少', () => {
+  for (const [route, rules] of Object.entries(TARGET_ROUTES)) {
+    const { properties, required } = ROUTES[route]!.params;
+    const wanted = Object.fromEntries(
+      Object.entries(properties).map(([key, schema]) => [
+        key,
+        ruleOf(schema, required.includes(key)),
+      ]),
+    );
+    const checked = Object.fromEntries(
+      Object.entries(rules).map(([key, { jsonOnly, ...rule }]) => {
+        void jsonOnly;
+        return [key, rule];
+      }),
+    );
+    expect(checked, route).toEqual(wanted);
+  }
+});
+
+const LINK = homeConfigTexts.target.errors;
+const WEB = 'https://a.example/';
+/** Targets that routes.json refuses, with the parameter and what the form says. */
+const REFUSED_PARAMS: readonly (readonly [string, Json, string, string])[] = [
+  ['ProductDetail', { platform: 'jd', product_key: '12' }, 'product_key', LINK.short(3)],
+  [
+    'ProductDetail',
+    { platform: 'jd', product_key: 'x'.repeat(129) },
+    'product_key',
+    LINK.long(128),
+  ],
+  ['ProductDetail', { platform: 'amazon', product_key: '123' }, 'platform', LINK.choice],
+  ['ProductDetail', { platform: 'jd', product_key: 123 }, 'product_key', LINK.shape],
+  ['ProductDetail', { platform: 'jd', product_key: '123', item_ref: '' }, 'item_ref', LINK.param],
+  ['Search', { q: '字'.repeat(101) }, 'q', LINK.long(100)],
+  ['Search', { platform: 'amazon' }, 'platform', LINK.choice],
+  ['Help', { article_id: '' }, 'article_id', LINK.param],
+  ['Notice', { article_id: 7 }, 'article_id', LINK.shape],
+  ['WebPage', { url: WEB + 'x'.repeat(2048) }, 'url', LINK.long(2048)],
+  ['InviteBackfill', { source: 'push' }, 'source', LINK.choice],
+  ['AgentChat', { context: 'x' }, 'context', LINK.shape],
+  ['Rules', { tab: 'a' }, 'tab', LINK.unknown],
+];
+
+it('[AC-F1-16a#37] 搜索置顶图和「更多服务」：参数不合契约的，新增和读到时就有都拦', () => {
+  const entry = { image: 'I', icon: 'x', title: '一' };
+  for (const kind of ['searchBanner', 'services'])
+    for (const [route, params, key, text] of REFUSED_PARAMS) {
+      const section = withItems(newSection(slot(kind), []), [
+        { ...entry, action: { route, params } },
+      ]);
+      const wanted = { [`${AT}.action.params.${key}`]: text };
+      expect(slotErrors(slot(kind), section), `${kind} ${route} ${key}`).toEqual(wanted);
+      expect(unchanged(kind, section), `${kind} ${route} ${key}`).toEqual(wanted);
+    }
+});
+
+it('[AC-F1-16a#38] 首页：同样的参数新增和改过的照查，读到时就有、没动过的不拦', () => {
+  const banner = (action: Json) => withItems(BANNER, [{ image: 'I', action }]);
+  const good = banner({ route: 'Rules' });
+  for (const [route, params, key, text] of REFUSED_PARAMS) {
+    const bad = banner({ route, params });
+    const wanted = { [`${AT}.action.params.${key}`]: text };
+    expect(slotErrors(slot('banner'), bad), `${route} ${key}`).toEqual(wanted);
+    expect(blockingErrors(slot('banner'), bad, good, [0]), `${route} ${key}`).toEqual(wanted);
+    expect(unchanged('banner', bad), `${route} ${key}`).toEqual({});
+  }
+  // The save check of home reads the address of ExternalPage, not its length or the other keys.
+  const outside = (params: Json) => banner({ route: 'ExternalPage', params });
+  for (const params of [
+    { url: WEB + 'x'.repeat(2048) },
+    { url: WEB, title: '字'.repeat(21) },
+    { url: WEB, nav_style: 'blue' },
+  ]) {
+    expect(slotErrors(slot('banner'), outside(params))).not.toEqual({});
+    expect(unchanged('banner', outside(params))).toEqual({});
+  }
+});
+
+it('[AC-F1-16a#39] 参数刚好在契约限制上的不拦；长度按字数算，网址路径里可以有空格', () => {
+  const check = (route: string, params: Json) =>
+    targetErrors({ route, params }, { allowExternal: true, required: true });
+  const fine: readonly (readonly [string, Json])[] = [
+    ['ProductDetail', { platform: 'suning', product_key: '123', item_ref: 'r' }],
+    ['ProductDetail', { platform: 'jd', product_key: '𠮷'.repeat(128) }],
+    ['Search', { q: '' }],
+    ['Help', { article_id: 'a' }],
+    ['WebPage', { url: `${WEB}a b` }],
+    ['ExternalPage', { url: 'https://a.example?x=1', title: '字'.repeat(20), nav_style: 'dark' }],
+    ['InviteBackfill', { source: 'me' }],
+    ['AgentChat', { context: {} }],
+  ];
+  for (const [route, params] of fine) expect(check(route, params), route).toEqual({});
+  expect(check('WebPage', { url: 'https://a.example b' })).toEqual({ 'params.url': LINK.url });
+  expect(
+    targetErrors({ route: 'Rules', params: [] }, { allowExternal: true, required: true }),
+  ).toEqual({ params: LINK.shape });
+});
+
+it('[AC-F1-16a#40] 弹窗有多个条目时清空跳转：第一条留在原位，后面条目的跳转不顶上来', () => {
+  const popup = (items: readonly unknown[]) => withItems(newSection(slot('popup'), []), items);
+  const me = { action: { route: 'Me' } };
+  const cleared = withFirstAction(popup([{ action: { route: 'Home' } }, me]), undefined);
+  expect(cleared).toEqual(popup([{}, me]));
+  expect(firstAction(cleared)).toBeUndefined();
+  expect(withFirstAction(cleared, { route: 'Rules' })).toEqual(
+    popup([{ action: { route: 'Rules' } }, me]),
+  );
+  expect(withFirstAction(popup([{ action: { route: 'Home' } }]), undefined)).toEqual(popup([]));
 });

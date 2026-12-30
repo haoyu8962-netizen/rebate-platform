@@ -12,7 +12,7 @@ import {
   type Errors,
   type Json,
 } from './convert.ts';
-import { EXTERNAL_ROUTE, targetErrors } from './target.ts';
+import { EXTERNAL_ROUTE, targetProblems, type TargetProblem } from './target.ts';
 
 const t = homeConfigTexts.slots;
 
@@ -234,15 +234,18 @@ function rangeProblems(record: Json, outer?: Json): Problems {
   };
 }
 
-function targetProblems(slot: Slot, action: Json | undefined, required: boolean): Problems {
-  const checkOf = (path: string): Problem['check'] => {
+function actionProblems(slot: Slot, action: Json | undefined, required: boolean): Problems {
+  const checkOf = (path: string, reason: TargetProblem['reason']): Problem['check'] => {
     if (action === undefined) return 'noTarget';
     if (path === 'route') return 'route';
-    return slot.page === HOME_KEY && action['route'] !== EXTERNAL_ROUTE ? 'homeParam' : 'param';
+    if (slot.page !== HOME_KEY || path === 'params') return 'param';
+    // On home the save check reads one parameter, and not its length.
+    const read = action['route'] === EXTERNAL_ROUTE && path === 'params.url' && reason !== 'long';
+    return read ? 'param' : 'homeParam';
   };
   return Object.fromEntries(
-    Object.entries(targetErrors(action, { allowExternal: slot.allowExternal, required })).map(
-      ([path, text]) => [`action.${path}`, { check: checkOf(path), text }],
+    Object.entries(targetProblems(action, { allowExternal: slot.allowExternal, required })).map(
+      ([path, { reason, text }]) => [`action.${path}`, { check: checkOf(path, reason), text }],
     ),
   );
 }
@@ -270,7 +273,7 @@ function itemProblems(slot: Slot, item: Json, section: Json): Problems {
   }
   const action = item['action'];
   if (action === undefined || isRecord(action))
-    Object.assign(problems, targetProblems(slot, action, true));
+    Object.assign(problems, actionProblems(slot, action, true));
   return problems;
 }
 
@@ -296,7 +299,7 @@ function slotProblems(slot: Slot, section: Json): Problems {
     if (check !== undefined) problems['props.time_window'] = { check, text: t.errors.window };
     const action = firstAction(section);
     if (isRecord(action))
-      for (const [path, problem] of Object.entries(targetProblems(slot, action, false)))
+      for (const [path, problem] of Object.entries(actionProblems(slot, action, false)))
         problems[`data_source.items.0.${path}`] = problem;
   }
   if (slot.items !== undefined) {

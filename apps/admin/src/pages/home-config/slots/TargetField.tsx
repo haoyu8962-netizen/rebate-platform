@@ -6,7 +6,7 @@ import { dictName } from '../../../providers/dict/index.ts';
 import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { errorAt, isRecord, withKey, type Errors, type Json } from './convert.ts';
 import { Field, RawValue, inputProps } from './Field.tsx';
-import { TARGET_ROUTES, paramsOf, type TargetParam } from './target.ts';
+import { TARGET_ROUTES, paramsOf, type ParamRule } from './target.ts';
 
 const t = homeConfigTexts.target;
 /** The choice for a route that is typed; no route has this name. */
@@ -38,9 +38,13 @@ export function TargetField({
   const [typing, setTyping] = useState(false);
   const typed = value !== undefined && (typing || known === undefined);
   const params = value?.['params'];
+  const given = isRecord(params) ? params : {};
+  const fields = Object.entries(known ?? {}).filter(([, rule]) => rule.jsonOnly !== true);
+  // What the target holds besides: shown, so that an error there has a place.
+  const others = Object.keys(given).filter((key) => !fields.some(([name]) => name === key));
   const setParam = (key: string, next: string | undefined) => {
     if (value === undefined) return;
-    const all = withKey(isRecord(params) ? params : {}, key, next);
+    const all = withKey(given, key, next);
     onChange(withKey(value, 'params', Object.keys(all).length === 0 ? undefined : all));
   };
   const ownError = errorAt(errors, 'route') ?? errors[''] ?? errors['params'];
@@ -94,45 +98,53 @@ export function TargetField({
           )}
         </>
       ) : null}
-      {(typed ? [] : (known ?? [])).map((param) => (
+      {(typed ? [] : fields).map(([key, rule]) => (
         <ParamField
-          key={param.key}
-          param={param}
-          value={isRecord(params) ? params[param.key] : undefined}
-          error={errorAt(errors, `params.${param.key}`)}
+          key={key}
+          name={key}
+          rule={rule}
+          value={given[key]}
+          error={errorAt(errors, `params.${key}`)}
           disabled={disabled}
-          onChange={(next) => setParam(param.key, next)}
+          onChange={(next) => setParam(key, next)}
         />
+      ))}
+      {(typed ? [] : others).map((key) => (
+        <Field key={key} label={key} error={errorAt(errors, `params.${key}`)}>
+          {() => <RawValue value={given[key]} />}
+        </Field>
       ))}
     </Flex>
   );
 }
 
 function ParamField({
-  param,
+  name,
+  rule,
   value,
   error,
   disabled,
   onChange,
 }: {
-  readonly param: TargetParam;
+  readonly name: string;
+  readonly rule: ParamRule;
   readonly value: unknown;
   readonly error: string | undefined;
   readonly disabled: boolean;
   readonly onChange: (value: string | undefined) => void;
 }): ReactElement {
-  const label = t.names[param.key];
+  const label = t.names[name] ?? name;
   const control = (id: string, describedBy: string | undefined) => {
     if (value !== undefined && typeof value !== 'string') return <RawValue value={value} />;
     const shared = { ...inputProps(id, describedBy), disabled };
-    if (param.key !== 'platform')
+    if (name !== 'platform')
       return (
         <Input
           {...shared}
           value={value ?? ''}
-          {...(param.max === undefined ? {} : { maxLength: param.max })}
+          {...(rule.max === undefined ? {} : { maxLength: rule.max })}
           onChange={(event) =>
-            onChange(param.key === 'url' ? event.target.value.trim() : event.target.value)
+            onChange(name === 'url' ? event.target.value.trim() : event.target.value)
           }
         />
       );
@@ -153,7 +165,7 @@ function ParamField({
     );
   };
   return (
-    <Field label={label} required={param.required === true} error={error}>
+    <Field label={label} required={rule.required === true} error={error}>
       {control}
     </Field>
   );

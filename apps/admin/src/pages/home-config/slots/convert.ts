@@ -45,11 +45,12 @@ export function firstAction(section: Json): unknown {
   return isRecord(first) ? first['action'] : undefined;
 }
 
-/** An item left without any key goes away. */
+/** An only item left without any key goes away; before others it stays, or theirs would move up. */
 export function withFirstAction(section: Json, action: unknown): Json {
   const [first, ...others] = itemsOf(section) ?? [];
   const next = withKey(isRecord(first) ? first : {}, 'action', action);
-  return withItems(section, Object.keys(next).length === 0 ? others : [next, ...others]);
+  const gone = Object.keys(next).length === 0 && others.length === 0;
+  return withItems(section, gone ? [] : [next, ...others]);
 }
 
 /** The list with one entry moved by one place; the same list when there is no such place. */

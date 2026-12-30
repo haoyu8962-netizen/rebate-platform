@@ -1,69 +1,120 @@
 // The jump targets offered by name (contracts/routes.json: in_app routes an operator links to) and
 // the local check of a target. Core entries are not offered: the server refuses them on the slots
 // of BR-TEXT-28. Any other route stays as it is and can be typed.
+import { platform } from '@couli/contracts-ts';
+import { rawCodePointLength } from '../../../text-length.ts';
 import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { isRecord, type Errors, type Json } from './convert.ts';
 
 const t = homeConfigTexts.target;
 
-export interface TargetParam {
-  readonly key: 'q' | 'platform' | 'product_key' | 'article_id' | 'url' | 'title';
+/** What contracts/routes.json asks of one parameter; a text unless `object`. */
+export interface ParamRule {
   readonly required?: true;
+  readonly object?: true;
+  /** Lengths in Unicode code points, as the server counts them. */
+  readonly min?: number;
   readonly max?: number;
+  readonly values?: readonly string[];
+  readonly address?: true;
+  /** The form has no field for it: it is shown as written. */
+  readonly jsonOnly?: true;
 }
+type ParamRules = Readonly<Record<string, ParamRule>>;
 
 export const EXTERNAL_ROUTE = 'ExternalPage';
 
-export const TARGET_ROUTES: Readonly<Record<string, readonly TargetParam[]>> = {
-  Search: [{ key: 'q', max: 100 }, { key: 'platform' }],
-  ProductDetail: [
-    { key: 'platform', required: true },
-    { key: 'product_key', required: true, max: 128 },
-  ],
-  Help: [{ key: 'article_id' }],
-  Notice: [{ key: 'article_id' }],
-  Rules: [],
-  Messages: [],
-  AgentChat: [],
-  InviteBackfill: [],
-  Home: [],
-  Me: [],
-  About: [],
-  WebPage: [{ key: 'url', required: true, max: 2048 }],
-  [EXTERNAL_ROUTE]: [
-    { key: 'url', required: true, max: 2048 },
-    { key: 'title', max: 20 },
-  ],
+const PLATFORM: ParamRule = { values: platform };
+const ADDRESS: ParamRule = { required: true, max: 2048, address: true };
+const ARTICLE: ParamRules = { article_id: { min: 1 } };
+
+/** Every parameter routes.json has for these routes; convert.test.ts holds the two together. */
+export const TARGET_ROUTES: Readonly<Record<string, ParamRules>> = {
+  Search: { q: { max: 100 }, platform: PLATFORM },
+  ProductDetail: {
+    platform: { ...PLATFORM, required: true },
+    product_key: { required: true, min: 3, max: 128 },
+    item_ref: { min: 1, max: 1024, jsonOnly: true },
+  },
+  Help: ARTICLE,
+  Notice: ARTICLE,
+  Rules: {},
+  Messages: {},
+  AgentChat: { context: { object: true, jsonOnly: true } },
+  InviteBackfill: { source: { values: ['me', 'login'], jsonOnly: true } },
+  Home: {},
+  Me: {},
+  About: {},
+  WebPage: { url: ADDRESS },
+  [EXTERNAL_ROUTE]: {
+    url: ADDRESS,
+    title: { max: 20 },
+    nav_style: { values: ['light', 'dark'], jsonOnly: true },
+  },
 };
 
 /** The parameters of a route offered by name; undefined for any other route. */
-export function paramsOf(
-  route: unknown,
-  allowExternal: boolean,
-): readonly TargetParam[] | undefined {
+export function paramsOf(route: unknown, allowExternal: boolean): ParamRules | undefined {
   if (typeof route !== 'string' || !Object.hasOwn(TARGET_ROUTES, route)) return undefined;
   return route === EXTERNAL_ROUTE && !allowExternal ? undefined : TARGET_ROUTES[route];
 }
 
-const HTTPS_ADDRESS = /^https:\/\/[^\s/?#]+\S*$/;
+// A host, then a path, a query, a fragment or the end.
+const HTTPS_ADDRESS = /^https:\/\/[^\s/?#]+(?:[/?#]|\s*$)/;
 
-/** Errors by path relative to the target; content rules (host, core entries) are the server's. */
-export function targetErrors(
+export interface TargetProblem {
+  readonly reason: keyof typeof t.errors;
+  readonly text: string;
+}
+
+const problem = (reason: Exclude<TargetProblem['reason'], 'short' | 'long'>): TargetProblem => ({
+  reason,
+  text: t.errors[reason],
+});
+
+function paramProblem(rule: ParamRule | undefined, value: unknown): TargetProblem | undefined {
+  if (rule === undefined) return problem('unknown');
+  if (rule.object === true) return isRecord(value) ? undefined : problem('shape');
+  if (typeof value !== 'string') return problem('shape');
+  const length = rawCodePointLength(value);
+  if (rule.min !== undefined && length < rule.min)
+    return length === 0 ? problem('param') : { reason: 'short', text: t.errors.short(rule.min) };
+  if (rule.address === true && !HTTPS_ADDRESS.test(value)) return problem('url');
+  if (rule.max !== undefined && length > rule.max)
+    return { reason: 'long', text: t.errors.long(rule.max) };
+  return rule.values?.includes(value) === false ? problem('choice') : undefined;
+}
+
+/**
+ * What is wrong with a target, by path relative to it. The parameters of a route offered by name
+ * follow TARGET_ROUTES; content rules (host, core entries) and other routes are the server's.
+ */
+export function targetProblems(
   value: Json | undefined,
   { allowExternal, required }: { readonly allowExternal: boolean; readonly required: boolean },
-): Errors {
-  if (value === undefined) return required ? { route: t.errors.required } : {};
+): Readonly<Record<string, TargetProblem>> {
+  if (value === undefined) return required ? { route: problem('required') } : {};
   const route = value['route'];
-  if (typeof route !== 'string' || route.trim() === '') return { route: t.errors.required };
-  if (route === EXTERNAL_ROUTE && !allowExternal) return { route: t.errors.external };
-  const params = isRecord(value['params']) ? value['params'] : {};
-  const errors: Record<string, string> = {};
-  for (const { key, required: needed } of paramsOf(route, allowExternal) ?? []) {
-    const param = params[key];
-    if (param === undefined) {
-      if (needed) errors[`params.${key}`] = t.errors.param;
-    } else if (key === 'url' && !(typeof param === 'string' && HTTPS_ADDRESS.test(param)))
-      errors[`params.${key}`] = t.errors.url;
+  if (typeof route !== 'string' || route.trim() === '') return { route: problem('required') };
+  if (route === EXTERNAL_ROUTE && !allowExternal) return { route: problem('external') };
+  const params = value['params'] === undefined ? {} : value['params'];
+  if (!isRecord(params)) return { params: problem('shape') };
+  const rules = paramsOf(route, allowExternal);
+  if (rules === undefined) return {};
+  const problems: Record<string, TargetProblem> = {};
+  for (const [key, rule] of Object.entries(rules))
+    if (rule.required === true && params[key] === undefined)
+      problems[`params.${key}`] = problem('param');
+  for (const [key, param] of Object.entries(params)) {
+    const found = paramProblem(Object.hasOwn(rules, key) ? rules[key] : undefined, param);
+    if (found !== undefined) problems[`params.${key}`] = found;
   }
-  return errors;
+  return problems;
+}
+
+/** The texts of `targetProblems`. */
+export function targetErrors(...of: Parameters<typeof targetProblems>): Errors {
+  return Object.fromEntries(
+    Object.entries(targetProblems(...of)).map(([path, { text }]) => [path, text]),
+  );
 }
