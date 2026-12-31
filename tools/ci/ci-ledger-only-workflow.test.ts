@@ -676,6 +676,9 @@ function gateValues(g: Gate): Record<string, string> {
     [`needs.${DETECT}.outputs.frontend`]: 'false',
     'needs.verify-reuse.outputs.delta': '',
     'needs.verify-frontend.result': 'skipped',
+    'needs.verify-frontend-spec-1.result': 'skipped',
+    'needs.verify-frontend-spec-2.result': 'skipped',
+    'needs.verify-frontend-spec-3.result': 'skipped',
   };
   for (const id of HEAVY) values[`needs.${id}.result`] = per[id] ?? heavyDefault;
   return values;

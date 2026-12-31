@@ -1,0 +1,35 @@
+{
+  "task": "CT-06zzzzzzzzg",
+  "risk_note": "CI workflow only (.github/workflows/ci.yml) and the five tools/ci tests that pin it. The front-end rule test step of the low-risk front-end path moves from verify-frontend to three new jobs, verify-frontend-spec-1 / -2 / -3 (the same command with --shard=i/3, 45 minutes each); verify-frontend goes from 60 to 40 minutes. ci-gate needs the three jobs, fails when one ran and did not succeed, and takes the front-end light path only when all four front-end jobs succeeded. No test file, path filter, trigger or decision script changes; no other shard changes. No funds or attribution code is touched. Owner approval: ops/approvals.yaml 316 (2026-12-30).",
+  "spec_commit": "588f08dc165e5cd808db38f7f0c10100425c73b7",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (money form, default effort medium, read only, no test run by the reviewer). The trusted root was a separate checkout of main 9741cbbac with this task's ledger copied in; the reviewed head was 7dbd1ba2f812cc123324f02d769eb5a79dc9aa7d. Round 1 produced a pass with no finding, but the wrapper rejected the output (exit 12, position check: branches): the main session had created the branch probe/CT-06zzzzzzzzg-frontend-path in the same repository while the review ran. Nothing in the worktree had changed, so the round was repeated in full with no branch touched (--full): pass, no S0 / S1 / S2 finding, all seven checklist items na. The reviewer notes that it ran no test and that the real run times are for CI to show. After the review main was merged in (two commits, #1448 and #1455, neither touches the files of this change) and this task's approval was renumbered from 315 to 316, because #1448 took id 315 on main: the number changed in the approvals entry, the ledger, one workflow comment and this file, nothing else."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "30a54954b911108465a4f69829a9c9c943fb538c",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

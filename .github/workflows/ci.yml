@@ -25,8 +25,9 @@
 #
 # Low-risk front-end path (CT-06flow): when the same detection job says frontend=true (decided from
 # the base copy of tools/ci/frontend-only.ts), the sixteen heavy jobs are skipped and
-# verify-frontend runs instead; ci-gate accepts those skips only when verify-frontend succeeded.
-# It uploads no `verified-…` record, so a light pass never stands for a full one.
+# verify-frontend runs instead, with verify-frontend-spec-1 / -2 / -3 beside it (the front-end rule
+# tests in three shards, CT-06zzzzzzzzg); ci-gate accepts those skips only when all four succeeded.
+# They upload no `verified-…` record, so a light pass never stands for a full one.
 # On a push to main the same two light paths apply to everything merged since the last commit whose
 # push run passed (tools/ci/main-delta.ts, output `delta` of verify-reuse); without such a commit, or
 # in any doubt, every job runs.
@@ -1662,17 +1663,19 @@ jobs:
 
   verify-frontend:
     # CT-06flow: the tests of a low-risk front-end change, instead of the sixteen heavy jobs: the
-    # unit tests of both apps, every front-end rule test (and the one contract suite that loads H5
-    # pages), then the browser tests and the build smoke, which builds and opens every entry.
-    # verify-static runs beside it as always. No database, no property runs, no back-end tests.
+    # unit tests of both apps, then the browser tests and the build smoke, which builds and opens
+    # every entry; every front-end rule test (and the one contract suite that loads H5 pages) runs
+    # beside it in verify-frontend-spec-1 / -2 / -3 (CT-06zzzzzzzzg, below).
+    # verify-static runs beside them as always. No database, no property runs, no back-end tests.
     # Skipped on every other change. No `verified-…` record on purpose: verify-reuse must never
     # take this for a full pass.
     needs: [verify-reuse, ledger-only-detect]
     if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && (needs.ledger-only-detect.outputs.frontend == 'true' || needs.verify-reuse.outputs.delta == 'frontend') }}
     runs-on: ubuntu-latest
-    # No timing yet. The three spec shards take up to 22 minutes each and this runs their front-end
-    # files on one runner, then the browser tests. A timeout is `cancelled`, which fails ci-gate.
-    timeout-minutes: 60
+    # 2026-12-30, with the rule tests still in this job: build 3.3–4.0 minutes, the unit tests
+    # 6.0–8.3, the browser tests 1.3–1.4, the smoke seconds; about 17 minutes in all on the slowest
+    # runner seen. 40 since CT-06zzzzzzzzg (60 before). A timeout is `cancelled`, which fails ci-gate.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1685,8 +1688,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec turbo run test --env-mode=loose --filter=@couli/admin --filter=@couli/h5
-      # Vitest takes the arguments as path filters; the run fails when they match no file at all.
-      - run: pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/
       - name: Read the playwright version for the front-end browser tests
         id: playwright
         run: |
@@ -1731,6 +1732,77 @@ jobs:
           pnpm --filter @couli/spec-tests exec playwright install --with-deps chromium
       - run: pnpm --filter @couli/spec-tests run test:browser
       - run: pnpm --filter @couli/spec-tests run test:smoke
+
+  verify-frontend-spec-1:
+    # CT-06zzzzzzzzg (owner approval: ops/approvals.yaml 316): the front-end rule tests of the
+    # low-risk front-end path, which verify-frontend ran on one runner until 2026-12-30. That step
+    # alone took 39.9–47.5 minutes for 760 files (4426 tests) and the whole job 52–60: #1451 was
+    # cancelled twice at the 60-minute limit with no failing test. It is now three jobs, one shard
+    # each, the way verify-spec-1 / -2 / -3 split the whole suite: Vitest applies the path filters
+    # first, sorts the files that are left by the SHA-1 of their path and cuts that list into three
+    # contiguous ranges, so the shards are disjoint and their union is exactly what the one step
+    # ran. From the per-file times of #1451, the slowest shard is about 18 minutes on the slow
+    # runner. Like verify-spec-N they need no build: the spec tests resolve workspace packages from
+    # source (vitest.shared.ts `couli-src`).
+    # Same condition as verify-frontend, so the four run or are skipped together; ci-gate needs
+    # each of them and takes a light pass only when all four succeeded. No `verified-…` record.
+    needs: [verify-reuse, ledger-only-detect]
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && (needs.ledger-only-detect.outputs.frontend == 'true' || needs.verify-reuse.outputs.delta == 'frontend') }}
+    runs-on: ubuntu-latest
+    # The limit of verify-spec-1 / -2 / -3. A timeout is `cancelled`, which fails ci-gate.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Vitest takes the arguments as path filters; the run fails when they match no file at all.
+      - run: pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/ --shard=1/3
+
+  verify-frontend-spec-2:
+    # Same as verify-frontend-spec-1, other shard.
+    needs: [verify-reuse, ledger-only-detect]
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && (needs.ledger-only-detect.outputs.frontend == 'true' || needs.verify-reuse.outputs.delta == 'frontend') }}
+    runs-on: ubuntu-latest
+    # The limit of verify-spec-1 / -2 / -3. A timeout is `cancelled`, which fails ci-gate.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Vitest takes the arguments as path filters; the run fails when they match no file at all.
+      - run: pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/ --shard=2/3
+
+  verify-frontend-spec-3:
+    # Same as verify-frontend-spec-1, other shard.
+    needs: [verify-reuse, ledger-only-detect]
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && (needs.ledger-only-detect.outputs.frontend == 'true' || needs.verify-reuse.outputs.delta == 'frontend') }}
+    runs-on: ubuntu-latest
+    # The limit of verify-spec-1 / -2 / -3. A timeout is `cancelled`, which fails ci-gate.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Vitest takes the arguments as path filters; the run fails when they match no file at all.
+      - run: pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/ --shard=3/3
 
   guard-git:
     # Git-dependent guards run from the BASE copy of tools/guard against the PR tree, so a branch
@@ -1811,7 +1883,8 @@ jobs:
     # any other output, never lets a skip pass; verify-static and guard-git are not covered by it.
     # Reuse counts on a push only: verify-reuse does not run on a pull request.
     # CT-06flow: a skipped heavy job also passes on the light paths, see light() below; a
-    # verify-frontend that ran and did not succeed always fails the gate.
+    # verify-frontend that ran and did not succeed always fails the gate. CT-06zzzzzzzzg: so does
+    # each of verify-frontend-spec-1 / -2 / -3, and the front-end light path needs all four.
     if: always()
     needs:
       - verify-static
@@ -1832,6 +1905,9 @@ jobs:
       - verify-int-5
       - verify-int-6
       - verify-frontend
+      - verify-frontend-spec-1
+      - verify-frontend-spec-2
+      - verify-frontend-spec-3
       - guard-git
       - verify-reuse
       - ledger-only-detect
@@ -1840,7 +1916,7 @@ jobs:
     steps:
       - name: Summarise
         run: |
-          echo "verify-static=${STATIC} verify-unit=${UNIT} verify-spec-1=${SPEC1} verify-spec-2=${SPEC2} verify-spec-3=${SPEC3} verify-props-1=${PROPS1} verify-props-2=${PROPS2} verify-props-3=${PROPS3} verify-props-sha-1=${PROPSSHA1} verify-props-sha-2=${PROPSSHA2} verify-props-sha-3=${PROPSSHA3} verify-int-1=${INT1} verify-int-2=${INT2} verify-int-3=${INT3} verify-int-4=${INT4} verify-int-5=${INT5} verify-int-6=${INT6} verify-frontend=${FRONTEND} guard-git=${GUARD} event=${EVENT} reuse=${REUSE_RESULT}/${REUSE} delta=${DELTA} ledger-only-detect=${LEDGER_RESULT}/${LEDGER_ONLY}/${FRONTEND_ONLY}"
+          echo "verify-static=${STATIC} verify-unit=${UNIT} verify-spec-1=${SPEC1} verify-spec-2=${SPEC2} verify-spec-3=${SPEC3} verify-props-1=${PROPS1} verify-props-2=${PROPS2} verify-props-3=${PROPS3} verify-props-sha-1=${PROPSSHA1} verify-props-sha-2=${PROPSSHA2} verify-props-sha-3=${PROPSSHA3} verify-int-1=${INT1} verify-int-2=${INT2} verify-int-3=${INT3} verify-int-4=${INT4} verify-int-5=${INT5} verify-int-6=${INT6} verify-frontend=${FRONTEND} verify-frontend-spec-1=${FSPEC1} verify-frontend-spec-2=${FSPEC2} verify-frontend-spec-3=${FSPEC3} guard-git=${GUARD} event=${EVENT} reuse=${REUSE_RESULT}/${REUSE} delta=${DELTA} ledger-only-detect=${LEDGER_RESULT}/${LEDGER_ONLY}/${FRONTEND_ONLY}"
           # A verify job passes when it succeeded, or (push to main only, D10-1024 B2) when
           # verify-reuse itself succeeded and found its success on the same tested tree, so it was
           # skipped.
@@ -1852,24 +1928,33 @@ jobs:
             [ "$EVENT" = pull_request ] && [ "$LEDGER_RESULT" = success ] &&
               [ "$LEDGER_ONLY" = true ] && [ "$1" = skipped ]
           }
+          # The front-end jobs of the light path: verify-frontend and the three shards of the
+          # front-end rule tests (CT-06zzzzzzzzg). All four ran and passed.
+          frontend_passed() {
+            [ "$FRONTEND" = success ] && [ "$FSPEC1" = success ] && [ "$FSPEC2" = success ] &&
+              [ "$FSPEC3" = success ]
+          }
           # The light paths of CT-06flow. Pull request: the detection succeeded, said frontend=true,
-          # and verify-frontend passed. Push to main: verify-reuse succeeded and judged the range
-          # since the last passed commit as ledger, or as frontend with verify-frontend passed.
+          # and the front-end jobs passed. Push to main: verify-reuse succeeded and judged the range
+          # since the last passed commit as ledger, or as frontend with the front-end jobs passed.
           light() {
             [ "$1" = skipped ] || return 1
             case "$EVENT" in
               pull_request)
-                [ "$LEDGER_RESULT" = success ] && [ "$FRONTEND_ONLY" = true ] && [ "$FRONTEND" = success ]
+                [ "$LEDGER_RESULT" = success ] && [ "$FRONTEND_ONLY" = true ] && frontend_passed
                 ;;
               push)
                 [ "$REUSE_RESULT" = success ] || return 1
-                [ "$DELTA" = ledger ] || { [ "$DELTA" = frontend ] && [ "$FRONTEND" = success ]; }
+                [ "$DELTA" = ledger ] || { [ "$DELTA" = frontend ] && frontend_passed; }
                 ;;
               *) return 1 ;;
             esac
           }
           [ "$STATIC" = success ] || reused "$STATIC" || exit 1
           [ "$FRONTEND" = success ] || [ "$FRONTEND" = skipped ] || exit 1
+          [ "$FSPEC1" = success ] || [ "$FSPEC1" = skipped ] || exit 1
+          [ "$FSPEC2" = success ] || [ "$FSPEC2" = skipped ] || exit 1
+          [ "$FSPEC3" = success ] || [ "$FSPEC3" = skipped ] || exit 1
           [ "$UNIT" = success ] || reused "$UNIT" || ledger_only "$UNIT" || light "$UNIT" || exit 1
           [ "$SPEC1" = success ] || reused "$SPEC1" || ledger_only "$SPEC1" || light "$SPEC1" || exit 1
           [ "$SPEC2" = success ] || reused "$SPEC2" || ledger_only "$SPEC2" || light "$SPEC2" || exit 1
@@ -1910,6 +1995,9 @@ jobs:
           INT5: ${{ needs.verify-int-5.result }}
           INT6: ${{ needs.verify-int-6.result }}
           FRONTEND: ${{ needs.verify-frontend.result }}
+          FSPEC1: ${{ needs.verify-frontend-spec-1.result }}
+          FSPEC2: ${{ needs.verify-frontend-spec-2.result }}
+          FSPEC3: ${{ needs.verify-frontend-spec-3.result }}
           GUARD: ${{ needs.guard-git.result }}
           REUSE_RESULT: ${{ needs.verify-reuse.result }}
           REUSE: ${{ needs.verify-reuse.outputs.reuse }}

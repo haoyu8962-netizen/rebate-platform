@@ -4,6 +4,8 @@
 // scripts are the base copy; the heavy jobs are skipped only by these outputs; verify-frontend runs
 // front-end tests only and leaves no `verified-…` record; ci-gate passes a skipped heavy job only
 // with the matching decision and, for front-end changes, a successful verify-frontend.
+// CT-06zzzzzzzzg: the front-end rule tests run in verify-frontend-spec-1 / -2 / -3, one shard each,
+// under the same condition; ci-gate needs each of them and the light path needs all four jobs.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -23,6 +25,14 @@ const HEAVY = [
   ...[1, 2, 3].map((i) => `verify-props-sha-${String(i)}`),
   ...[1, 2, 3, 4, 5, 6].map((i) => `verify-int-${String(i)}`),
 ];
+/** CT-06zzzzzzzzg: the shards of the front-end rule tests, beside verify-frontend. */
+const FRONTEND_SPEC = [1, 2, 3].map((i) => `verify-frontend-spec-${String(i)}`);
+const FRONTEND_IF =
+  "${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && " +
+  `(${FRONTEND} == 'true' || ${DELTA} == 'frontend') }}`;
+/** What verify-frontend ran in one step until CT-06zzzzzzzzg. */
+const FRONTEND_SPEC_RUN =
+  'pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/';
 
 /** The text of one job, comment lines left out. */
 function job(id: string): string {
@@ -95,25 +105,57 @@ it('[CT-06flow] verify-static and guard-git know nothing of the light paths', ()
 // --- 2. verify-frontend ------------------------------------------------------------------------
 
 it('[CT-06flow] verify-frontend runs exactly on the front-end decisions', () => {
-  expect(jobIf('verify-frontend')).toBe(
-    "${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && " +
-      `(${FRONTEND} == 'true' || ${DELTA} == 'frontend') }}`,
-  );
+  expect(jobIf('verify-frontend')).toBe(FRONTEND_IF);
   expect(job('verify-frontend')).toContain('needs: [verify-reuse, ledger-only-detect]');
 });
+
+it.each(FRONTEND_SPEC.map((id) => ({ id })))(
+  '[CT-06zzzzzzzzg] $id runs exactly when verify-frontend does',
+  ({ id }) => {
+    expect(jobIf(id)).toBe(FRONTEND_IF);
+    expect(job(id)).toContain('needs: [verify-reuse, ledger-only-detect]');
+  },
+);
 
 it('[CT-06flow] verify-frontend builds and runs the front-end tests, no other tests, and leaves no reuse record', () => {
   const text = job('verify-frontend');
   const runs = [...text.matchAll(/^ {6}- run: (.*)$/gm)].map((m) => m[1]);
+  // CT-06zzzzzzzzg: the front-end rule tests moved to verify-frontend-spec-1 / -2 / -3.
   expect(runs).toEqual([
     'pnpm install --frozen-lockfile',
     'pnpm build',
     'pnpm exec turbo run test --env-mode=loose --filter=@couli/admin --filter=@couli/h5',
-    'pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/',
     'pnpm --filter @couli/spec-tests run test:browser',
     'pnpm --filter @couli/spec-tests run test:smoke',
   ]);
   expect(text).not.toMatch(/upload-artifact|verified-|continue-on-error|test:int|PROP_|services:/);
+});
+
+it('[CT-06zzzzzzzzg] the front-end rule tests run once each: three shards of the one command, every shard in a job of its own', () => {
+  const commands = FRONTEND_SPEC.map((id) => {
+    const text = job(id);
+    const runs = [...text.matchAll(/^ {6}- run: (.*)$/gm)].map((m) => m[1] ?? '');
+    expect(runs.slice(0, -1), id).toEqual(['pnpm install --frozen-lockfile']);
+    expect(text, id).not.toMatch(
+      /upload-artifact|verified-|continue-on-error|test:int|PROP_|services:|passWithNoTests/,
+    );
+    return runs.at(-1) ?? '';
+  });
+  // The same path filters as before, then the shard: index i of exactly three, each index once.
+  expect(commands).toEqual([1, 2, 3].map((i) => `${FRONTEND_SPEC_RUN} --shard=${String(i)}/3`));
+  // No other job runs these path filters, with or without a shard.
+  const everywhere = [...CI.matchAll(/^ {6}- run: (.*spec\/frontend\/.*)$/gm)].map((m) => m[1]);
+  expect(everywhere).toEqual(commands);
+});
+
+it('[CT-06zzzzzzzzg] the four front-end jobs keep a limit of their own: 40 minutes, and 45 for each shard', () => {
+  const limits = (id: string): string[] =>
+    [...job(id).matchAll(/^ {4}timeout-minutes: (.*)$/gm)].map((m) => m[1] ?? '');
+  expect(limits('verify-frontend')).toEqual(['40']);
+  for (const id of FRONTEND_SPEC) {
+    expect(limits(id), id).toEqual(['45']);
+    expect(job(id), id).toContain('\n    runs-on: ubuntu-latest\n');
+  }
 });
 
 it('[CT-06flow] verify-frontend reads the browser and apt caches under the keys verify-int-4 saves', () => {
@@ -137,6 +179,8 @@ type Gate = {
   jobs?: Record<string, string>;
   heavy?: string;
   frontendJob?: string;
+  /** CT-06zzzzzzzzg: the result of each verify-frontend-spec job not named in `jobs`. */
+  frontendSpec?: string;
   detect?: [result: string, frontend: string];
   reuse?: [result: string, delta: string];
 };
@@ -157,6 +201,9 @@ function runGate(g: Gate): { status: number | null; out: string } {
     'needs.verify-static.result': 'success',
     'needs.guard-git.result': push ? 'skipped' : 'success',
     'needs.verify-frontend.result': g.frontendJob ?? 'success',
+    ...Object.fromEntries(
+      FRONTEND_SPEC.map((id) => [`needs.${id}.result`, g.frontendSpec ?? 'success']),
+    ),
     'needs.verify-reuse.result': g.reuse?.[0] ?? (push ? 'success' : 'skipped'),
     'needs.verify-reuse.outputs.reuse': push ? 'false' : '',
     [DELTA]: g.reuse?.[1] ?? '',
@@ -181,6 +228,8 @@ function runGate(g: Gate): { status: number | null; out: string } {
 
 const YES: [string, string] = ['success', 'true'];
 const PUSH = { event: 'push' };
+/** A run off the front-end path: the four front-end jobs are skipped together. */
+const NO_FRONTEND = { frontendJob: 'skipped', frontendSpec: 'skipped' };
 
 const GATES: [string, Gate, 0 | 1][] = [
   ['PR: front-end change, verify-frontend passed', { detect: YES }, 0],
@@ -198,13 +247,22 @@ const GATES: [string, Gate, 0 | 1][] = [
   ['PR: guard-git failed', { detect: YES, jobs: { 'guard-git': 'failure' } }, 1],
   ['PR: a heavy job failed', { detect: YES, jobs: { 'verify-int-3': 'failure' } }, 1],
   ['PR: a heavy job cancelled', { detect: YES, jobs: { 'verify-unit': 'cancelled' } }, 1],
-  ['PR: full run passed', { heavy: 'success', frontendJob: 'skipped' }, 0],
-  ['PR: full run, verify-frontend failed', { heavy: 'success', frontendJob: 'failure' }, 1],
-  ['push: ledger range', { ...PUSH, reuse: ['success', 'ledger'], frontendJob: 'skipped' }, 0],
+  ['PR: full run passed', { heavy: 'success', ...NO_FRONTEND }, 0],
+  [
+    'PR: full run, verify-frontend failed',
+    { heavy: 'success', frontendJob: 'failure', frontendSpec: 'skipped' },
+    1,
+  ],
+  ['push: ledger range', { ...PUSH, reuse: ['success', 'ledger'], ...NO_FRONTEND }, 0],
   ['push: front-end range, passed', { ...PUSH, reuse: ['success', 'frontend'] }, 0],
   [
     'push: front-end range, verify-frontend skipped',
     { ...PUSH, reuse: ['success', 'frontend'], frontendJob: 'skipped' },
+    1,
+  ],
+  [
+    'push: front-end range, no front-end job ran',
+    { ...PUSH, reuse: ['success', 'frontend'], ...NO_FRONTEND },
     1,
   ],
   [
@@ -214,7 +272,7 @@ const GATES: [string, Gate, 0 | 1][] = [
   ],
   ['push: verify-reuse failed after its output', { ...PUSH, reuse: ['failure', 'ledger'] }, 1],
   ['push: verify-reuse cancelled', { ...PUSH, reuse: ['cancelled', 'frontend'] }, 1],
-  ['push: empty delta', { ...PUSH, reuse: ['success', ''], frontendJob: 'skipped' }, 1],
+  ['push: empty delta', { ...PUSH, reuse: ['success', ''], ...NO_FRONTEND }, 1],
   ['push: unknown delta', { ...PUSH, reuse: ['success', 'docs'] }, 1],
   ['push: a pull request decision does not count', { ...PUSH, detect: YES }, 1],
   [
@@ -228,7 +286,56 @@ const GATES: [string, Gate, 0 | 1][] = [
     1,
   ],
   ['another event', { event: 'workflow_dispatch', detect: YES, reuse: ['success', 'ledger'] }, 1],
+  // CT-06zzzzzzzzg: each shard of the front-end rule tests is judged like verify-frontend.
+  ['PR: no front-end job ran', { detect: YES, ...NO_FRONTEND }, 1],
+  ['PR: every shard skipped', { detect: YES, frontendSpec: 'skipped' }, 1],
+  ['PR: every shard failed', { detect: YES, frontendSpec: 'failure' }, 1],
+  ['PR: every shard cancelled', { detect: YES, frontendSpec: 'cancelled' }, 1],
+  ...FRONTEND_SPEC.flatMap((id): [string, Gate, 0 | 1][] => [
+    [`PR: ${id} failed`, { detect: YES, jobs: { [id]: 'failure' } }, 1],
+    [`PR: ${id} cancelled (a timeout)`, { detect: YES, jobs: { [id]: 'cancelled' } }, 1],
+    [`PR: ${id} skipped`, { detect: YES, jobs: { [id]: 'skipped' } }, 1],
+    [`PR: ${id} without a result`, { detect: YES, jobs: { [id]: '' } }, 1],
+    [
+      `PR: full run, ${id} failed`,
+      { heavy: 'success', ...NO_FRONTEND, jobs: { [id]: 'failure' } },
+      1,
+    ],
+    [
+      `PR: full run, ${id} cancelled`,
+      { heavy: 'success', ...NO_FRONTEND, jobs: { [id]: 'cancelled' } },
+      1,
+    ],
+    [
+      `push: front-end range, ${id} failed`,
+      { ...PUSH, reuse: ['success', 'frontend'], jobs: { [id]: 'failure' } },
+      1,
+    ],
+    [
+      `push: front-end range, ${id} cancelled`,
+      { ...PUSH, reuse: ['success', 'frontend'], jobs: { [id]: 'cancelled' } },
+      1,
+    ],
+    [
+      `push: front-end range, ${id} skipped`,
+      { ...PUSH, reuse: ['success', 'frontend'], jobs: { [id]: 'skipped' } },
+      1,
+    ],
+    [
+      `push: ledger range, ${id} failed`,
+      { ...PUSH, reuse: ['success', 'ledger'], ...NO_FRONTEND, jobs: { [id]: 'failure' } },
+      1,
+    ],
+  ]),
 ];
+
+it('[CT-06zzzzzzzzg] ci-gate needs the four front-end jobs and reads the result of each', () => {
+  const text = job('ci-gate');
+  for (const id of ['verify-frontend', ...FRONTEND_SPEC]) {
+    expect(text, id).toContain(`\n      - ${id}\n`);
+    expect(text, id).toContain(`\${{ needs.${id}.result }}`);
+  }
+});
 
 it.each(GATES.map(([name, gate, exit]) => ({ name, gate, exit })))(
   '[CT-06flow] ci-gate: $name -> exit $exit',
