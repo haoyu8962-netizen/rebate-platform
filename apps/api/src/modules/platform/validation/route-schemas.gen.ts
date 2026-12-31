@@ -19983,9 +19983,10 @@ export const CONTRACT_ROUTE_SCHEMAS = {
         },
         "display_status": {
           "type": "string",
-          "description": "contracts/enums/admin.yaml admin_withdrawal_display_status: the console's display status\nof a withdrawal, derived by the server from status + review_mode + hold_reason as the\nBR-WDR-08 细则 table (花卷云「会员提现管理」mapping); not stored and not a withdrawal status.\npending_review = PENDING_REVIEW, or APPROVED with hold_reason other than\npayer_side_after_transfer; pending_handle = APPROVED with hold_reason\npayer_side_after_transfer; rejected = REJECTED; paid_manual = PAID_MANUAL;\npaid_auto_system = PAID_API with review_mode auto; paid_auto_review = PAID_API otherwise;\npaying = PAYING (needs_manual included); failed = FAILED. Chinese names from BR-TEXT-25\nadmin_dict.\n",
+          "description": "contracts/enums/admin.yaml admin_withdrawal_display_status: the console's display status\nof a withdrawal, derived by the server from status + review_mode + hold_reason as the\nBR-WDR-08 细则 table (花卷云「会员提现管理」mapping); not stored and not a withdrawal status.\nwaiting_auto_payout = APPROVED with review_mode auto whose recorded reasons (hold_reason,\nauto_decision.execute_blocked) are all retried by the system (BR-WDR-30);\npending_handle = APPROVED with hold_reason payer_side_after_transfer; pending_review =\nPENDING_REVIEW, or any other APPROVED; rejected = REJECTED; paid_manual = PAID_MANUAL;\npaid_auto_system = PAID_API with review_mode auto; paid_auto_review = PAID_API otherwise;\npaying = PAYING (needs_manual included); failed = FAILED. Chinese names from BR-TEXT-25\nadmin_dict.\n",
           "enum": [
             "pending_review",
+            "waiting_auto_payout",
             "pending_handle",
             "rejected",
             "paid_manual",

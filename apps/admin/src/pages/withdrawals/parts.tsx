@@ -8,6 +8,7 @@ import {
   marksOf,
   reviewModeLabel,
   riskLabel,
+  waitingLabel,
   type Mark,
   type RiskFlagCode,
   type WithdrawalRow,
@@ -98,6 +99,21 @@ export function RiskTags({ codes }: { readonly codes: readonly RiskFlagCode[] })
   );
 }
 
+/** 「等待自动打款」 beside the status: nobody has to act on this row. */
+export function WaitingTag({
+  row,
+}: {
+  readonly row: Pick<WithdrawalRow, 'display_status'>;
+}): ReactElement | null {
+  const label = waitingLabel(row);
+  if (label === undefined) return null;
+  return (
+    <Tag bordered={false} color="processing" style={{ marginInlineEnd: 0 }}>
+      {label}
+    </Tag>
+  );
+}
+
 export function StatusWithMode({ row }: { readonly row: WithdrawalRow }): ReactElement {
   const { token } = theme.useToken();
   return (
@@ -114,6 +130,7 @@ export function StatusWithMode({ row }: { readonly row: WithdrawalRow }): ReactE
           {reviewModeLabel(row.review_mode)}
         </span>
       )}
+      <WaitingTag row={row} />
     </Flex>
   );
 }

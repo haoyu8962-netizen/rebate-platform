@@ -55,6 +55,11 @@ function dictLabel(enumName: string, code: string): string {
 
 /** admin_dict.withdrawal_status.<code>, else the code. */
 export const statusLabel = (code: string): string => dictLabel('withdrawal_status', code);
+/** The name of 等待自动打款 for a row the system will retry by itself (BR-WDR-30), else undefined. */
+export const waitingLabel = (row: Pick<WithdrawalRow, 'display_status'>): string | undefined =>
+  row.display_status === 'waiting_auto_payout'
+    ? dictLabel('admin_withdrawal_display_status', row.display_status)
+    : undefined;
 /** admin_dict.withdrawals.review_mode.<code>, else the code. */
 export const reviewModeLabel = (code: string): string => dictLabel('withdrawals.review_mode', code);
 /** admin_dict.withdrawals.risk_flags.<code>, else the code. */
