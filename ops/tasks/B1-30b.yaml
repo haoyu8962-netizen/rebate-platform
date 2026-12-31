@@ -30,6 +30,7 @@ paths:
   - 'apps/api/src/modules/platform/config/config.ts'
   - 'apps/api/src/modules/platform/config/index.ts'
   - 'apps/api/src/modules/platform/config/media.ts'
+  - 'apps/api/src/modules/platform/config/media.test.ts'
   - 'apps/api/src/modules/platform/index.ts'
   - 'apps/api/src/modules/platform/media/**'
   - 'apps/api/src/modules/platform/platform.module.ts'
