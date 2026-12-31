@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
+import * as close from '../admin-recon/fixtures.ts';
+import { CLOSE_ENTRY, reasonDialog } from '../admin-recon/helpers.ts';
 import * as blacklist from '../admin-recon-blacklist-clawback/fixtures.ts';
 import * as recon from '../admin-recon-writeoff/fixtures.ts';
 import {
@@ -157,4 +159,36 @@ it('[AC-F1-08czr#25] 黑名单追回，只开短信时按本人方式提交', as
     submit: '确认扣回',
   });
   expect(body).toEqual({ note });
+});
+
+it('[AC-F1-08czr#34] 关闭会解冻的差错单收到 10003，只开短信时自动发一次码，原键原体重发', async () => {
+  const item = close.diffs().find((diff) => diff.recon_diff_id === close.ID.channel)!;
+  const path = close.closePath(item.recon_diff_id);
+  const reason = '通道账单已核对，解除提现冻结';
+  const body = await smsOnly({
+    tier: 'sudo',
+    replayKey: 'required',
+    route: '/recon',
+    path,
+    reply: difference(item, path, {
+      recon_diff: {
+        ...item,
+        status: 'closed',
+        handler_id: close.SELF,
+        closed_at: close.NOW,
+        updated_at: close.NOW,
+        resolution: { reason },
+      },
+      released_hold_count: close.HOLDS[item.recon_diff_id],
+    }),
+    prepare: detail,
+    open: async () => {
+      await press(CLOSE_ENTRY, await dialog('差错单详情'));
+      const box = await reasonDialog();
+      await fill(await field(box, /原因/), reason);
+      return box;
+    },
+    submit: '确认关闭',
+  });
+  expect(body).toEqual({ reason });
 });

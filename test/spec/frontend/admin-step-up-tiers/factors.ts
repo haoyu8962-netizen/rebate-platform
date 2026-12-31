@@ -28,6 +28,7 @@ export interface Operation {
   path: string;
   method?: 'POST' | 'PUT';
   tier: 'none' | 'sudo' | 'strict';
+  replayKey?: 'required' | 'absent';
   reply: Reply;
   prepare?: () => Promise<void>;
   open: () => Promise<HTMLElement | void>;
@@ -36,12 +37,12 @@ export interface Operation {
 
 type Mode = '短信账号' | '默认动态码' | '改用短信' | '改回动态码';
 
-function inputs(method: 'sms' | 'totp') {
+export function inputs(method: 'sms' | 'totp') {
   const name = method === 'sms' ? /^(?:短信)?验证码$/ : /动态码/;
   return screen.queryAllByRole('textbox', { name });
 }
 
-function verificationDialog() {
+export function verificationDialog() {
   const boxes = screen
     .queryAllByRole('dialog')
     .filter((box) => within(box).queryByRole('button', { name: '验证并继续' }));
@@ -49,7 +50,7 @@ function verificationDialog() {
   return boxes[0]!;
 }
 
-function switches(method: 'sms' | 'totp') {
+export function switches(method: 'sms' | 'totp') {
   const name = method === 'sms' ? /短信/ : /动态码|验证器/;
   const modal = within(verificationDialog());
   return (['button', 'link', 'tab', 'radio'] as const).flatMap((role) =>
@@ -73,6 +74,7 @@ async function run(action: Operation, mode: Mode) {
     ...(smsOnly ? { totp_unbound: true } : {}),
   };
   let challenged = false;
+  const pending = action.replayKey ? Promise.withResolvers<void>() : undefined;
   const app = await mount(action.route, (call) => {
     if (call.path === PERMISSIONS) return ok(permissions);
     if (call.path === SMS) return ok({ resend_after_sec: 60, expires_in_sec: 300 });
@@ -84,7 +86,8 @@ async function run(action: Operation, mode: Mode) {
       if (!call.token && action.tier !== 'none') {
         if (challenged) return error(403, 10403);
         challenged = true;
-        return challenge(action.tier);
+        const response = challenge(action.tier);
+        return pending ? pending.promise.then(() => response) : response;
       }
     }
     return action.reply(call);
@@ -97,6 +100,28 @@ async function run(action: Operation, mode: Mode) {
   if (form) {
     expect(app.verification()).toEqual([]);
     await press(action.submit ?? '确认执行', form);
+  }
+
+  // 暂缓返回 10003，先确认第一次写入发生在弹窗和发码之前。
+  if (pending) {
+    try {
+      await waitFor(() => expect(writes()).toHaveLength(1), SHORT);
+      const first = writes()[0]!;
+      expect(first).toMatchObject({
+        method: action.method ?? 'POST',
+        path: action.path,
+        token: null,
+      });
+      const key = first.headers.get('Idempotency-Key');
+      if (action.replayKey === 'required') expect(key ?? '').toMatch(/\S/);
+      else expect(key).toBeNull();
+      expect(app.verification()).toEqual([]);
+      expect(inputs('totp')).toHaveLength(0);
+      expect(inputs('sms')).toHaveLength(0);
+      expect(queryDialog(/二次验证/)).toBeNull();
+    } finally {
+      pending.resolve();
+    }
   }
 
   if (action.tier === 'none') {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { exportRow } from '../admin-exports-filters/exports-fixtures.ts';
 import * as users from '../admin-user-relations/relations-fixtures.ts';
@@ -21,6 +21,9 @@ import * as bindingForm from '../admin-user-bindings/bindings-helpers.ts';
 import * as risk from '../admin-user-risk-state/risk-fixtures.ts';
 import * as riskForm from '../admin-user-risk-state/risk-helpers.ts';
 import { bothMethods, smsOnly, type Operation } from './factors.ts';
+import { changeRebate } from './user-bindings.ts';
+import { changeRisk } from './user-risk.ts';
+import { expectNoVerification } from './user-submit.ts';
 
 function detail(user: users.UserDetail, path: string, result: object) {
   const { user_id, nickname, phone_masked, level, created_at } = user;
@@ -159,3 +162,52 @@ it('[AC-F1-08czr#10] 查看完整手机号，只开短信时按本人方式提�
   );
   expect(body).toEqual({ field: 'phone', reason: users.REASON });
 });
+
+async function expectNoRetry(server: risk.Server | bindings.Server) {
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  expectNoVerification(server);
+  expect(server.writes()).toHaveLength(1);
+}
+
+it.each([
+  { name: '冻结', action: 'freeze' },
+  { name: '封禁', action: 'ban' },
+  { name: '解封', action: 'unban' },
+  { name: '停用返利', action: 'disable' },
+  { name: '恢复返利', action: 'enable' },
+] as const)(
+  '[AC-F1-08czr#36] $name 属于 none，确认后直接提交一次，收到 10003 也不验证、不重发',
+  async ({ action }) => {
+    if (action === 'disable' || action === 'enable') {
+      const row = bindings.binding('pdd', action === 'disable' ? 'active' : 'blocked');
+      const server = bindings.createServer(bindings.userDetail([row]), {
+        writes: [`pdd/${action}`],
+      });
+      server.once('POST', bindings.bindingPath('pdd', action), () =>
+        bindings.failure(10003, { tier: 'sudo' }),
+      );
+      const { directFetch } = await bindingForm.openUser(server);
+      const { write } = await changeRebate(server, 'pdd', action, bindings.REASON);
+      expect(server.answerOf(write)).toBe(10003);
+      await expectNoRetry(server);
+      expect(directFetch).not.toHaveBeenCalled();
+      return;
+    }
+
+    const user = risk.userIn(action === 'unban' ? 'banned' : 'normal');
+    const server = risk.createServer(user, { writes: [action] });
+    server.once('PUT', risk.RISK_PATH, () => risk.failure(10003, { tier: 'sudo' }));
+    const { directFetch } = await riskForm.openUser(server);
+    const { write } = await changeRisk(server, action, {
+      reason: risk.REASON,
+      ...(action === 'unban' ? {} : { category: 'abnormal_trade' as const }),
+      ...(action === 'freeze' ? { period: 'none' as const } : {}),
+    });
+    expect(write.body).toMatchObject({ action });
+    expect(server.answerOf(write)).toBe(10003);
+    await expectNoRetry(server);
+    expect(directFetch).not.toHaveBeenCalled();
+  },
+);
