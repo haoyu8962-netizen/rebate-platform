@@ -2,6 +2,7 @@
 // that never writes a media file does not load it. The rule tests stub this file; ./oss-sdk.test.ts
 // runs the real SDK against a stubbed transport. ali-oss ships no types: SDK names the part used here.
 import type { MediaOssConfig } from '../config/media.ts';
+import type { OssBucketConfig } from '../config/private-oss.ts';
 import type { MediaOssCredential } from './oss-credential.ts';
 
 export interface OssObject {
@@ -65,4 +66,50 @@ export async function putOssObject(
     if (isAlreadyThere(error)) return 'exists';
     throw error;
   }
+}
+
+export async function putPrivateOssObject(
+  config: OssBucketConfig,
+  credential: MediaOssCredential,
+  object: OssObject,
+): Promise<void> {
+  void config;
+  void credential;
+  void object;
+  throw new Error('NotImplemented: putPrivateOssObject');
+}
+
+export async function getPrivateOssObject(
+  config: OssBucketConfig,
+  credential: MediaOssCredential,
+  key: string,
+): Promise<Uint8Array | null> {
+  void config;
+  void credential;
+  void key;
+  throw new Error('NotImplemented: getPrivateOssObject');
+}
+
+export async function deletePrivateOssObject(
+  config: OssBucketConfig,
+  credential: MediaOssCredential,
+  key: string,
+): Promise<void> {
+  void config;
+  void credential;
+  void key;
+  throw new Error('NotImplemented: deletePrivateOssObject');
+}
+
+export async function signPrivateOssUrl(
+  config: OssBucketConfig,
+  credential: MediaOssCredential,
+  key: string,
+  expiresInSeconds: number,
+): Promise<string> {
+  void config;
+  void credential;
+  void key;
+  void expiresInSeconds;
+  throw new Error('NotImplemented: signPrivateOssUrl');
 }
