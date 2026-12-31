@@ -11,8 +11,9 @@
 //                                one saved state (readAutoPayoutConfigSnapshot); rule_version is the
 //                                Σ of that snapshot's group versions.
 //   inputs                       ⑤ active withdraw_holds or risk_state ∈ {frozen, appealing} or
-//                                frozen_fen > amount_fen; ⑥ ⑧ with t = created_at (B2-11a's facts
-//                                reader); ⑩ adult; ⑪ payout.channel_enabled.<channel of the snapshot>;
+//                                frozen_fen > amount_fen; ⑧ with t = created_at (B2-11a's facts
+//                                reader); ⑥ a withdrawal paid on the decision's +08:00 day;
+//                                ⑩ adult; ⑪ payout.channel_enabled.<channel of the snapshot>;
 //                                ⑫ risk_flags ∩ risk_block_flags and the live blacklist_hit (one
 //                                check: match() when the reader has it, else hit()); ⑬ no
 //                                withdrawal block, available_fen ≥ 0, blocked_reason null; then
@@ -72,6 +73,7 @@ import {
 } from '../domain/auto-decision.ts';
 import { reviewDeadline } from '../domain/review-deadline.ts';
 import { commissionRateBp } from '../domain/risk-flags.ts';
+import { hasWithdrawalPaidToday } from '../infra/paid-today.ts';
 import { createWithdrawHoldsReader } from '../infra/withdraw-holds.ts';
 import {
   PAYOUT_EXECUTE_CONFIG_KEYS,
@@ -517,7 +519,7 @@ export function createAutoPayoutConsumer(options: AutoPayoutOptions): AutoPayout
       (riskState === 'appealing' && (prev === 'frozen' || prev === 'banned')) ||
       activeHold;
 
-    // ④ ⑥ ⑧ at t = created_at (BR-WDR-30 ⑧; ⑥ the day of created_at up to it).
+    // ④ ⑧ at t = created_at (BR-WDR-30 ⑧); ⑥ on the day of the decision itself.
     const subject: WithdrawRiskSubject = {
       appId,
       userId,
@@ -528,7 +530,7 @@ export function createAutoPayoutConsumer(options: AutoPayoutOptions): AutoPayout
     };
     const { facts } = options;
     const firstWithdrawal = !(await facts.hasPaidWithdrawal(trx, subject));
-    const creditedToday = await facts.creditedToday(trx, subject);
+    const paidToday = await hasWithdrawalPaidToday(trx, { ...subject, now });
     const orders = await facts.selfOrders60d(trx, subject);
     // The reader counts this withdrawal (created at t) unless it is no longer counted; it is
     // counted exactly once either way (BR-WDR-29 ⑥ 含本单).
@@ -623,7 +625,7 @@ export function createAutoPayoutConsumer(options: AutoPayoutOptions): AutoPayout
       active_hold: activeHold,
       risk_state: riskState,
       frozen_fen: frozen,
-      credited_today: creditedToday,
+      credited_today: paidToday,
       counts: {
         payee_daily: count(byPayee.daily),
         payee_monthly: count(byPayee.monthly),

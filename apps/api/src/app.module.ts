@@ -299,6 +299,7 @@ import {
   AUTO_PAYOUT_SAVE_KEYS,
   PayoutAdminModule,
   PayoutModule,
+  autoPayoutEnableAllowed,
   autoPayoutWriteRefusals,
   createReconPassedDays,
   readAutoPayoutEnableCheck,
@@ -683,7 +684,11 @@ function contentAdminChecks(): Pick<ContentAdminOptions, 'configItemChecks' | 'k
           createContentReader({ db: handle, clock }).configValue(appId, key),
       };
       return {
-        autoPayoutEnable: (appId) => readAutoPayoutEnableCheck(appId, db, { config, recon }),
+        autoPayoutEnable: async (appId) => ({
+          passed: autoPayoutEnableAllowed(
+            await readAutoPayoutEnableCheck(appId, db, { config, recon }),
+          ),
+        }),
       };
     },
   };
