@@ -43,6 +43,11 @@ import {
   createAutoPayoutConsumer,
   type AutoPayoutOptions,
 } from './application/auto-payout.ts';
+import {
+  createAutoPayoutRetry,
+  startAutoPayoutRetryWorker,
+  type AutoPayoutRetryWorker,
+} from './application/auto-payout-retry.ts';
 import type { AdminManualPaidDeps } from './application/admin-manual-paid.ts';
 import type {
   AdminUnknownPayoutReadDeps,
@@ -291,6 +296,7 @@ export const PAYOUT_RECON_HEAL_INTERVAL_MS = 30 * 60_000;
 export const PAYOUT_OVERDUE_JOBS_TOKEN = Symbol('PAYOUT_OVERDUE_JOBS');
 /** The worker's timer of the payout-overdue chain (B2-05n; lifecycle hooks). */
 const PAYOUT_OVERDUE_TIMER = Symbol('PAYOUT_OVERDUE_TIMER');
+const AUTO_PAYOUT_RETRY_TIMER = Symbol('AUTO_PAYOUT_RETRY_TIMER');
 /** B2-05n: delay of the first seed after bootstrap (the queue runtime starts meanwhile). */
 export const PAYOUT_OVERDUE_SEED_DELAY_MS = 15_000;
 /** B2-05n: interval between two heals of the payout-overdue chain (a seed of the current slot). */
@@ -524,6 +530,27 @@ function overdueChainTimer(
   };
 }
 
+/** B2-11i: the automatic payout retry after bootstrap (its own 5 minute timer); null: inert. */
+function autoPayoutRetryTimer(start: (() => AutoPayoutRetryWorker) | null): ReconChainTimer {
+  let stopped = false;
+  let first: ReturnType<typeof setTimeout> | undefined;
+  let worker: AutoPayoutRetryWorker | undefined;
+  return {
+    onApplicationBootstrap() {
+      if (start === null || first !== undefined || stopped) return;
+      first = setTimeout(() => {
+        worker = start();
+      }, PAYOUT_OVERDUE_SEED_DELAY_MS);
+      first.unref();
+    },
+    async onModuleDestroy() {
+      stopped = true;
+      if (first !== undefined) clearTimeout(first);
+      await worker?.stop();
+    },
+  };
+}
+
 export class PayoutModule {
   /**
    * B2-05e: the worker entry's account.went_negative consumer on queue evt.payout-went-negative
@@ -618,6 +645,71 @@ export class PayoutModule {
               handler: (event, trx) => consumer.handle(event, trx),
             });
             return true;
+          },
+        },
+        {
+          // B2-11i (BR-WDR-30 细则「EXECUTE 未通过」): beside the decision consumer, same ports.
+          provide: AUTO_PAYOUT_RETRY_TIMER,
+          inject: [
+            AUTO_PAYOUT_CONSUMER_TOKEN,
+            CLOCK,
+            ROOT_LOGGER,
+            { token: DB_TOKEN, optional: true },
+            { token: JOB_QUEUE, optional: true },
+            { token: EVENT_BUS, optional: true },
+            { token: FIELD_CRYPTO, optional: true },
+          ],
+          useFactory: (
+            registered: boolean,
+            clock: Clock,
+            logger: RootLogger,
+            db?: Kysely<DB>,
+            queue?: QueueRuntime,
+            eventBus?: EventBus,
+            crypto?: FieldCrypto,
+          ): ReconChainTimer => {
+            const { autoPayout } = options;
+            if (
+              !registered ||
+              db === undefined ||
+              queue === undefined ||
+              eventBus === undefined ||
+              autoPayout === undefined
+            ) {
+              return autoPayoutRetryTimer(null);
+            }
+            return autoPayoutRetryTimer(() => {
+              const ports = autoPayout({ db, clock, crypto });
+              const child = logger.child({ module: 'payout', job: 'auto-payout-retry' });
+              const ledger = createLedger({
+                clock,
+                eventBus,
+                balanceRecoveredHook: createBalanceRecoveredHook({ clock }),
+              });
+              const { config, risk, appeal, blacklist } = ports;
+              return startAutoPayoutRetryWorker({
+                clock,
+                logger: child,
+                autoRetry: createAutoPayoutRetry({
+                  db,
+                  clock,
+                  logger: child,
+                  config,
+                  ledger,
+                  lockUsersForUpdate: options.lockUsersForUpdate,
+                  blacklist,
+                  execute: createPayoutExecute({
+                    config,
+                    risk,
+                    appeal,
+                    ledger,
+                    queue,
+                    eventBus,
+                    logger: child,
+                  }),
+                }),
+              });
+            });
           },
         },
         {

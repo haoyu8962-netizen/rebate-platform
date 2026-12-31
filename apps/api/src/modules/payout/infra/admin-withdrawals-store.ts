@@ -6,6 +6,7 @@
 // Also compiled by the `test` project: erasable syntax only, `import type` for type-only imports.
 import type { DB } from '@couli/db';
 import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
+import { RETRYABLE_EXECUTE_BLOCKED, RETRYABLE_HOLD_REASONS } from '../domain/auto-retry.ts';
 
 type WithdrawalRow = Selectable<DB['withdrawals']>;
 
@@ -33,8 +34,27 @@ export interface AdminWithdrawalFilter {
 const PAYER_SIDE = 'payer_side_after_transfer';
 
 /**
+ * B2-11i: 「等待自动打款」(display_status waiting_auto_payout), the SQL twin of
+ * domain/auto-retry.ts waitingAutoPayout; the retry scans by it too. Always true or false, never
+ * NULL, so its negation below keeps rows with empty columns.
+ */
+export function waitingAutoPayoutRow(eb: ExpressionBuilder<DB, 'withdrawals'>) {
+  const blocked = sql<string | null>`auto_decision ->> 'execute_blocked'`;
+  const waiting = eb.and([
+    eb('status', '=', 'APPROVED'),
+    eb('review_mode', '=', 'auto'),
+    eb('blocked_reason', 'is', null),
+    eb.or([eb('hold_reason', 'is not', null), eb(blocked, 'is not', null)]),
+    eb.or([eb('hold_reason', 'is', null), eb('hold_reason', 'in', [...RETRYABLE_HOLD_REASONS])]),
+    eb.or([eb(blocked, 'is', null), eb(blocked, 'in', [...RETRYABLE_EXECUTE_BLOCKED])]),
+  ]);
+  return sql<boolean>`(${waiting}) IS TRUE`;
+}
+
+/**
  * B2-09zl: 「等待审核」of the BR-WDR-08 细则 table (display_status pending_review): PENDING_REVIEW,
- * and APPROVED not held for a payer-side failure after a transfer. The one judgement the console
+ * and APPROVED neither held for a payer-side failure after a transfer nor waiting for the system
+ * to pay it (B2-11i waitingAutoPayoutRow). The one judgement the console
  * list filter and the dashboard count (withdraw_review_pending) share; 08 counts the waiting
  * number by the same rule.
  */
@@ -44,6 +64,7 @@ export function pendingReview(eb: ExpressionBuilder<DB, 'withdrawals'>) {
     eb.and([
       eb('status', '=', 'APPROVED'),
       eb.or([eb('hold_reason', 'is', null), eb('hold_reason', '<>', PAYER_SIDE)]),
+      eb.not(waitingAutoPayoutRow(eb)),
     ]),
   ]);
 }
@@ -77,6 +98,9 @@ function adminWithdrawalQuery(db: Kysely<DB>, filter: AdminWithdrawalFilter) {
       break;
     case 'pending_review':
       query = query.where(pendingReview);
+      break;
+    case 'waiting_auto_payout':
+      query = query.where(waitingAutoPayoutRow);
       break;
     case 'pending_handle':
       query = query.where('status', '=', 'APPROVED').where('hold_reason', '=', PAYER_SIDE);
