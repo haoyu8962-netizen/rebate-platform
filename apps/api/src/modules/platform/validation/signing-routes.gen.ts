@@ -1023,6 +1023,26 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/poster-backgrounds",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds/:id/review",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds/:id/disable",
+    "signed": false
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "signed": false
   },
