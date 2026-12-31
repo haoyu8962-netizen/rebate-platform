@@ -89,8 +89,10 @@ function fixture(
       if (row === undefined || (id !== undefined && row.id !== id)) return undefined;
       return update(row.id, { disabledBy: actor.loginName, disabledAt: at });
     },
-    audit: async (input) => {
-      audits = [...audits, input];
+    audit: {
+      append: async (input) => {
+        audits = [...audits, input];
+      },
     },
   };
   let next = 0;

@@ -19,7 +19,7 @@ import type { Schema } from '@couli/contracts-ts';
 import type { Logger } from 'pino';
 import {
   mediaUrlOf,
-  type AuditInput,
+  type AuditPort,
   type Clock,
   type MediaContentType,
   type MediaStore,
@@ -106,7 +106,8 @@ export interface PosterBackgroundTx {
     at: Date,
     id?: string,
   ): Promise<PosterBackgroundRow | undefined>;
-  audit(input: AuditInput): Promise<void>;
+  /** admin's audit log, on the same transaction. */
+  readonly audit: AuditPort;
 }
 
 export interface PosterBackgroundStore {
@@ -240,7 +241,7 @@ export class PosterBackgroundAdmin {
       const version = (await tx.latestVersion(actor.appId)) + 1;
       const at = clock.now();
       const created = await tx.insert({ id: newId(at), version, ...facts }, actor, at);
-      await tx.audit({
+      await tx.audit.append({
         appId: actor.appId,
         actor: actor.adminId,
         action: 'poster_background_upload',
@@ -281,7 +282,7 @@ export class PosterBackgroundAdmin {
         const replaced = result === 'approved' ? await tx.disableActive(actor, at) : undefined;
         const reviewed = await tx.review(id, { result, note }, actor, at);
         if (reviewed === undefined) throw new PosterBackgroundConflictError();
-        await tx.audit({
+        await tx.audit.append({
           appId: actor.appId,
           actor: actor.adminId,
           action: 'poster_background_review',
@@ -313,7 +314,7 @@ export class PosterBackgroundAdmin {
       if ((await tx.row(actor.appId, id)) === undefined) throw new PosterBackgroundNotFoundError();
       const disabled = await tx.disableActive(actor, clock.now(), id);
       if (disabled === undefined) throw new PosterBackgroundConflictError();
-      await tx.audit({
+      await tx.audit.append({
         appId: actor.appId,
         actor: actor.adminId,
         action: 'poster_background_disable',

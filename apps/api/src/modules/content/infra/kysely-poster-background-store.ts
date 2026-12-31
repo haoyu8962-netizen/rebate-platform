@@ -174,7 +174,7 @@ function writeTx(trx: Kysely<DB>, audit: AuditPort): PosterBackgroundTx {
       return row === undefined ? undefined : rowOf(row);
     },
 
-    audit: (input) => audit.append(input),
+    audit,
   };
 }
 
