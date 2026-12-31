@@ -28,6 +28,11 @@ modify_existing:
     reason: rule_change
     br: [BR-ID-34]
     note: '只持 config.risk 的账号：由「没有风控链接、不请求列表」改为「有风控链接、直接显示规则表格、没有页签、恰好请求一次列表」；其余断言不动'
+  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'MENU 表「风控」一行的权限点清单末尾加 config.risk，其余各行、类型与导出不变（数组因此折行）。受影响的冻结用例（文件不改，期望随夹具变）：menu.test.ts 的 [AC-F1-06e-MENU#2] 与 [AC-F1-06e-MENU#4]（单独授予 config.risk）'
 impl: claude
 tester: codex
 accept:
