@@ -31,6 +31,7 @@ test_paths:
   - 'test/spec/content/custom-page/**' # 新目录
   - 'test/spec/content/operation-slots/admission.int.test.ts'
   - 'test/spec/content/pages-admin/validation.int.test.ts'
+  - 'test/spec/content/pages-read/delivery.int.test.ts'
 modify_existing:
   - file: 'test/spec/content/operation-slots/admission.int.test.ts'
     test: '[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片与 custom:* 的现行校验不变'
@@ -53,6 +54,11 @@ modify_existing:
     reason: rule_change
     br: [BR-TEXT-28, BR-TEXT-30]
     note: '六组内容原来各存一个 custom:valid_N，改为在 home 上依次保存并发布（第 i 组从 0 起：保存 expected_revision 2i，发布 version i+1、expected_revision 2i+1，结果 current_version i+1、revision 2i+2）；六组内容不变。'
+  - file: 'test/spec/content/pages-read/delivery.int.test.ts'
+    test: '[AC-F1-09d#3] %s 无设备号、无令牌、无签名取指针全量版，ttl 固定 300'
+    reason: rule_change
+    br: [BR-TEXT-17]
+    note: '整块条目：it.each 的表里有非字面量（57 位 slug），按标题模板原文登记。专题页下发的 banner 一律带「推广」：custom:x 与 57 位 slug 两例的期望 sections 里 banner 卡多一个 ad_label「推广」，其余与存入内容逐项相同；home 例与 page_key、version、ttl_sec 的断言不动。'
 impl: claude
 tester: claude-independent
 accept:
