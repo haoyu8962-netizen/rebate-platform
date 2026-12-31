@@ -449,7 +449,17 @@ it('[CT-06zzzzq] ci-gate needs verify-int-1 … -6 and no other int job', () => 
   const needs = listItems(entry(requireJob('ci-gate'), 'needs', 4));
   expect(needs.filter((j) => j.startsWith('verify-int')).sort()).toEqual([...INT_JOBS].sort());
   expect(new Set(needs)).toEqual(
-    new Set([...VERIFY_JOBS, 'verify-frontend', 'guard-git', 'verify-reuse', 'ledger-only-detect']),
+    new Set([
+      ...VERIFY_JOBS,
+      'verify-frontend',
+      // CT-06zzzzzzzzg: the three shards of the front-end rule tests.
+      'verify-frontend-spec-1',
+      'verify-frontend-spec-2',
+      'verify-frontend-spec-3',
+      'guard-git',
+      'verify-reuse',
+      'ledger-only-detect',
+    ]),
   );
 });
 
@@ -490,6 +500,9 @@ function runGate(results: Record<string, string>): { status: number | null; out:
     'needs.ledger-only-detect.outputs.frontend': 'false',
     'needs.verify-reuse.outputs.delta': '',
     'needs.verify-frontend.result': 'skipped',
+    'needs.verify-frontend-spec-1.result': 'skipped',
+    'needs.verify-frontend-spec-2.result': 'skipped',
+    'needs.verify-frontend-spec-3.result': 'skipped',
   };
   for (const j of VERIFY_JOBS) values[`needs.${j}.result`] = results[j] ?? 'success';
   const env: Record<string, string> = {};

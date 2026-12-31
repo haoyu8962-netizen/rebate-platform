@@ -56,10 +56,16 @@ const VERIFY_JOBS = [
   'verify-int-5',
   'verify-int-6',
 ];
-/** ci-gate's needs on main, in file order (verify-frontend since CT-06flow). */
+/**
+ * ci-gate's needs on main, in file order (verify-frontend since CT-06flow, its three rule test
+ * shards since CT-06zzzzzzzzg).
+ */
 const MAIN_GATE_NEEDS = [
   ...VERIFY_JOBS,
   'verify-frontend',
+  'verify-frontend-spec-1',
+  'verify-frontend-spec-2',
+  'verify-frontend-spec-3',
   'guard-git',
   'verify-reuse',
   'ledger-only-detect',
@@ -84,6 +90,9 @@ const MAIN_SUMMARISE_ENV = [
   'INT5',
   'INT6',
   'FRONTEND',
+  'FSPEC1',
+  'FSPEC2',
+  'FSPEC3',
   'GUARD',
   'REUSE_RESULT',
   'REUSE',
