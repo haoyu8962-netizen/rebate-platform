@@ -1,0 +1,345 @@
+{
+  "task": "F1-10fb",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "bc0cad97a548c8468420e100b5c94fcbf7b4764e",
+  "red_tests": [
+    "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#1] 只持 config.risk 时点击侧栏风控只加载一次规则清单，不展示或请求申诉",
+    "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#2] 只持 config.risk 时直接打开 /risk 留在原地址并显示规则清单",
+    "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#3] 同持 config.risk 和 config.general 可见两个菜单，仅有其他配置权限时不可见风控",
+    "test/spec/frontend/admin-risk-menu/toggle.test.ts > [AC-F1-10fb#4] 只持 config.risk 的普通账号从侧栏进入风控，停用和启用规则均确认即提交，不做二次验证",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#4] enable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#4] disable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#6] 验证接口不可用也不影响启停：确认后不请求它，直接写入一次并更新状态",
+    "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发"
+  ],
+  "risk_note": "F1-10fb (BR-ID-34). Admin console, risk page. (1) The sidebar entry 风控 also shows for config.risk, the permission the rule list and its enable / disable need. (2) Enabling or disabling a risk rule is tier none: the confirmation sends the change, the leftover step-up dialog is removed with its texts and its endpoint constant. Only apps/admin changes; permissions, contract, server and database do not. An unexpected 10003 shows the failure and is not resent. The implementation existed as a draft before the final rule tests; the red run was made on a tree without it. Seen in a real browser against a fake API only. Not verified: no run against a real backend, on staging or in production, and no deployment. Known, left as it is: a write whose result is unknown reloads the list, as before.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "bc0cad97a548c8468420e100b5c94fcbf7b4764e",
+      "tree": "ac8aa7bda47e1c71913e7e5141d0de6d8c35d489",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T12:56:51Z",
+      "finished_at": "2026-12-31T13:03:25Z",
+      "red_tests": [
+        "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#1] 只持 config.risk 时点击侧栏风控只加载一次规则清单，不展示或请求申诉",
+        "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#2] 只持 config.risk 时直接打开 /risk 留在原地址并显示规则清单",
+        "test/spec/frontend/admin-risk-menu/menu.test.ts > [AC-F1-10fb#3] 同持 config.risk 和 config.general 可见两个菜单，仅有其他配置权限时不可见风控",
+        "test/spec/frontend/admin-risk-menu/toggle.test.ts > [AC-F1-10fb#4] 只持 config.risk 的普通账号从侧栏进入风控，停用和启用规则均确认即提交，不做二次验证",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#4] enable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#4] disable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#6] 验证接口不可用也不影响启停：确认后不请求它，直接写入一次并更新状态",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts > [AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-risk-menu/menu.test.ts",
+        "test/spec/frontend/admin-risk-menu/toggle.test.ts",
+        "test/spec/frontend/admin-risk-rules/errors.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "14e3848cc1cb6f99eb5ccd5eadb1512948e2abefab67f051f3912f4f2771e599"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (read only, no test run by the reviewer); implementation by a Claude session. Rounds 1 and 2: fail (one S1: no case showed a config.risk account changing a rule without a second verification, and the old dialog was still there). Round 3 at 24668c47d, after the owner decided to remove the dialog in this task: pass."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests written by Codex (gpt-6.3-astra) through tools/agent/codex-run.sh impl --phase test, without the implementation in its worktree; the main session restored one it.each title that the checker does not allow to be renamed. Reviewed by an independent Claude, read only. Round 3 covers the whole range up to spec_commit and confirms the 16 modify_existing entries, the red_exempt entry (CHANGE#3) and red_exempt_outside of toggle.test.ts one by one: pass, one S2 (SOURCE#1 looks at the import only; leftovers were checked in the implementation)."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读', async () => {\n  for (const snapshot of [PERMITTED, SUPER]) {\n    await mount(createServer(), snapshot, true);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    const tabs = within(mainElement()).queryAllByRole('tab');\n    // Whoever also holds risk.appeal has the appeals next to the rules.\n    expect(tabs.map((node) => node.textContent)).toEqual(\n      snapshot === PERMITTED ? [] : ['规则清单', '申诉'],\n    );\n    cleanup();\n  }\n  // Check the negative on the real route too, after a positive so this case stays initially red.\n  const { server } = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['risk.freeze'] },\n    true,\n  );\n  await settled(server);\n  expect(within(mainElement()).queryByRole('table')).toBeNull();\n  expect(mainElement().textContent).toContain('当前账号没有权限');\n  expect(server.requests('GET', LIST)).toEqual([]);\n  cleanup();\n  const configOnly = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['config.risk'] },\n    true,\n  );\n  await settled(configOnly.server);\n  expect(screen.queryByRole('link', { name: '风控' })).toBeNull();\n  expect(configOnly.server.requests('GET', LIST)).toEqual([]);\n});",
+      "after": "it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读', async () => {\n  for (const snapshot of [PERMITTED, SUPER]) {\n    await mount(createServer(), snapshot, true);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    const tabs = within(mainElement()).queryAllByRole('tab');\n    // Whoever also holds risk.appeal has the appeals next to the rules.\n    expect(tabs.map((node) => node.textContent)).toEqual(\n      snapshot === PERMITTED ? [] : ['规则清单', '申诉'],\n    );\n    cleanup();\n  }\n  // Check the negative on the real route too, after a positive so this case stays initially red.\n  const { server } = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['risk.freeze'] },\n    true,\n  );\n  await settled(server);\n  expect(within(mainElement()).queryByRole('table')).toBeNull();\n  expect(mainElement().textContent).toContain('当前账号没有权限');\n  expect(server.requests('GET', LIST)).toEqual([]);\n  cleanup();\n  const configOnly = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['config.risk'] },\n    true,\n  );\n  await waitFor(() => expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeNull());\n  const sidebar = within(screen.getByRole('navigation', { name: '主导航' }));\n  expect(sidebar.queryByRole('link', { name: '风控' })?.getAttribute('href')).toBe('/risk');\n  await loaded();\n  await settled(configOnly.server);\n  expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n  expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);\n  expect(configOnly.server.requests('GET', LIST)).toHaveLength(1);\n});",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/toggle.test.ts",
+      "test": "[AC-F1-10fa-CHANGE#1] 连续停用、启用各验证一次；带最新版本与选填原因，不带幂等头，成功按返回行更新",
+      "retitle_to": "[AC-F1-10fa-CHANGE#1] 连续停用、启用各确认一次即提交，不请求二次验证、不带凭证；带最新版本与选填原因，不带幂等头，成功按返回行更新",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-CHANGE#1] 连续停用、启用各验证一次；带最新版本与选填原因，不带幂等头，成功按返回行更新',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      Object.assign(server.state[0]!, {\n        status: 'disabled',\n        version: 19,\n        name: '服务端返回的新规则名',\n        updated_at: '2026-10-23T12:34:56+08:00',\n      });\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    const first = await start('disable', '复查后暂停观察');\n    expect(server.requests('POST', VERIFY)).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    enabled(true, TARGET, true);\n    await verify(first);\n    await waitFor(() => expect(row().textContent).toContain('服务端返回的新规则名'));\n    enabled(false);\n    expect(row().textContent).toMatch(/2026[-/]10[-/]23/);\n    expect(row().textContent).toContain('12:34');\n    expect(server.requests('POST', DISABLE)[0]!.body).toEqual({\n      expected_version: 7,\n      reason: '复查后暂停观察',\n    });\n    await settled(server);\n    const second = await start('enable');\n    // A previous proof must not silently authorize another action.\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n    expect(server.writes()).toHaveLength(1);\n    await verify(second);\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    await settled(server);\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 19 });\n    expect(server.requests('POST', VERIFY).map((request) => request.body)).toEqual([\n      { tier: 'totp', code: '123456' },\n      { tier: 'totp', code: '123456' },\n    ]);\n    expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([\n      'test-totp-1',\n      'test-totp-2',\n    ]);\n    expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);\n    expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);\n    expect(server.requests('GET', LIST)).toHaveLength(1);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-CHANGE#1] 连续停用、启用各确认一次即提交，不请求二次验证、不带凭证；带最新版本与选填原因，不带幂等头，成功按返回行更新',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      Object.assign(server.state[0]!, {\n        status: 'disabled',\n        version: 19,\n        name: '服务端返回的新规则名',\n        updated_at: '2026-10-23T12:34:56+08:00',\n      });\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    const first = await start('disable', '复查后暂停观察');\n    expect(server.requests('POST', VERIFY)).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    enabled(true, TARGET, true);\n    await confirmChange(first);\n    await waitFor(() => expect(row().textContent).toContain('服务端返回的新规则名'));\n    enabled(false);\n    expect(row().textContent).toMatch(/2026[-/]10[-/]23/);\n    expect(row().textContent).toContain('12:34');\n    expect(server.requests('POST', DISABLE)[0]!.body).toEqual({\n      expected_version: 7,\n      reason: '复查后暂停观察',\n    });\n    await settled(server);\n    const second = await start('enable');\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(server.writes()).toHaveLength(1);\n    await confirmChange(second);\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    await settled(server);\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 19 });\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(server.writes().every((request) => !request.headers.has('X-Step-Up-Token'))).toBe(true);\n    expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);\n    expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);\n    expect(server.requests('GET', LIST)).toHaveLength(1);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/toggle.test.ts",
+      "test": "[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用仍必须动态码，允许正好 200 字的原因",
+      "retitle_to": "[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用也不要动态码，允许正好 200 字的原因",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用仍必须动态码，允许正好 200 字的原因',\n  async () => {\n    const server = createServer([item({ status: 'disabled', version: 0 })]);\n    await mount(server, SUPER);\n    const reason = '核'.repeat(200);\n    const modal = await start('enable', reason);\n    expect(server.writes()).toEqual([]);\n    await verify(modal);\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 0, reason });\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用也不要动态码，允许正好 200 字的原因',\n  async () => {\n    const server = createServer([item({ status: 'disabled', version: 0 })]);\n    await mount(server, SUPER);\n    const reason = '核'.repeat(200);\n    const modal = await start('enable', reason);\n    expect(server.writes()).toEqual([]);\n    await confirmChange(modal);\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 0, reason });\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(server.writes()[0]!.headers.has('X-Step-Up-Token')).toBe(false);\n    expect(server.writes()[0]!.headers.has('Idempotency-Key')).toBe(false);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/toggle.test.ts",
+      "test": "[AC-F1-10fa-CHANGE#4] enable 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-CHANGE#4] %s 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本',\n  async (operation) => {\n    const initiallyEnabled = operation === 'disable';\n    const server = createServer([item({ status: initiallyEnabled ? 'enabled' : 'disabled' })]);\n    const path = `${LIST}/${TARGET}/${operation}`;\n    // Model an idempotent success response at the client boundary: the server is already at\n    // the target state. The client must not require version+1 or invent a newer version.\n    server.once('POST', path, () => {\n      server.state[0]!.status = initiallyEnabled ? 'disabled' : 'enabled';\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    await verify(await start(operation));\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(1);\n      enabled(!initiallyEnabled);\n    });\n    await settled(server);\n    expect(\n      screen\n        .queryAllByRole('alert')\n        .some((node) => /失败|冲突|已被.*修改/.test(node.textContent ?? '')),\n    ).toBe(false);\n    await verify(await start(initiallyEnabled ? 'enable' : 'disable'));\n    await waitFor(() => expect(server.writes()).toHaveLength(2));\n    await settled(server);\n    enabled(initiallyEnabled);\n    expect(server.writes()[1]!.body).toEqual({ expected_version: 7 });\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 1 of 2: 'enable'",
+      "after": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-CHANGE#4] %s 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本',\n  async (operation) => {\n    const initiallyEnabled = operation === 'disable';\n    const server = createServer([item({ status: initiallyEnabled ? 'enabled' : 'disabled' })]);\n    const path = `${LIST}/${TARGET}/${operation}`;\n    // Model an idempotent success response at the client boundary: the server is already at\n    // the target state. The client must not require version+1 or invent a newer version.\n    server.once('POST', path, () => {\n      server.state[0]!.status = initiallyEnabled ? 'disabled' : 'enabled';\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    await confirmChange(await start(operation));\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(1);\n      enabled(!initiallyEnabled);\n    });\n    await settled(server);\n    expect(\n      screen\n        .queryAllByRole('alert')\n        .some((node) => /失败|冲突|已被.*修改/.test(node.textContent ?? '')),\n    ).toBe(false);\n    await confirmChange(await start(initiallyEnabled ? 'enable' : 'disable'));\n    await waitFor(() => expect(server.writes()).toHaveLength(2));\n    await settled(server);\n    enabled(initiallyEnabled);\n    expect(server.writes()[1]!.body).toEqual({ expected_version: 7 });\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 1 of 2: 'enable'",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/toggle.test.ts",
+      "test": "[AC-F1-10fa-CHANGE#4] disable 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-CHANGE#4] %s 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本',\n  async (operation) => {\n    const initiallyEnabled = operation === 'disable';\n    const server = createServer([item({ status: initiallyEnabled ? 'enabled' : 'disabled' })]);\n    const path = `${LIST}/${TARGET}/${operation}`;\n    // Model an idempotent success response at the client boundary: the server is already at\n    // the target state. The client must not require version+1 or invent a newer version.\n    server.once('POST', path, () => {\n      server.state[0]!.status = initiallyEnabled ? 'disabled' : 'enabled';\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    await verify(await start(operation));\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(1);\n      enabled(!initiallyEnabled);\n    });\n    await settled(server);\n    expect(\n      screen\n        .queryAllByRole('alert')\n        .some((node) => /失败|冲突|已被.*修改/.test(node.textContent ?? '')),\n    ).toBe(false);\n    await verify(await start(initiallyEnabled ? 'enable' : 'disable'));\n    await waitFor(() => expect(server.writes()).toHaveLength(2));\n    await settled(server);\n    enabled(initiallyEnabled);\n    expect(server.writes()[1]!.body).toEqual({ expected_version: 7 });\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 2 of 2: 'disable'",
+      "after": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-CHANGE#4] %s 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本',\n  async (operation) => {\n    const initiallyEnabled = operation === 'disable';\n    const server = createServer([item({ status: initiallyEnabled ? 'enabled' : 'disabled' })]);\n    const path = `${LIST}/${TARGET}/${operation}`;\n    // Model an idempotent success response at the client boundary: the server is already at\n    // the target state. The client must not require version+1 or invent a newer version.\n    server.once('POST', path, () => {\n      server.state[0]!.status = initiallyEnabled ? 'disabled' : 'enabled';\n      return ok(server.state[0]);\n    });\n    await mount(server);\n    await confirmChange(await start(operation));\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(1);\n      enabled(!initiallyEnabled);\n    });\n    await settled(server);\n    expect(\n      screen\n        .queryAllByRole('alert')\n        .some((node) => /失败|冲突|已被.*修改/.test(node.textContent ?? '')),\n    ).toBe(false);\n    await confirmChange(await start(initiallyEnabled ? 'enable' : 'disable'));\n    await waitFor(() => expect(server.writes()).toHaveLength(2));\n    await settled(server);\n    enabled(initiallyEnabled);\n    expect(server.writes()[1]!.body).toEqual({ expected_version: 7 });\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 2 of 2: 'disable'",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/toggle.test.ts",
+      "test": "[AC-F1-10fa-CHANGE#5] 取消动态码不写入、不乐观改状态，下一次操作仍需验证",
+      "retitle_to": "[AC-F1-10fa-CHANGE#5] 取消确认不写入、不乐观改状态，下一次操作仍需确认",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-CHANGE#5] 取消动态码不写入、不乐观改状态，下一次操作仍需验证',\n  async () => {\n    const { server } = await mount();\n    const modal = await start();\n    await click(button(modal, '取消'));\n    await settled(server);\n    enabled(true);\n    expect(server.writes()).toEqual([]);\n    expect(server.requests('POST', VERIFY)).toEqual([]);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).not.toBeNull();\n    expect(await start()).toBeDefined();\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-CHANGE#5] 取消确认不写入、不乐观改状态，下一次操作仍需确认',\n  async () => {\n    const { server } = await mount();\n    const modal = await start();\n    expect(server.writes()).toEqual([]);\n    await click(button(modal, '取消'));\n    await settled(server);\n    expect(screen.queryAllByRole('dialog')).toHaveLength(0);\n    enabled(true);\n    expect(server.writes()).toEqual([]);\n    expect(server.requests('POST', VERIFY)).toEqual([]);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).not.toBeNull();\n    const next = await start();\n    expect(next).toBeDefined();\n    expect(server.writes()).toEqual([]);\n    await confirmChange(next);\n    await waitFor(() => enabled(false));\n    await settled(server);\n    expect(server.writes().map((request) => request.path)).toEqual([DISABLE]);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      Object.assign(server.state[0]!, {\n        status: 'disabled',\n        version: 31,\n        name: '另一运营修改后的规则',\n      });\n      return failure(20902, { resource: 'risk_rule' });\n    });\n    await mount(server);\n    await verify(await start());\n    await notice(/已被他人修改.*刷新.*重试/);\n    await waitFor(() => expect(row().textContent).toContain('另一运营修改后的规则'));\n    enabled(false);\n    await settled(server);\n    expect(server.requests('GET', LIST)).toHaveLength(2);\n    expect(server.writes()).toHaveLength(1);\n    await closeNoticeDialog();\n    await verify(await start('enable'));\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 31 });\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      Object.assign(server.state[0]!, {\n        status: 'disabled',\n        version: 31,\n        name: '另一运营修改后的规则',\n      });\n      return failure(20902, { resource: 'risk_rule' });\n    });\n    await mount(server);\n    await confirmChange(await start());\n    await notice(/已被他人修改.*刷新.*重试/);\n    await waitFor(() => expect(row().textContent).toContain('另一运营修改后的规则'));\n    enabled(false);\n    await settled(server);\n    expect(server.requests('GET', LIST)).toHaveLength(2);\n    expect(server.writes()).toHaveLength(1);\n    await closeNoticeDialog();\n    await confirmChange(await start('enable'));\n    await waitFor(() => {\n      expect(server.requests('POST', ENABLE)).toHaveLength(1);\n      enabled(true);\n    });\n    expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 31 });\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    await loaded();\n    server.once('POST', DISABLE, () => failure(20902, { resource: 'risk_rule' }));\n    server.once('GET', LIST, () => failure(50000));\n    server.once('GET', LIST, () => Promise.reject(new TypeError('offline')));\n    await verify(await start());\n    await waitFor(() => expect(server.requests('GET', LIST)).toHaveLength(2));\n    await settled(server);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(mainElement().textContent).toMatch(/失败|网络/);\n    await closeNoticeDialog();\n    await click(button(mainElement(), /重试|重新加载|重新读取/));\n    await settled(server);\n    expect(server.requests('GET', LIST)).toHaveLength(3);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(mainElement().textContent).toMatch(/失败|网络/);\n    expect(server.writes()).toHaveLength(1);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    await loaded();\n    server.once('POST', DISABLE, () => failure(20902, { resource: 'risk_rule' }));\n    server.once('GET', LIST, () => failure(50000));\n    server.once('GET', LIST, () => Promise.reject(new TypeError('offline')));\n    await confirmChange(await start());\n    await waitFor(() => expect(server.requests('GET', LIST)).toHaveLength(2));\n    await settled(server);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(mainElement().textContent).toMatch(/失败|网络/);\n    await closeNoticeDialog();\n    await click(button(mainElement(), /重试|重新加载|重新读取/));\n    await settled(server);\n    expect(server.requests('GET', LIST)).toHaveLength(3);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(mainElement().textContent).toMatch(/失败|网络/);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      server.state.splice(0, 1);\n      return failure(20001, { fields: ['rule_id'] });\n    });\n    await mount(server);\n    await verify(await start());\n    await notice(/规则.*不存在|不存在.*规则/);\n    await waitFor(() => expect(server.requests('GET', LIST)).toHaveLength(2));\n    await settled(server);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(row('inv_08_self').textContent).toContain('开放场景规则');\n    expect(server.writes()).toHaveLength(1);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => {\n      server.state.splice(0, 1);\n      return failure(20001, { fields: ['rule_id'] });\n    });\n    await mount(server);\n    await confirmChange(await start());\n    await notice(/规则.*不存在|不存在.*规则/);\n    await waitFor(() => expect(server.requests('GET', LIST)).toHaveLength(2));\n    await settled(server);\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(row('inv_08_self').textContent).toContain('开放场景规则');\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#4] enable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-ERROR#4] %s 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求',\n  async (operation) => {\n    const server = createServer();\n    server.state[0]!.status = operation === 'enable' ? 'disabled' : 'enabled';\n    const path = operation === 'enable' ? ENABLE : DISABLE;\n    server.once('POST', path, () => failure(10003, { tier: 'totp' }));\n    await mount(server);\n    await verify(await start(operation, '保留本次原因'));\n    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(1));\n    await settled(server);\n    enabled(operation === 'disable', TARGET, true);\n    const modal = await dialog('二次验证 · 动态码');\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n    expect(server.writes()).toHaveLength(1);\n    await verify(modal);\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(2);\n      enabled(operation === 'enable');\n    });\n    expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([\n      'test-totp-1',\n      'test-totp-2',\n    ]);\n    expect(server.writes().map((request) => request.body)).toEqual([\n      { expected_version: 7, reason: '保留本次原因' },\n      { expected_version: 7, reason: '保留本次原因' },\n    ]);\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 1 of 2: 'enable'",
+      "after": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-ERROR#4] %s 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求',\n  async (operation) => {\n    const server = createServer();\n    server.state[0]!.status = operation === 'enable' ? 'disabled' : 'enabled';\n    const path = operation === 'enable' ? ENABLE : DISABLE;\n    server.once('POST', path, () => failure(10003, { tier: 'totp' }));\n    await mount(server);\n    await confirmChange(await start(operation, '保留本次原因'));\n    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(1));\n    await notice(operation === 'enable' ? /启用失败.*重试/ : /停用失败.*重试/);\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);\n    expect(screen.queryAllByRole('dialog')).toHaveLength(0);\n    enabled(operation === 'disable');\n    expect(server.writes()[0]!.headers.has('X-Step-Up-Token')).toBe(false);\n    expect(server.writes()[0]!.headers.has('Idempotency-Key')).toBe(false);\n    expect(server.writes()[0]!.body).toEqual({\n      expected_version: 7,\n      reason: '保留本次原因',\n    });\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 1 of 2: 'enable'",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#4] disable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-ERROR#4] %s 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求',\n  async (operation) => {\n    const server = createServer();\n    server.state[0]!.status = operation === 'enable' ? 'disabled' : 'enabled';\n    const path = operation === 'enable' ? ENABLE : DISABLE;\n    server.once('POST', path, () => failure(10003, { tier: 'totp' }));\n    await mount(server);\n    await verify(await start(operation, '保留本次原因'));\n    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(1));\n    await settled(server);\n    enabled(operation === 'disable', TARGET, true);\n    const modal = await dialog('二次验证 · 动态码');\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n    expect(server.writes()).toHaveLength(1);\n    await verify(modal);\n    await waitFor(() => {\n      expect(server.requests('POST', path)).toHaveLength(2);\n      enabled(operation === 'enable');\n    });\n    expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([\n      'test-totp-1',\n      'test-totp-2',\n    ]);\n    expect(server.writes().map((request) => request.body)).toEqual([\n      { expected_version: 7, reason: '保留本次原因' },\n      { expected_version: 7, reason: '保留本次原因' },\n    ]);\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 2 of 2: 'disable'",
+      "after": "it.each(['enable', 'disable'] as const)(\n  '[AC-F1-10fa-ERROR#4] %s 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求',\n  async (operation) => {\n    const server = createServer();\n    server.state[0]!.status = operation === 'enable' ? 'disabled' : 'enabled';\n    const path = operation === 'enable' ? ENABLE : DISABLE;\n    server.once('POST', path, () => failure(10003, { tier: 'totp' }));\n    await mount(server);\n    await confirmChange(await start(operation, '保留本次原因'));\n    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(1));\n    await notice(operation === 'enable' ? /启用失败.*重试/ : /停用失败.*重试/);\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);\n    expect(screen.queryAllByRole('dialog')).toHaveLength(0);\n    enabled(operation === 'disable');\n    expect(server.writes()[0]!.headers.has('X-Step-Up-Token')).toBe(false);\n    expect(server.writes()[0]!.headers.has('Idempotency-Key')).toBe(false);\n    expect(server.writes()[0]!.body).toEqual({\n      expected_version: 7,\n      reason: '保留本次原因',\n    });\n  },\n  FLOW_TIMEOUT,\n);\n// .each row 2 of 2: 'disable'",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => failure(10403, { reason: 'admin_permission_denied' }));\n    await mount(server);\n    await verify(await start());\n    await notice(/无权限|没有.*权限|权限不足/);\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n    expect(screen.queryByLabelText('动态码', { exact: true })).toBeNull();\n    // An implementation may keep the unchanged row or clear it on lost permission.\n    if (within(mainElement()).queryByText(TARGET, { exact: true })) enabled(true);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => failure(10403, { reason: 'admin_permission_denied' }));\n    await mount(server);\n    await confirmChange(await start());\n    await notice(/无权限|没有.*权限|权限不足/);\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(screen.queryByLabelText('动态码', { exact: true })).toBeNull();\n    // An implementation may keep the unchanged row or clear it on lost permission.\n    if (within(mainElement()).queryByText(TARGET, { exact: true })) enabled(true);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#6] 动态码错误不发启停，原状态不变且保留验证提示",
+      "retitle_to": "[AC-F1-10fa-ERROR#6] 验证接口不可用也不影响启停：确认后不请求它，直接写入一次并更新状态",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#6] 动态码错误不发启停，原状态不变且保留验证提示',\n  async () => {\n    const server = createServer();\n    server.once('POST', VERIFY, () => failure(20002));\n    await mount(server);\n    await verify(await start());\n    await waitFor(() => expect(screen.queryByText('验证码错误，请重新输入')).not.toBeNull());\n    expect(await dialog('二次验证 · 动态码')).toBeDefined();\n    enabled(true, TARGET, true);\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#6] 验证接口不可用也不影响启停：确认后不请求它，直接写入一次并更新状态',\n  async () => {\n    const server = createServer();\n    server.once('POST', VERIFY, () => failure(20002));\n    await mount(server);\n    const modal = await start();\n    expect(server.writes()).toEqual([]);\n    await confirmChange(modal);\n    await waitFor(() => enabled(false));\n    await settled(server);\n    expect(server.writes().map((request) => request.path)).toEqual([DISABLE]);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(screen.queryAllByRole('dialog')).toHaveLength(0);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/errors.test.ts",
+      "test": "[AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => Promise.reject(new TypeError('offline')));\n    await mount(server);\n    await verify(await start());\n    await notice(/失败|网络|未确认|未知/);\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(1);\n    if (within(mainElement()).queryByText(TARGET, { exact: true })) enabled(true);\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发',\n  async () => {\n    const server = createServer();\n    server.once('POST', DISABLE, () => Promise.reject(new TypeError('offline')));\n    await mount(server);\n    await confirmChange(await start());\n    await notice(/失败|网络|未确认|未知/);\n    await waitFor(() => expect(server.requests('GET', LIST)).toHaveLength(2));\n    await settled(server);\n    expect(server.writes()).toHaveLength(1);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    if (within(mainElement()).queryByText(TARGET, { exact: true })) enabled(true);\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/source.test.ts",
+      "test": "[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它并复用现有二次验证组件",
+      "retitle_to": "[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它；规则清单不引用二次验证组件",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它并复用现有二次验证组件', () => {\n  expect(existsSync(join(root, 'texts/risk.ts')), 'risk text registry').toBe(true);\n  const imports: string[] = [];\n  const used = new Set<string>();\n  const components = new Set<string>();\n  for (const path of files(join(root, 'pages/risk')).filter(\n    (path) => /\\.tsx?$/.test(path) && !/\\.test\\.tsx?$/.test(path),\n  )) {\n    const source = ts.createSourceFile(\n      path,\n      readFileSync(path, 'utf8'),\n      ts.ScriptTarget.Latest,\n      true,\n      ts.ScriptKind.TSX,\n    );\n    function visit(node: ts.Node): void {\n      if (\n        ts.isImportDeclaration(node) &&\n        ts.isStringLiteral(node.moduleSpecifier) &&\n        !node.importClause?.isTypeOnly\n      ) {\n        imports.push(node.moduleSpecifier.text);\n        if (/components\\/step-up(?:\\/index\\.ts)?$/.test(node.moduleSpecifier.text)) {\n          const bindings = node.importClause?.namedBindings;\n          if (bindings && ts.isNamedImports(bindings))\n            for (const binding of bindings.elements) {\n              if ((binding.propertyName ?? binding.name).text === 'StepUpModal')\n                components.add(binding.name.text);\n            }\n        }\n      }\n      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))\n        used.add(node.tagName.getText(source));\n      if (\n        ts.isCallExpression(node) &&\n        /(?:^|\\.)(?:createElement|jsx|jsxs)$/.test(node.expression.getText(source)) &&\n        node.arguments[0]\n      )\n        used.add(node.arguments[0].getText(source));\n      ts.forEachChild(node, visit);\n    }\n    visit(source);\n  }\n  expect(imports.some((path) => /texts\\/risk\\.ts$/.test(path))).toBe(true);\n  expect(\n    [...components].some((name) => used.has(name)),\n    'reuse StepUpModal',\n  ).toBe(true);\n});",
+      "after": "it('[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它；规则清单不引用二次验证组件', () => {\n  expect(existsSync(join(root, 'texts/risk.ts')), 'risk text registry').toBe(true);\n  const imports: string[] = [];\n  const rulesDirectory = join(root, 'pages/risk');\n  const stepUpReferences: string[] = [];\n  for (const path of files(rulesDirectory).filter(\n    (path) => /\\.tsx?$/.test(path) && !/\\.test\\.tsx?$/.test(path),\n  )) {\n    const source = ts.createSourceFile(\n      path,\n      readFileSync(path, 'utf8'),\n      ts.ScriptTarget.Latest,\n      true,\n      ts.ScriptKind.TSX,\n    );\n    function visit(node: ts.Node): void {\n      if (\n        ts.isImportDeclaration(node) &&\n        ts.isStringLiteral(node.moduleSpecifier) &&\n        !node.importClause?.isTypeOnly\n      ) {\n        imports.push(node.moduleSpecifier.text);\n      }\n      // 申诉结案撤销冻结仍需验证，只查规则清单所在目录。\n      if (\n        dirname(path) === rulesDirectory &&\n        ts.isStringLiteralLike(node) &&\n        /(?:^|\\/)components\\/step-up(?:\\/|$)/.test(node.text)\n      )\n        stepUpReferences.push(path);\n      ts.forEachChild(node, visit);\n    }\n    visit(source);\n  }\n  expect(imports.some((path) => /texts\\/risk\\.ts$/.test(path))).toBe(true);\n  expect(stepUpReferences).toEqual([]);\n});",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run in the container on 2026-12-31 on the rule-test tree without the implementation: red; green in the run with the implementation."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/pages.browser.test.ts",
+      "test": "[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确认后才带各自凭据写入",
+      "retitle_to": "[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都先确认再写入，全程不弹动态码、不带凭据",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确认后才带各自凭据写入', async () => {\n  await page.viewport(1440, 1000);\n  const { server } = await show();\n  await expect\n    .element(page.getByRole('main').getByText(TARGET, { exact: true }), FIRST)\n    .toBeVisible();\n  for (const [index, operation] of (['disable', 'enable'] as const).entries()) {\n    const named = currentRow().getByRole('button', {\n      name: operation === 'disable' ? /停用/ : /启用/,\n    });\n    const toggle = currentRow().getByRole('switch');\n    // Both a labelled button and an accessible switch are valid controls. Wait until the row\n    // shows one of them (it can be re-rendering after the previous write), then click through\n    // one combined locator so a re-render after the wait cannot pick a control that is absent.\n    await expect\n      .poll(() => named.elements().length + toggle.elements().length, FIRST)\n      .toBeGreaterThan(0);\n    await named.or(toggle).click();\n    let modal = page.getByRole('dialog');\n    await expect.element(modal, FIRST).toBeVisible();\n    // Let the dialog's opening animation finish before clicking inside it: a click while the\n    // box is still zooming in can land beside the moved button and be lost.\n    await Promise.all(\n      document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),\n    );\n    await expect\n      .element(page.elementLocator(modal.element().closest('.ant-modal') ?? modal.element()), FIRST)\n      .not.toHaveClass(\n        /(?:^|\\s)ant-(?:zoom|fade|move|slide)\\b|-(?:appear|enter|leave)(?:-|\\s|$)|-motion\\b|-motion-/,\n      );\n    if (modal.getByLabelText('动态码', { exact: true }).elements().length === 0) {\n      await modal.getByRole('button', { name: /确认|验证并|继续/ }).click();\n    }\n    modal = page.getByRole('dialog', { name: '二次验证 · 动态码', exact: true });\n    await expect.element(modal, FIRST).toBeVisible();\n    expect(server.writes()).toHaveLength(index);\n    expect(server.requests('POST', VERIFY)).toHaveLength(index);\n    await modal.getByLabelText('动态码', { exact: true }).fill('123456');\n    await modal.getByRole('button', { name: '验证并继续', exact: true }).click();\n    await expect.poll(() => server.writes().length, FIRST).toBe(index + 1);\n    await expect.element(modal, FIRST).not.toBeInTheDocument();\n    await expect.poll(() => server.pending, FIRST).toBe(0);\n    expect(server.writes()[index]!.body).toEqual({ expected_version: 7 + index });\n  }\n  expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);\n  expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([\n    'test-totp-1',\n    'test-totp-2',\n  ]);\n  expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);\n}, 40_000);",
+      "after": "it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都先确认再写入，全程不弹动态码、不带凭据', async () => {\n  await page.viewport(1440, 1000);\n  const { server } = await show();\n  await expect\n    .element(page.getByRole('main').getByText(TARGET, { exact: true }), FIRST)\n    .toBeVisible();\n  for (const [index, operation] of (['disable', 'enable'] as const).entries()) {\n    const named = currentRow().getByRole('button', {\n      name: operation === 'disable' ? /停用/ : /启用/,\n    });\n    const toggle = currentRow().getByRole('switch');\n    // Both a labelled button and an accessible switch are valid controls. Wait until the row\n    // shows one of them (it can be re-rendering after the previous write), then click through\n    // one combined locator so a re-render after the wait cannot pick a control that is absent.\n    await expect\n      .poll(() => named.elements().length + toggle.elements().length, FIRST)\n      .toBeGreaterThan(0);\n    await named.or(toggle).click();\n    const modal = page.getByRole('dialog');\n    await expect.element(modal, FIRST).toBeVisible();\n    // Let the dialog's opening animation finish before clicking inside it: a click while the\n    // box is still zooming in can land beside the moved button and be lost.\n    await Promise.all(\n      document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),\n    );\n    await expect\n      .element(page.elementLocator(modal.element().closest('.ant-modal') ?? modal.element()), FIRST)\n      .not.toHaveClass(\n        /(?:^|\\s)ant-(?:zoom|fade|move|slide)\\b|-(?:appear|enter|leave)(?:-|\\s|$)|-motion\\b|-motion-/,\n      );\n    const code = page.getByLabelText(/动态码/);\n    expect(code.elements()).toHaveLength(0);\n    expect(server.writes()).toHaveLength(index);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    const name = operation === 'disable' ? '确认停用' : '确认启用';\n    await modal.getByRole('button', { name, exact: true }).click();\n    expect(code.elements()).toHaveLength(0);\n    expect(page.getByRole('dialog', { name: /二次验证|动态码/ }).elements()).toHaveLength(0);\n    await expect.poll(() => server.writes().length, FIRST).toBe(index + 1);\n    await expect.element(modal, FIRST).not.toBeInTheDocument();\n    await expect.poll(() => server.pending, FIRST).toBe(0);\n    expect(server.requests('POST', VERIFY)).toHaveLength(0);\n    expect(server.writes()[index]!.body).toEqual({ expected_version: 7 + index });\n  }\n  expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);\n  expect(server.writes().every((request) => !request.headers.has('X-Step-Up-Token'))).toBe(true);\n  expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);\n}, 40_000);",
+      "mutation": [
+        {
+          "mutant": "the admin sources of the base (e79ae8efb: menu entry without config.risk, step-up dialog in the rule list) under the changed test: the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-31 in headless system Chrome (the pinned Chromium build is not installed here): red without the implementation, green with it."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "b37e116327c70c5499856972438608247e8d8577",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
