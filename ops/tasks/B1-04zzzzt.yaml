@@ -52,6 +52,23 @@ paths:
 test_paths:
   - 'test/spec/orders/taobao-order-scenes/**'
   - 'test/spec/linking/taobao-duplicate-verified/**'
+# 下面三条的预期变化由负责人 2026-12-31 在对话里确认（「同意改这两条」：自动同步一条、手动同步一条，后者含 taobao 与 pdd 两行）。
+modify_existing:
+  - file: 'test/spec/orders/taobao-sync/schedule.test.ts'
+    test: '[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经真实淘宝适配器取单、交归因流水线、推进水位'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '同一时间窗按 orderScenes 先 2 后 1 各取一遍：请求数由 1 改 2，并断言场景依次为 2、1；流水线收到的行相应为两次。水位仍只推进一次，其余断言不变。'
+  - file: 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
+    test: '[AC-B1-08zzm#10] taobao 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '同一时间窗按 orderScenes 先 2 后 1 各取一遍：两个窗共 4 次请求，每窗两次且起止相同，场景依次为 2、1；收进起点、保留终点和余窗的断言不变。'
+  - file: 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
+    test: '[AC-B1-08zzm#10] pdd 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '与 taobao 同一个 it.each 测试体，只因测试体改动而列出；拼多多的预期不变，仍是每窗一次、共 2 次请求。'
 impl: claude
 tester: codex
 accept:
