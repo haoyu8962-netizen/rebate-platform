@@ -246,7 +246,12 @@ it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.ris
     { isSuper: false, permissions: ['config.risk'] },
     true,
   );
+  await waitFor(() => expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeNull());
+  const sidebar = within(screen.getByRole('navigation', { name: '主导航' }));
+  expect(sidebar.queryByRole('link', { name: '风控' })?.getAttribute('href')).toBe('/risk');
+  await loaded();
   await settled(configOnly.server);
-  expect(screen.queryByRole('link', { name: '风控' })).toBeNull();
-  expect(configOnly.server.requests('GET', LIST)).toEqual([]);
+  expect(within(mainElement()).queryByRole('table')).not.toBeNull();
+  expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);
+  expect(configOnly.server.requests('GET', LIST)).toHaveLength(1);
 });
