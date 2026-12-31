@@ -1,4 +1,4 @@
-import { on } from '@couli/bridge-sdk';
+import { call, has, on } from '@couli/bridge-sdk';
 import { bridge } from '@couli/contracts-ts';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -86,6 +86,33 @@ function NavBarSync({ router }: { router: AppRouter }): null {
 }
 
 /**
+ * Grey-out switch (F-CFG-05) for every page of this entry: ui.grayscale of /v1/config is read once
+ * per shell, since native opens each H5 page in a new container. Only a literal true greys the
+ * document (index.css); a failed or malformed answer ends in the catch and leaves it in colour.
+ */
+function GrayscaleSync(): null {
+  useEffect(() => {
+    const getConfig = has('app.getConfig');
+    if (getConfig === null) return undefined;
+    const root = document.documentElement;
+    let mounted = true;
+    call(getConfig, { keys: ['features'] })
+      .then(({ values }) => {
+        const features = values['features'] as { flags?: Record<string, unknown> };
+        if (mounted && features.flags?.['ui.grayscale'] === true) {
+          root.setAttribute('data-grayscale', 'true');
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+      root.removeAttribute('data-grayscale');
+    };
+  }, []);
+  return null;
+}
+
+/**
  * Query provider, App API provider and React Router (lazy route modules), without an H5 title
  * bar (native draws the title, set through ui.setNavBar). One API client per shell; it is null without bridge, app.getEnv, base URL or brand, and
  * pages then read null from useApi() and send nothing.
@@ -97,6 +124,7 @@ export function createAppShell(): ReactElement {
   return createQueryProvider(
     <ApiProvider api={api}>
       <NavBarSync router={router} />
+      <GrayscaleSync />
       <AccountScope router={router} api={api} client={client} />
     </ApiProvider>,
     client,
