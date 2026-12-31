@@ -1,0 +1,36 @@
+id: F1-18d
+repo: rebate-platform
+title: 'F1-18d：专题页 H5 按站内域名白名单校验 WebPage 地址——白名单外的条目不显示并上报一次，同区块其他条目照常'
+type: impl
+# F1-18b（#1485）留下的缺口。BR-TEXT-30 要求客户端渲染前按 bridge_origins 再校验一次；页面现在只查路由表、since 与 https，
+#   白名单外的 https 地址会显示，靠服务端保存时校验和原生打开时拦截（读 iOS、安卓代码得出，没有真机验证，鸿蒙只读到同样的规则注释）。
+# 白名单从哪读（2026-12-31 查过）：用 GET /v1/config 的 bridge_origins.jws。H5 免登录就能请求（shared/api/anonymous.ts 已列），不改契约，三端不用配合。
+#   不走桥：三端的 app.getConfig 都不把 bridge_origins 给 H5，iOS 有测试钉住。
+# 要在本单定下、写进 PR 说明的两点：
+#   ① 验签。契约 ConfigBridgeOrigins 写客户端先验签再用，H5 没有随包公钥。这里只用来多藏条目，放行仍由原生验签后判断；能否只解载荷不验签，须让评审方明确确认。
+#   ② 读不到或解不出时怎么算。建议只认页面自己的源（契约保证白名单含 h5_base_url 的源），不要退回「https 就显示」。
+# 判定同服务端 page-sections-check.ts：规范化后的源逐字相等，端口不同也算不同。
+# 验收成对写「同协议、不同 origin」：白名单内显示；白名单外不显示，且只上报一次 sdui_card_error。
+# 冻结用例：h5-custom-page 的 fakeServer 对 /v1/config 回 404，#12、#15、#62、#63 把 https://h5.example.com 当合格地址，要给夹具补白名单应答；
+#   #10 断言总共只有两个请求，所以页面里有 WebPage 条目时才读配置。实际要改哪些，随实现 PR 登记 modify_existing。
+# 体积：上限 148480 字节 gzip，F1-18b 合入前 custom 只余 845、earnings 余 794。先量再写，代码留在 custom 路由块里，超限改写法、不调阈值。
+# 不做：其他路由的参数校验、首页等原生页面、桥的配置白名单。
+# 严格档（跳转目标的放行范围）：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-TEXT-30]
+refs_hash:
+  BR-TEXT-30: babc5180aaa0
+deps: [F1-18b]
+paths:
+  - 'apps/h5/src/entries/app/pages/custom/**'
+test_paths:
+  - 'test/spec/frontend/h5-custom-page-origins/**' # 新目录
+  - 'test/spec/frontend/h5-custom-page/**'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/h5-custom-page-origins/**'
+  - 'test/spec/frontend/h5-custom-page/**'
+  - 'test/spec/frontend/h5-image/**'
+  - 'test/spec/frontend/h5-retry-bundle/**'
+status: todo
