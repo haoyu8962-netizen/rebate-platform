@@ -71,13 +71,16 @@ it('[AC-B1-04zzzzt#21] 淘宝 live 用注入的数据库和字段加密服务读
         { token: DB, optional: true },
         { token: FIELD_CRYPTO, optional: true },
       ]);
-      source.useFactory(connection, fieldCrypto);
       forRoot.mockReturnValueOnce(module);
       observed.constructor.mockClear();
       await startUnion(configured(file), endpoints('live'));
       const read = observed.constructor.mock.calls[0]?.[0].siteSession;
       expect(read).toBeTypeOf('function');
-      expect(await read!({ appId, unionAccountId: account.id })).toBe(expected);
+      // 注册表先创建，同一个读取器要能看到随后注入的依赖。
+      const request = { appId, unionAccountId: account.id };
+      expect(await read!(request)).toBeNull();
+      source.useFactory(connection, fieldCrypto);
+      expect(await read!(request)).toBe(expected);
     }
   } finally {
     vi.restoreAllMocks();
