@@ -64,4 +64,5 @@ accept:
   - 'test/spec/platform/export-store/**'
   - 'test/spec/platform/media-oss/**'
   - 'test/spec/orders/rights-import-task/import-store.test.ts'
-status: todo
+status: done
+pr: 1465
