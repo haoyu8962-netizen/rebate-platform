@@ -230,11 +230,14 @@ async function liveWatch() {
     vi.unstubAllGlobals();
   });
   const start = () => {
-    const runtime = payoutRuntime(f);
+    const runtime: ReturnType<typeof payoutRuntime> & {
+      startBalanceWatch?: () => ReturnType<typeof startBalanceWatch>;
+    } = payoutRuntime(f);
+    expect(typeof runtime.startBalanceWatch).toBe('function');
     const { credentials } = fixture().options;
     const { channels } = runtime.start({ mode: 'live', credentials, payerUserId: PAYER });
     const query = vi.spyOn(channels.alipay!, 'availableBalance');
-    return { query, worker: runtime.startBalanceWatch() };
+    return { query, worker: runtime.startBalanceWatch!() };
   };
   const rows = (appId: string) => readings(appId, isolated.observer);
   return { f, send, start, rows };
