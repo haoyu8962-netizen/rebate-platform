@@ -12,6 +12,7 @@ import { enterManualUnknown, expireOnManualRetry } from '../admin-step-up-tiers/
 import { BASE_URL, LIST } from '../admin-withdrawals/fixtures.ts';
 import {
   GRANTS,
+  MANUAL,
   approvedRows,
   dialogs,
   main,
