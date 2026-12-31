@@ -256,7 +256,7 @@ it('dispatch: preflight in order, background launch, pid recorded', LONG, () => 
 });
 
 it('dispatch: an open failure breaker stops the task with exit 3 and says why', LONG, () => {
-  // 规划/11 §2.5: 10 calls per task, or 3 calls in a row without output (state.ts bump-attempt).
+  // 规划/11 §2.5: 3 calls in a row without output (state.ts bump-attempt).
   const why = `${TASK}: 连续 3 次调用没有产出（规划/11 §2.5）；停止该任务并报告`;
   const fx = fixture('dispatch-breaker', {
     state: [

@@ -6,9 +6,9 @@
 // The owner said on 2026-10-02 that the Codex quota is unlimited and that no pointless limit is
 // to be set (ops/approvals.yaml id 15). This file is therefore telemetry: nothing reads it to
 // decide whether a call may run, a failed `record` is only a warning in codex-run.sh, and a
-// damaged line is skipped. There is no weekly-quota estimate, no tier and no daily call cap.
-// The protections against failures (round limits, the per-task call cap, the consecutive
-// no-output breaker) live in tools/ops/state.ts and are computed from the run directory.
+// damaged line is skipped. There is no weekly-quota estimate, no tier and no call cap, per day
+// or per task. The protections against failures (round limits, the consecutive no-output breaker)
+// live in tools/ops/state.ts and are computed from the run directory.
 //
 // The ledger is append-only: couli-runs/usage.jsonl, one JSON object per line with exactly the
 // fields of `CallLine`. Lines written by the old quota gate (`weekly_used_percent`) are ignored.
