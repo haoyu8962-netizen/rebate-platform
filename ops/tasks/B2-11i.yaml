@@ -11,7 +11,7 @@ type: impl
 # 不改：判定 ①–⑬、水位规则、EXECUTE 与转账步骤、只查不重提。
 refs: [BR-WDR-30, BR-WDR-08, BR-WDR-12, BR-WDR-14]
 refs_hash:
-  BR-WDR-30: 39b3aa2843eb
+  BR-WDR-30: de85e2fb29af
   BR-WDR-08: b6de1632a6b9
   BR-WDR-12: dbac2b5347c5
   BR-WDR-14: 6328f3cda2e6
