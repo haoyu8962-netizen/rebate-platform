@@ -65,6 +65,8 @@ export interface EditorViewProps {
   readonly busy: boolean;
   readonly switching: boolean;
   readonly notice: ReactNode;
+  /** Reads the page again; the editor text is kept. */
+  readonly onReload: () => void;
   readonly onSelectPage: (key: string) => void;
   readonly onText: (text: string) => void;
   readonly onNewPage: () => void;
@@ -186,7 +188,12 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
       {state}
       {props.notice}
       {isCustomPage(props.pageKey) && !props.switching ? (
-        <CustomPageCard address={props.address} unread={props.addressUnread} />
+        <CustomPageCard
+          address={props.address}
+          unread={props.addressUnread}
+          busy={props.busy}
+          onReload={props.onReload}
+        />
       ) : null}
       {props.preview === null ? null : (
         <PreviewCard preview={props.preview} dirty={props.dirty} onClose={props.onClosePreview} />

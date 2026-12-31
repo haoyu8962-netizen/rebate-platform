@@ -593,6 +593,12 @@ it('[AC-F1-18c#23] 标签是空列表或全是空白时在表单里拦下并说�
   expect(onFill).not.toHaveBeenCalled();
 });
 
+/** The reload button of the notice; the address card has its own. */
+const noticeReload = () =>
+  within(
+    screen.getByText(new RegExp(t.errors.rereadFailed)).closest<HTMLElement>('[role="alert"]')!,
+  ).getByRole<HTMLButtonElement>('button', { name: t.actions.reload });
+
 it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败：地址卡说明已保存但没读到，重读后显示地址；切走后仍在页面下拉里', async () => {
   await openPage();
   await submitName('autumn');
@@ -602,18 +608,18 @@ it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败：地址卡说�
     return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
   };
   await save(1);
-  const reload = await screen.findByRole('button', { name: t.actions.reload });
+  await screen.findAllByRole('button', { name: t.actions.reload });
   expect(screen.getByText(t.customPage.unread)).toBeTruthy();
   expect(screen.queryByText(t.customPage.unsaved)).toBeNull();
   // A failed second read changes nothing.
-  await press(reload);
-  await waitFor(() => expect(button(t.actions.reload).disabled).toBe(false));
+  await press(noticeReload());
+  await waitFor(() => expect(noticeReload().disabled).toBe(false));
   expect(screen.getByText(t.customPage.unread)).toBeTruthy();
   down = false;
   expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));
 
   saved = { ...saved, [PAGE_KEY]: { sections: [], detail: { h5_url: ADDRESS } } };
-  await press(button(t.actions.reload));
+  await press(noticeReload());
   expect(await screen.findByText(ADDRESS)).toBeTruthy();
   expect(screen.queryByText(t.customPage.unread)).toBeNull();
 
@@ -672,7 +678,7 @@ it.each([
       });
     };
     expect((await save(1)).body['expected_revision']).toBe(before);
-    await screen.findByRole('button', { name: t.actions.reload });
+    await screen.findAllByRole('button', { name: t.actions.reload });
     expect(screen.queryByText(t.empty)).toBeNull();
     expect(screen.queryByText(new RegExp(t.neverSaved))).toBeNull();
     expect(screen.getByText(/ops-editor 2026-12-02 10:00:00/)).toBeTruthy();
@@ -700,7 +706,7 @@ it('[AC-F1-18c#29] 新专题页保存后没读到最新状态，期间别人又�
     return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
   };
   expect((await save(1)).body['expected_revision']).toBe(0);
-  await screen.findByRole('button', { name: t.actions.reload });
+  await screen.findAllByRole('button', { name: t.actions.reload });
   await waitFor(() => expect(button(t.actions.save).disabled).toBe(false));
 
   const mine = JSON.stringify([{ id: 'mine', type: 'banner' }]);
@@ -748,3 +754,65 @@ it('[AC-F1-18c#28] 页面下拉的选项悬停能看到完整标识', async () =
   await pageChoices();
   expect(screen.getByTitle(long).textContent).toBe(long);
 });
+
+it('[AC-F1-18c#30] 新专题页已保存但地址没读到：打开发布弹窗再取消后，地址卡上的【重新读取】仍在，读取中不可点，读到后显示地址', async () => {
+  await openPage();
+  await submitName('autumn');
+  await waitFor(() => expect(editor().value).toBe('[]'));
+  onWrite = () => {
+    down = true;
+    return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
+  };
+  await save(1);
+  await waitFor(() => expect(button(t.actions.publish).disabled).toBe(false));
+  await press(button(t.actions.publish));
+  const dialog = await screen.findByRole('dialog');
+  await press(within(dialog).getByRole('button', { name: t.actions.cancel }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // The notice went when the dialog opened: the only button left is the one of the card.
+  expect(screen.queryByText(new RegExp(t.errors.rereadFailed))).toBeNull();
+  expect(screen.getByText(t.customPage.unread)).toBeTruthy();
+
+  down = false;
+  saved = { ...saved, [PAGE_KEY]: { sections: [], detail: { h5_url: ADDRESS } } };
+  const reload = button(t.actions.reload);
+  fireEvent.click(reload);
+  expect(reload.disabled).toBe(true);
+  expect(await screen.findByText(ADDRESS)).toBeTruthy();
+  expect(screen.queryByText(t.customPage.unread)).toBeNull();
+  expect(screen.queryByRole('button', { name: t.actions.reload })).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+it.each<{ name: string; fail: () => Response }>([
+  {
+    name: '网络中断',
+    fail: () => {
+      throw new TypeError('Failed to fetch');
+    },
+  },
+  { name: '服务端 50000', fail: () => answer(null, 50000, 500) },
+])(
+  '[AC-F1-18c#31] 新专题页保存结果未知（$name）且重新读取失败：不自动重发，编辑内容还在，再保存仍带修订号 0',
+  async ({ fail }) => {
+    await openPage();
+    await submitName('autumn');
+    await waitFor(() => expect(editor().value).toBe('[]'));
+    const mine = [{ id: 'mine', type: 'banner' }];
+    const text = JSON.stringify(mine);
+    await type(editor(), text);
+    onWrite = () => {
+      down = true;
+      return fail();
+    };
+    expect((await save(1)).body).toEqual({ sections: mine, expected_revision: 0 });
+    expect(await screen.findByText(`${t.errors.unknown} ${t.errors.rereadFailed}`)).toBeTruthy();
+    await waitFor(() => expect(button(t.actions.save).disabled).toBe(false));
+    expect(writes).toHaveLength(1);
+    expect(editor().value).toBe(text);
+    // Not known to be saved: the card does not say so.
+    expect(screen.queryByText(t.customPage.unread)).toBeNull();
+
+    expect((await save(2)).body).toEqual({ sections: mine, expected_revision: 0 });
+  },
+);

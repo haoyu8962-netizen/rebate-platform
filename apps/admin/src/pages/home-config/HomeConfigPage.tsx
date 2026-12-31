@@ -747,6 +747,7 @@ export function HomeConfigPage({
           page={page}
           address={address}
           addressUnread={addressUnread}
+          onReload={reloadNow}
           latest={latest}
           text={text}
           textRef={textArea}
