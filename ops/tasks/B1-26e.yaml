@@ -1,0 +1,22 @@
+id: B1-26e
+repo: rebate-platform
+title: 'B1-26e：监控账号补上业务库的连接授权，生产手册写入 2026-12-31 整套重装的结果；不碰生产'
+type: impl
+# 起因：B1-26d 合并后在内网测试机的隔离节点照手册整套重装，发现 init-node.sh 收回了业务库对 PUBLIC 的 CONNECT，监控账号 dbuser_monitor 没有补回，采集器每 10 秒报一次错，图表看不到各表大小。
+# 做：init-node.sh 只给 dbuser_monitor 补 CONNECT，不给任何表的读权限；手册 §6、§8 更新。
+# 负责人 2026-12-31 在正式环境部署的会话选「修好并更新手册：补授权和测试，试跑结果写进手册，GPT‑6.3 轻度评审后开 PR，不合并」。
+# 规则测试由写实现的 Claude 会话写，由 Codex（GPT-6.3 轻度）评审时一并核对，沿用负责人 2026-12-27 对这组部署脚本的决定（先例 B1-26d）；tester 栏按台账格式写 codex，指评审核对的一方。
+# 只有代码和手册；不连生产，不在那台机器上执行任何操作。
+refs: [BR-WDR-13]
+refs_hash:
+  BR-WDR-13: fb71b383dbfb
+deps: []
+paths:
+  - 'infra/prod/init-node.sh'
+  - 'infra/prod/README.md'
+test_paths:
+  - 'test/spec/infra/prod/monitor-login.test.ts'
+impl: claude
+tester: codex
+accept: ['pnpm verify:fast', 'test/spec/infra/prod/**']
+status: done
