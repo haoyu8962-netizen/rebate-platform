@@ -4,6 +4,7 @@
 import { Button, Flex, Form, Input, Modal, Typography, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { exportsTexts } from '../../texts/exports.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -17,6 +18,7 @@ export interface ReasonModalProps {
 
 export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactElement {
   const { token } = theme.useToken();
+  const waived = useStepUpWaived();
   const reasonId = useId();
   const errorId = useId();
   const [reason, setReason] = useState('');
@@ -43,13 +45,13 @@ export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactEle
         <Flex justify="end" gap={8}>
           <Button onClick={onCancel}>{t.cancel}</Button>
           <Button type="primary" onClick={confirm}>
-            {t.submit}
+            {waived ? t.submitWaived : t.submit}
           </Button>
         </Flex>
       }
     >
       <Flex vertical gap={16}>
-        <Typography.Text>{t.note}</Typography.Text>
+        <Typography.Text>{waived ? t.noteWaived : t.note}</Typography.Text>
         <Form layout="vertical" component="div">
           {/* The character count sits below the box: one line of room keeps it clear of the footer. */}
           <Form.Item

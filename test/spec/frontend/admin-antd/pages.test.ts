@@ -47,10 +47,10 @@ it('[AC-F1-06p-PAGES#2] 权限加载失败用 antd 反馈组件和重试按钮',
 
 it('[AC-F1-06p-PAGES#3] 尚未接入页面用 antd 反馈组件呈现', async () => {
   mount({ initialRoute: { menuId: 'reports' } });
-  await waitFor(() =>
-    expect(screen.queryByText('该页面尚未接入，接入后在这里显示。')).not.toBeNull(),
-  );
+  // F1-08gb: 报表 is a real page; the two boards still missing are what it says is to come.
+  const notice = '转链与成交漏斗、Agent 看板尚未接入。';
+  await waitFor(() => expect(screen.queryByText(notice)).not.toBeNull());
   const main = within(screen.getByRole('main'));
-  expect(main.getByText('该页面尚未接入，接入后在这里显示。').closest(feedback)).not.toBeNull();
+  expect(main.getByText(notice).closest(feedback)).not.toBeNull();
   for (const button of main.queryAllByRole('button')) expect(button.matches('.ant-btn')).toBe(true);
 });

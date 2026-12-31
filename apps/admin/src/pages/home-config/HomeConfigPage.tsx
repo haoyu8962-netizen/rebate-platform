@@ -5,8 +5,8 @@
 // `expected_revision` as last read; one write at a time, and after it the detail is read again so
 // the next write uses the new revision. 20902 → re-read, the editor text is kept, nothing is
 // resent; an unknown result (network, unreadable answer, 5xxxx) is reported and re-read, never
-// resent; 20001 lists `data.fields` path by path; a refusal leaves the dialog open
-// with the reason. All requests go through the data provider.
+// resent; 20001 lists `data.fields` path by path, those in sections also in words; a refusal
+// leaves the dialog open with the reason. All requests go through the data provider.
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Input, Modal, message, theme, type GetRef } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
@@ -21,7 +21,6 @@ import { CAMPAIGNS_PATH } from '../campaigns/index.ts';
 import { EditorView } from './EditorView.tsx';
 import { HistoryView, type VersionDetailState, type VersionsState } from './HistoryView.tsx';
 import { CancelScheduleModal, ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
-import { PopupAssetDialog } from './PopupAssetDialog.tsx';
 import {
   LIST_PAGE_SIZE,
   LIST_URL,
@@ -51,6 +50,9 @@ import {
   type VersionList,
   type VersionSummary,
 } from './model.ts';
+import { SearchWordsView } from './search-words/index.ts';
+import { SLOT_PAGES, positionOf } from './slots/slots.ts';
+import { useSlots } from './slots/useSlots.tsx';
 
 export interface HomeConfigPageProps {
   readonly access: AccessControl;
@@ -85,6 +87,8 @@ interface Notice {
   readonly type: 'error' | 'warning' | 'info';
   readonly text: string;
   readonly fields?: readonly string[];
+  /** Where each of `fields` stands, in words. */
+  readonly positions?: Readonly<Record<string, string>>;
   readonly reload?: boolean;
 }
 
@@ -133,11 +137,12 @@ export function HomeConfigPage({
   const [blocksStale, setBlocksStale] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
-  const [view, setView] = useState<'editor' | 'history'>('editor');
+  const [view, setView] = useState<'editor' | 'history' | 'searchWords'>('editor');
   const [versions, setVersions] = useState<VersionsState>(EMPTY_VERSIONS);
   const [detail, setDetail] = useState<VersionDetailState | null>(null);
   const [dialog, setDialog] = useState<Dialog>();
-  const [assetOpen, setAssetOpen] = useState(false);
+  /** Paths the last save was refused for, while they still point into the text. */
+  const [refusedPaths, setRefusedPaths] = useState<readonly string[]>([]);
   const [writing, setWritingState] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   /** Why the server refused the write of the open dialog. */
@@ -218,23 +223,28 @@ export function HomeConfigPage({
         const loadedText = sectionsText(state.latest?.sections ?? []);
         applyText(loadedText);
         setBaseline(loadedText);
+        setRefusedPaths([]);
         setBasedOn(state.latest?.version ?? null);
       }
     },
     [applyText],
   );
 
-  /** The page list, the chosen page (preferred if listed, else home, else the first) and it. */
+  /**
+   * The page list, the chosen page (preferred if listed or a slot page not saved yet, else home,
+   * else the first) and it.
+   */
   const fetchAll = useCallback(
     async (
       preferred: string | undefined,
     ): Promise<{ keys: string[]; key: string; state: PageState }> => {
       const list = await readList();
       const keys = list.map((entry) => entry.page_key);
+      const known = [...keys, ...SLOT_PAGES];
       const key =
-        preferred !== undefined && keys.includes(preferred) ? preferred : defaultPageKey(list);
+        preferred !== undefined && known.includes(preferred) ? preferred : defaultPageKey(list);
       const state = await readPage(key);
-      return { keys: keys.includes(key) ? keys : [key, ...keys], key, state };
+      return { keys, key, state };
     },
     [readList, readPage],
   );
@@ -409,6 +419,8 @@ export function HomeConfigPage({
     setWriting(true);
     setNotice(undefined);
     setRefusal(undefined);
+    toast.destroy('done');
+    if (op.kind === 'save') setRefusedPaths([]);
     try {
       let result: unknown;
       if (op.kind === 'save') {
@@ -491,10 +503,19 @@ export function HomeConfigPage({
           setNotice({ type: 'error', text: `${reason} ${t.errors.rereadFailed}`, reload: true });
       } else if (code === 20001) {
         const fields = fieldsOf(cause);
+        const sent = op.kind === 'save' ? op.sections : [];
+        if (op.kind === 'save') setRefusedPaths(fields);
         refuse(
           fields.length === 0
             ? { type: 'error', text: t.errors.invalidNoFields }
-            : { type: 'error', text: t.errors.invalid, fields },
+            : {
+                type: 'error',
+                text: t.errors.invalid,
+                fields,
+                positions: Object.fromEntries(
+                  fields.map((field) => [field, positionOf(field, key, sent)]),
+                ),
+              },
         );
       } else if (code === 42901) {
         refuse({ type: 'error', text: t.errors.rateLimited });
@@ -538,6 +559,12 @@ export function HomeConfigPage({
     void loadVersions(pageKey, 1);
   };
 
+  const openSearchWords = () => {
+    if (writingRef.current) return;
+    setNotice(undefined);
+    setView('searchWords');
+  };
+
   const viewVersion = (version: number) => {
     const sequence = ++detailSequence.current;
     setDetail({ version, status: 'loading' });
@@ -555,6 +582,20 @@ export function HomeConfigPage({
 
   // 营销活动 is a subpage of this menu (same permission point); unsaved text is asked about first.
   const openCampaigns = () => guardLeave(() => void navigate(CAMPAIGNS_PATH));
+
+  const slots = useSlots({
+    pageKey,
+    text,
+    disabled: writing || switching,
+    refused: refusedPaths,
+    onOpen: () => toast.destroy('done'),
+    onApply: (next, refused) => {
+      setTextError(undefined);
+      applyText(next);
+      setRefusedPaths(refused);
+      void toast.success({ key: 'done', content: t.slots.applied });
+    },
+  });
 
   const noticeNode =
     notice === undefined ? null : (
@@ -675,7 +716,7 @@ export function HomeConfigPage({
       {toastHolder}
       {view === 'editor' ? (
         <EditorView
-          pageKeys={pageKeys}
+          pageKeys={[...new Set([...pageKeys, ...SLOT_PAGES])]}
           pageKey={pageKey}
           page={page}
           latest={latest}
@@ -693,6 +734,8 @@ export function HomeConfigPage({
           onSelectPage={selectPage}
           onText={(next) => {
             setTextError(undefined);
+            // Which sections the refused paths meant is unknown once the text is edited by hand.
+            setRefusedPaths([]);
             applyText(next);
           }}
           onSave={save}
@@ -707,11 +750,13 @@ export function HomeConfigPage({
           onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
           onCampaigns={openCampaigns}
+          onSearchWords={openSearchWords}
           onCancelSchedule={cancelSchedule}
-          onPopupAsset={() => {
-            if (!writingRef.current) setAssetOpen(true);
-          }}
+          blockActions={slots.rowActions}
+          addBlock={slots.add}
         />
+      ) : view === 'searchWords' ? (
+        <SearchWordsView onBack={() => setView('editor')} />
       ) : (
         <HistoryView
           pageKey={pageKey}
@@ -741,18 +786,7 @@ export function HomeConfigPage({
         />
       )}
       {modal}
-      {assetOpen ? (
-        <PopupAssetDialog
-          text={text}
-          onClose={() => setAssetOpen(false)}
-          onInsert={(next) => {
-            setAssetOpen(false);
-            setTextError(undefined);
-            applyText(next);
-            void toast.success(t.popupAsset.inserted);
-          }}
-        />
-      ) : null}
+      {slots.drawer}
     </>
   );
 }
@@ -781,6 +815,7 @@ function NoticeBar({
             {notice.fields.map((field) => (
               <li key={field}>
                 {Object.hasOwn(t.errors.fields, field) ? t.errors.fields[field] : field}
+                {notice.positions?.[field]}
               </li>
             ))}
           </ul>

@@ -338,7 +338,7 @@ export function AppVersionEditor({
         setStepUp({
           tier: stepUpTier(cause),
           details: [t.editor.stepUpAgain],
-          run: (next) => void put(body, next, true),
+          run: (next) => void put(body, next, next !== ''),
         });
         return;
       }
@@ -397,7 +397,8 @@ export function AppVersionEditor({
           ),
           t.editor.stepUpImpact(body.min_supported_version ?? t.dash),
         ],
-        run: (token) => void put(body, token, true),
+        // Empty: step-up was waived, no code was asked; a 10003 then still asks for one.
+        run: (token) => void put(body, token, token !== ''),
       });
       return;
     }

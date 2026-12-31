@@ -872,6 +872,7 @@ function ConfigItems({ access }: ConfigCenterPageProps): ReactElement {
         onSubmit={verifyCode}
         onClose={cancel}
         onVerified={onVerified}
+        confirmed={pending?.again === false}
       />
     </Flex>
   );

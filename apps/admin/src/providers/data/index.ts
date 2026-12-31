@@ -76,6 +76,14 @@ export function isBackgroundRequest(init: RequestInit | undefined): boolean {
   return init !== undefined && backgroundInits.has(init);
 }
 
+/** The admin token each failed request was sent with (null: none); by identity, as above. */
+const errorTokens = new WeakMap<AdminApiError, string | null>();
+
+/** The admin token the failed request carried, so a late answer can be told from a current one. */
+export function tokenOfError(error: AdminApiError): string | null {
+  return errorTokens.get(error) ?? null;
+}
+
 /** Retry-After default for 42901 when the header is missing or unreadable (error-codes.yaml). */
 const DEFAULT_RETRY_AFTER_SECONDS = 5;
 const RATE_LIMITED_CODE = 42901;
@@ -136,6 +144,11 @@ export type AdminDataProvider = Omit<DataProvider, 'getList' | 'custom'> & {
 };
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+/** One call of the provider: which token its request went out with. */
+interface Attempt {
+  token: string | null;
+}
 
 interface AdminRequest {
   readonly url: URL;
@@ -272,9 +285,10 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
     return resolveUrl(`${API_PREFIX}/${segments.join('/')}${suffix}`);
   }
 
-  async function send(request: AdminRequest): Promise<unknown> {
+  async function send(request: AdminRequest, attempt: Attempt): Promise<unknown> {
     const headers = new Headers({ Accept: 'application/json' });
     const token = options.getToken();
+    attempt.token = token;
     if (token !== null && token !== '') headers.set('Authorization', `Bearer ${token}`);
     const stepUpToken = stepUpTokenOf(request.meta);
     if (stepUpToken !== undefined) headers.set('X-Step-Up-Token', stepUpToken);
@@ -399,15 +413,17 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
   }
 
   /** Every failure (including requests rejected before sending) goes to onError exactly once. */
-  async function run<T>(work: () => Promise<T>): Promise<T> {
+  async function run<T>(work: (attempt: Attempt) => Promise<T>): Promise<T> {
+    const attempt: Attempt = { token: null };
     try {
-      return await work();
+      return await work(attempt);
     } catch (cause) {
       // Unexpected throws keep the original exception on `cause`; msg stays a key.
       const error =
         cause instanceof AdminApiError
           ? cause
           : requestError(LOCAL_MESSAGES.unexpected, null, cause);
+      errorTokens.set(error, attempt.token);
       try {
         options.onError(error);
       } catch {
@@ -428,7 +444,7 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
     getList<TData extends BaseRecord = BaseRecord>(
       params: Omit<GetListParams, 'pagination'> & { pagination?: AdminPagination },
     ): Promise<GetListResponse<TData>> {
-      return run(async () => {
+      return run(async (attempt) => {
         if ((params.filters?.length ?? 0) > 0 || (params.sorters?.length ?? 0) > 0) {
           throw requestError(LOCAL_MESSAGES.filtersUnsupported);
         }
@@ -447,7 +463,7 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
         );
         url.searchParams.set('page', String(page));
         url.searchParams.set('page_size', String(pageSize));
-        const data = await send({ url, method: 'GET', meta: params.meta });
+        const data = await send({ url, method: 'GET', meta: params.meta }, attempt);
         if (
           typeof data !== 'object' ||
           data === null ||
@@ -470,14 +486,13 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
     getOne<TData extends BaseRecord = BaseRecord>(
       params: GetOneParams,
     ): Promise<GetOneResponse<TData>> {
-      return run(async () => {
+      return run(async (attempt) => {
         const id = String(params.id);
         if (id === '') throw requestError(LOCAL_MESSAGES.missingId);
-        const data = await send({
-          url: resourceUrl(params.resource, id),
-          method: 'GET',
-          meta: params.meta,
-        });
+        const data = await send(
+          { url: resourceUrl(params.resource, id), method: 'GET', meta: params.meta },
+          attempt,
+        );
         return { data: data as TData };
       });
     },
@@ -485,14 +500,14 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
     custom<TData extends BaseRecord = BaseRecord, TQuery = unknown, TPayload = unknown>(
       params: CustomParams<TQuery, TPayload>,
     ): Promise<CustomResponse<TData>> {
-      return run(async () => {
+      return run(async (attempt) => {
         if ((params.filters?.length ?? 0) > 0 || (params.sorters?.length ?? 0) > 0) {
           throw requestError(LOCAL_MESSAGES.filtersUnsupported);
         }
         const url = resolveUrl(params.url);
         appendQuery(url, params.query);
         const method = params.method.toUpperCase() as HttpMethod;
-        const data = await send({ url, method, body: params.payload, meta: params.meta });
+        const data = await send({ url, method, body: params.payload, meta: params.meta }, attempt);
         return { data: data as TData };
       });
     },

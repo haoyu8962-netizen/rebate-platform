@@ -58,8 +58,9 @@ export function StateTag({ state }: { readonly state: DerivedState }): ReactElem
 
 export const indirectText = (enabled: boolean): string => (enabled ? t.on : t.off);
 
-/** Who published the version; a draft has no publisher yet. */
+/** Who published the version, by name (the id when the name is not known); a draft has none yet. */
 export function Publisher({ version }: { readonly version: Version }): ReactElement {
+  if (version.publisher_name) return <>{version.publisher_name}</>;
   if (version.publisher_id !== null) return <IdText value={version.publisher_id} />;
   return <>{version.status === 'draft' ? t.dash : t.seedAccount}</>;
 }

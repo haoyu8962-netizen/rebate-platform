@@ -359,6 +359,9 @@ export const withdrawalsTexts = {
     unknownTitle: '上次提交结果未知',
     unknownDescription:
       '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复录入），或【去列表核对】。',
+    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
+    unknownDescriptionWaived:
+      '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（按原内容再提交一次，不会重复录入），或【去列表核对】。',
     paid: '已录入',
     noResult: '服务端未返回该单的执行结果，请刷新后核对',
     skipped: {
@@ -408,8 +411,12 @@ export const withdrawalsTexts = {
     unknownTitle: '上次提交结果未知',
     executeUnknownDescription:
       '没有收到确定的结果，打款可能已经发起。可以【重试】（重新验证动态码后按原内容再提交一次，不会重复打款），或【刷新详情核对】。',
+    executeUnknownDescriptionWaived:
+      '没有收到确定的结果，打款可能已经发起。可以【重试】（按原内容再提交一次，不会重复打款），或【刷新详情核对】。',
     manualUnknownDescription:
       '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复录入），或【刷新详情核对】。',
+    manualUnknownDescriptionWaived:
+      '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（按原内容再提交一次，不会重复录入），或【刷新详情核对】。',
     refreshed: '详情已刷新，请以页面上的最新状态为准。',
   },
   /** 自动到账判定的执行受阻原因（详情「执行受阻」一栏的中文名；缺的显示编码）。 */
@@ -646,6 +653,8 @@ export const withdrawalsTexts = {
     unknownTitle: '上次提交结果未知',
     unknownDescription:
       '没有收到确定的结果，打款可能已经发起。所选单与提交内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复打款），或【去列表核对】。',
+    unknownDescriptionWaived:
+      '没有收到确定的结果，打款可能已经发起。所选单与提交内容已锁定：可以【重试】（按原内容再提交一次，不会重复打款），或【去列表核对】。',
     summary: (paying: number, left: number, unreviewed: number): string =>
       `进入打款 ${paying} 张，留在待执行 ${left} 张${
         unreviewed === 0 ? '' : `，未审核 ${unreviewed} 张`
@@ -849,6 +858,8 @@ export const withdrawalsTexts = {
     unknownTitle: '保存结果未知',
     unknown:
       '上次保存没有收到确定的回应，结果未知，可能已经生效。请【刷新核对】读取服务端的实际设置，或【原样重试】按原请求重新提交（需重新输入动态码）；不会自动重发。',
+    unknownWaived:
+      '上次保存没有收到确定的回应，结果未知，可能已经生效。请【刷新核对】读取服务端的实际设置，或【原样重试】按原请求重新提交；不会自动重发。',
     unknownRetry: '原样重试',
     unknownRecheck: '刷新核对',
     recheckFailed: '读取失败，结果仍未知，请稍后再点【刷新核对】',

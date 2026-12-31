@@ -53,6 +53,7 @@ import {
 import { CONSOLE_CLOCK } from './components/unknown-marker/index.ts';
 import { UnsavedProvider, useLeaveGuard } from './components/unsaved/index.ts';
 import { useFollowColorScheme } from './follow-color-scheme.ts';
+import { AccountDrawer, type OwnAccount } from './layout/AccountDrawer.tsx';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import {
   LoadFailedPage,
@@ -93,6 +94,7 @@ import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
 import { FundLedgerPage } from './pages/fund-ledger/index.ts';
 import { canReadFundLedger } from './pages/fund-ledger/FundLedgerPage.tsx';
+import { ReportsPage } from './pages/fund-report/index.ts';
 import { LedgerPage, canReadLedger } from './pages/ledger/index.ts';
 import { InviteRewardsPage } from './pages/invite-rewards/index.ts';
 import { HomeConfigPage } from './pages/home-config/index.ts';
@@ -158,6 +160,7 @@ import { payOrdersTexts } from './texts/pay-orders.ts';
 import { poolsTexts } from './texts/pools.ts';
 import { settleBillsTexts } from './texts/settle-bills.ts';
 import { shellTexts } from './texts/shell.ts';
+import { twoFactorTexts } from './texts/two-factor.ts';
 import { unionsTexts } from './texts/unions.ts';
 import { usersTexts } from './texts/users.ts';
 import { withdrawalsTexts } from './texts/withdrawals.ts';
@@ -189,6 +192,7 @@ const LEDGER_MENU_ID = 'ledger';
 const AGENT_TRACES_MENU_ID = 'agent-traces';
 /** The workbench card agent_report_overdue (/agent/reports?overdue=true): AI 助手记录, AI 举报 tab. */
 const AGENT_REPORTS_ROUTE = 'agent/reports';
+const REPORTS_MENU_ID = 'reports';
 const SETTLE_BILLS_MENU_ID = 'settle-bills';
 const ADJUSTMENTS_MENU_ID = 'adjustments';
 const RISK_MENU_ID = 'risk';
@@ -514,6 +518,7 @@ function LoginRoute({
   environment,
   router,
   signOutReason,
+  changedNote,
   onSwitchAccount,
   onComplete,
 }: {
@@ -521,6 +526,8 @@ function LoginRoute({
   readonly environment: AdminShellOptions['environment'];
   readonly router: NonNullable<AdminShellOptions['router']>;
   readonly signOutReason: SignOutReason | undefined;
+  /** The operator changed the own two-step verification, which signed out: said instead. */
+  readonly changedNote: string | undefined;
   readonly onSwitchAccount: () => void;
   readonly onComplete: (replaced: ReturnAddress | undefined) => void;
 }) {
@@ -539,8 +546,10 @@ function LoginRoute({
         environment={environment}
         onComplete={() => onComplete(replaced)}
         onSwitchAccount={onSwitchAccount}
+        passwordOnly={changedNote === twoFactorTexts.account.done.disable}
         signedOutNote={
-          signOutReason === undefined ? undefined : loginText(SIGNED_OUT_NOTE[signOutReason])
+          changedNote ??
+          (signOutReason === undefined ? undefined : loginText(SIGNED_OUT_NOTE[signOutReason]))
         }
       />
     </>
@@ -624,12 +633,13 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   }));
   const [state, setState] = useState<PermissionState>({ status: 'loading' });
   const [signedInAs, setSignedInAs] = useState<AdminShellOptions['account'] | undefined>(undefined);
+  // Own guard only: login two-step verification is off for the account.
+  const [twoFactorOff, setTwoFactorOff] = useState(false);
+  const [changedNote, setChangedNote] = useState<string | undefined>(undefined);
   // Own guard only: the account's id.
   const [adminId, setAdminId] = useState<string | undefined>(undefined);
   // Own guard only: the account's masked verification phone (null: none), read with the permissions.
   const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
-  // Own guard only: this account's step-up operations run without a code (local and test only).
-  const [stepUpWaived, setStepUpWaived] = useState(false);
   /** 本人没有绑定验证器：二次验证只用短信。 */
   const [totpUnbound, setTotpUnbound] = useState(false);
   const latestRequest = useRef(0);
@@ -641,6 +651,14 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     subscribe,
     () => auth === undefined || auth.getToken() !== null,
     () => auth === undefined,
+  );
+  // Only the app's own data provider hears the 10003 that ends a waiver: with another one every
+  // step-up dialog asks.
+  const waiver = options.dataProvider === undefined ? ownApi?.stepUpWaiver : undefined;
+  const stepUpWaived = useSyncExternalStore(
+    waiver?.subscribe ?? subscribeNothing,
+    () => waiver?.get() ?? false,
+    () => false,
   );
   const [entered, setEntered] = useState(authenticated);
   const [landing, setLanding] = useState(false);
@@ -661,7 +679,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
       const keep = () => {
         setSignedInAs({ username, displayName });
         setVerifyPhone(me.verifyPhoneMasked);
-        setStepUpWaived(me.stepUpWaived === true);
+        setTwoFactorOff(me.twoFactorOff === true);
         setTotpUnbound(me.totpUnbound === true);
         setAdminId(me.adminId);
       };
@@ -671,19 +689,23 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const account = signedInAs ?? options.account;
 
   // Each load (first render, 刷新权限) asks the provider again; only the latest answer counts.
-  const loadPermissions = useCallback(() => {
+  // Resolves to whether the answer was read.
+  const loadPermissions = useCallback((): Promise<boolean> => {
     latestRequest.current += 1;
     const request = latestRequest.current;
-    void readPermissions().then(
+    return readPermissions().then(
       ({ snapshot, keep }) => {
-        if (request !== latestRequest.current) return;
-        keep();
-        setState({ status: 'ready', snapshot });
+        if (request === latestRequest.current) {
+          keep();
+          setState({ status: 'ready', snapshot });
+        }
+        return true;
       },
       () => {
         // A failed refresh keeps the menus already shown; a failed first load shows a retry.
-        if (request !== latestRequest.current) return;
-        setState((previous) => (previous.status === 'ready' ? previous : { status: 'failed' }));
+        if (request === latestRequest.current)
+          setState((previous) => (previous.status === 'ready' ? previous : { status: 'failed' }));
+        return false;
       },
     );
   }, [readPermissions]);
@@ -695,16 +717,23 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     if (!signedIn) {
       setState({ status: 'loading' });
       setSignedInAs(undefined);
+      setTwoFactorOff(false);
       setVerifyPhone(undefined);
-      setStepUpWaived(false);
       setTotpUnbound(false);
       setAdminId(undefined);
       // 【退出】 before the landing was done: nothing to go back to any more.
       if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
     }
   }
+  // Said once: signed in again, a later end of the session has its own reason to show (the binding
+  // page still stands on the login page then).
+  const [wasAuthenticated, setWasAuthenticated] = useState(authenticated);
+  if (wasAuthenticated !== authenticated) {
+    setWasAuthenticated(authenticated);
+    if (authenticated) setChangedNote(undefined);
+  }
   useEffect(() => {
-    if (signedIn) loadPermissions();
+    if (signedIn) void loadPermissions();
     else latestRequest.current += 1;
   }, [signedIn, loadPermissions]);
 
@@ -713,6 +742,30 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     (): void | Promise<unknown> =>
       ownAuth !== undefined ? ownAuth.logout({}) : options.onLogout(),
     [ownAuth, options],
+  );
+
+  // The own account's drawer needs the app's own guard: it changes the account and signs out.
+  const ownAccount = useMemo<OwnAccount | undefined>(
+    () =>
+      ownAuth === undefined
+        ? undefined
+        : {
+            username: signedInAs?.username ?? '',
+            verifyPhone: verifyPhone ?? null,
+            twoFactorOff,
+            getToken: () => ownAuth.getToken(),
+            onChanged: (action, token) => {
+              const now = ownAuth.getToken();
+              // Somebody has signed in again since: that session is not touched.
+              if (now !== null && now !== token) return;
+              setChangedNote(twoFactorTexts.account.done[action]);
+              // The server has ended the session already: leave before a request finds out, and do
+              // not ask it to end the session again (that would only be answered 10001).
+              if (now !== null) void ownAuth.logout({ revoked: true });
+            },
+            onCheck: loadPermissions,
+          },
+    [ownAuth, signedInAs, verifyPhone, twoFactorOff, loadPermissions],
   );
 
   const access = useMemo(
@@ -749,6 +802,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                         <ShellFrame
                           options={options}
                           account={account}
+                          ownAccount={ownAccount}
                           adminId={adminId}
                           verifyPhone={verifyPhone}
                           onVerifyPhone={setVerifyPhone}
@@ -761,7 +815,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                             setLanding(false);
                             setReturnAddress(undefined);
                           }}
-                          onRefresh={loadPermissions}
+                          onRefresh={() => void loadPermissions()}
                           onLogout={onLogout}
                         />
                       </StepUpTotpUnboundContext>
@@ -776,7 +830,11 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                 environment={options.environment}
                 router={options.router ?? 'memory'}
                 signOutReason={signOutReason}
-                onSwitchAccount={forgetSignOutReason}
+                changedNote={changedNote}
+                onSwitchAccount={() => {
+                  setChangedNote(undefined);
+                  forgetSignOutReason();
+                }}
                 onComplete={(replaced) => {
                   // Opened at /login: an address still waiting for its landing (the session ended
                   // before the permissions were read) is kept.
@@ -799,6 +857,8 @@ interface ShellFrameProps {
   readonly access: AccessControl | undefined;
   readonly groups: readonly AdminMenuGroup[];
   readonly account: AdminShellOptions['account'];
+  /** Undefined without the app's own guard (preview): the name in the top bar is plain text. */
+  readonly ownAccount: OwnAccount | undefined;
   readonly adminId: string | undefined;
   /** Masked verification phone of the account; null: none registered, undefined: not known here. */
   readonly verifyPhone: string | null | undefined;
@@ -820,6 +880,7 @@ function ShellFrame({
   access,
   groups,
   account,
+  ownAccount,
   adminId,
   verifyPhone,
   onVerifyPhone,
@@ -834,6 +895,7 @@ function ShellFrame({
   const guardLeave = useLeaveGuard();
   // The scrolling content area: list pages keep their scroll position per history entry (X-1).
   const contentRef = useRef<HTMLElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   // The router may apply the navigation in a transition: landing ends only once the address is the
   // landing page, so the old address (/login) never renders and redirects home in the meantime.
@@ -1147,7 +1209,11 @@ function ShellFrame({
     } else if (match !== undefined && match.item.id === 'admins') {
       // Default page for the super-admin-only menu (the menu itself is hidden otherwise).
       content = (
-        <AdminsPage selfId={adminId} now={() => new Date((options.clock ?? CONSOLE_CLOCK).now())} />
+        <AdminsPage
+          selfId={adminId}
+          onOpenOwn={ownAccount === undefined ? undefined : () => setAccountOpen(true)}
+          now={() => new Date((options.clock ?? CONSOLE_CLOCK).now())}
+        />
       );
     } else if (match !== undefined && match.item.id === 'platform-icons') {
       content = <PlatformIconsPage />;
@@ -1231,6 +1297,9 @@ function ShellFrame({
           initialOverdue={agentReportsRoute && overdueOf(location.search)}
         />
       );
+    } else if (match !== undefined && match.item.id === REPORTS_MENU_ID) {
+      // 报表: open to every account; the fund figures need fund.view (without it nothing is sent).
+      content = <ReportsPage access={access} />;
     } else if (match !== undefined) {
       content = <PagePending title={match.item.label} />;
     } else if (menuId === 'users' && (snapshot.isSuper || snapshot.permissions.length > 0)) {
@@ -1331,9 +1400,19 @@ function ShellFrame({
             crumbs={crumbs}
             environment={options.environment}
             displayName={account.displayName}
-            accountActions={
-              verifyPhone === undefined
-                ? undefined
+            accountActions={[
+              // Without /me/permissions neither the account nor its state is known yet.
+              ...(ownAccount === undefined || state.status !== 'ready'
+                ? []
+                : [
+                    {
+                      key: 'account',
+                      label: twoFactorTexts.account.title,
+                      onClick: () => setAccountOpen(true),
+                    },
+                  ]),
+              ...(verifyPhone === undefined
+                ? []
                 : [
                     {
                       key: 'verify-phone',
@@ -1343,8 +1422,8 @@ function ShellFrame({
                           : adminsTexts.phone.changeAction,
                       onClick: () => setPhoneOpen(true),
                     },
-                  ]
-            }
+                  ]),
+            ]}
             onLogout={onLogout}
             onOpenHit={showSearch ? openHit : undefined}
           />
@@ -1369,6 +1448,13 @@ function ShellFrame({
           </ListMemoryProvider>
         </Layout>
       </Layout>
+      {ownAccount === undefined ? null : (
+        <AccountDrawer
+          open={accountOpen}
+          account={ownAccount}
+          onClose={() => setAccountOpen(false)}
+        />
+      )}
     </>
   );
 }

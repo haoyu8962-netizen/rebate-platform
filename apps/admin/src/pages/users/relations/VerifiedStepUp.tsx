@@ -14,9 +14,16 @@ export interface VerifiedStepUpProps {
   readonly write: Omit<VerifiedWrite<never>, 'start'>;
   readonly operation: string;
   readonly details: readonly string[];
+  /** StepUpModalProps.confirmed: the caller's own dialog has just confirmed it. */
+  readonly confirmed?: boolean;
 }
 
-export function VerifiedStepUp({ write, operation, details }: VerifiedStepUpProps): ReactElement {
+export function VerifiedStepUp({
+  write,
+  operation,
+  details,
+  confirmed = false,
+}: VerifiedStepUpProps): ReactElement {
   const phone = useStepUpPhone();
   const smsOnly = useStepUpSmsOnly();
   const sms = write.tier === 'sms';
@@ -42,6 +49,7 @@ export function VerifiedStepUp({ write, operation, details }: VerifiedStepUpProp
       onResend={write.sendSms}
       onClose={write.cancel}
       onVerified={write.onVerified}
+      confirmed={confirmed}
     />
   );
 }

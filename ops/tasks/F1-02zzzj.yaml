@@ -20,7 +20,7 @@ paths:
   - 'apps/api/src/modules/content/domain/{client-config-shapes,config-registry,config-registry.test,client-config,client-config.test}.ts'
   - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
   - 'apps/admin/src/texts/{config-center-names,config-center}.ts'
-  - 'apps/admin/src/pages/config-center/{model,model.test}.ts'
+  - 'apps/admin/src/pages/config-center/{model.ts,model.test.ts,BatchDrawer.tsx,drawers.test.tsx}'
 test_paths:
   - 'test/spec/content/config-ops-items/**' # 新目录
   - 'test/spec/content/config-items/read.int.test.ts'
@@ -87,4 +87,5 @@ accept:
   - 'test/spec/content/config-ops-items/**'
   - 'test/spec/content/config-items/**'
   - 'test/spec/content/config-settle/**'
-status: todo
+status: done
+pr: 1452

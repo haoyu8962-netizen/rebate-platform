@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { StepUpModal } from './StepUpModal.tsx';
 import type { StepUpModalProps, StepUpResult } from './types.ts';
+import { StepUpWaiverContext } from './waiver.ts';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，单条可能超过默认 5 秒；
 // 与 test 包 F1-06za 一致放宽到 15 秒（apps/admin 的 vitest 配置是保护路径，不在此改）。
@@ -380,4 +382,83 @@ it('[AC-ADMUI-SH5-UNIT#1] 核对中输入框锁定、按钮转圈且名称不变
   expect(input().disabled).toBe(false);
   expect(submit().classList.contains('ant-btn-loading')).toBe(false);
   expect(document.activeElement).toBe(input());
+});
+
+function waivable(waived: boolean, overrides: Partial<StepUpModalProps>): ReactElement {
+  return (
+    <StrictMode>
+      <StepUpWaiverContext value={waived}>
+        <StepUpModal {...props(overrides)} />
+      </StepUpWaiverContext>
+    </StrictMode>
+  );
+}
+
+it('免二次验证且调用方刚确认过：不显示弹窗，每次打开只放行一次（StrictMode 下也是），凭证为空', () => {
+  const onVerified = vi.fn();
+  const view = render(waivable(true, { onVerified, confirmed: true }));
+  expect(onVerified.mock.calls).toEqual([['']]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  view.rerender(waivable(true, { onVerified, confirmed: true }));
+  expect(onVerified).toHaveBeenCalledTimes(1);
+  view.rerender(waivable(true, { onVerified, confirmed: true, open: false }));
+  view.rerender(waivable(true, { onVerified, confirmed: true }));
+  expect(onVerified).toHaveBeenCalledTimes(2);
+});
+
+it('免二次验证但调用方没确认过：照样确认操作与说明，不要动态码，确认只放行一次', () => {
+  const onVerified = vi.fn();
+  const onClose = vi.fn();
+  const details = ['影响：全部用户'];
+  render(waivable(true, { onVerified, onClose, operation: '测试操作', details }));
+  const dialog = screen.getByRole('dialog', { name: stepUpTexts.waived.title });
+  expect(dialog.textContent).toContain('测试操作');
+  expect(dialog.textContent).toContain('影响：全部用户');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(document.activeElement?.textContent).toBe(stepUpTexts.waived.title);
+  expect(onVerified).not.toHaveBeenCalled();
+  const confirm = screen.getByRole('button', { name: stepUpTexts.waived.submit });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(onVerified.mock.calls).toEqual([['']]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+for (const [way, leave] of [
+  ['取消', () => fireEvent.click(screen.getByRole('button', { name: stepUpTexts.cancel }))],
+  ['关闭', () => fireEvent.click(screen.getByRole('button', { name: stepUpTexts.close }))],
+  ['Esc', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
+] as const) {
+  it(`免二次验证的确认框【${way}】不放行`, () => {
+    const onVerified = vi.fn();
+    const onClose = vi.fn();
+    render(waivable(true, { onVerified, onClose }));
+    leave();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onVerified).not.toHaveBeenCalled();
+  });
+}
+
+it('确认框打开期间不再免验证：改为要动态码', () => {
+  const onVerified = vi.fn();
+  const view = render(waivable(true, { onVerified }));
+  view.rerender(waivable(false, { onVerified }));
+  expect(screen.getByRole('dialog', { name: stepUpTexts.totp.title })).toBeTruthy();
+  expect(onVerified).not.toHaveBeenCalled();
+});
+
+it('打开期间不再免验证：改为显示弹窗，不再放行', () => {
+  const onVerified = vi.fn();
+  const view = render(waivable(true, { onVerified, confirmed: true }));
+  view.rerender(waivable(false, { onVerified, confirmed: true }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(onVerified).toHaveBeenCalledTimes(1);
+});
+
+it('弹窗已经显示后才得知免验证：弹窗留着，不替人提交', () => {
+  const onVerified = vi.fn();
+  const view = render(waivable(false, { onVerified }));
+  view.rerender(waivable(true, { onVerified }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(onVerified).not.toHaveBeenCalled();
 });

@@ -26,7 +26,7 @@ interface Options {
   empty?: boolean;
   seedOnly?: boolean;
   revokeFailure?: 'already_effective' | '断网时已生效' | '断网时仍未生效';
-  failure?: { stage: Stage; kind: '50001' | '断网' };
+  failure?: { stage: Stage; kind: '50001' | '断网'; attempt?: number };
   deleteFails?: boolean;
   competingSave?: 'trials' | 'publish';
   staleTrial?: 'trial_expired' | 'trial_sample_changed';
@@ -209,19 +209,24 @@ export function rulesServer(options: Options = {}) {
 
   function saveByOther() {
     competed = true;
+    const published_at = second === 0 ? NOW : timestamp('.100');
+    second++;
     const other = version(next++, {
-      base_version_id: v2.rule_version_id,
-      created_at: NOW,
-      published_at: NOW,
-      effective_from: NOW,
+      base_version_id: inEffect()?.rule_version_id ?? null,
+      created_at: published_at,
+      published_at,
+      effective_from: published_at === NOW ? NOW : timestamp(),
     });
     activate(initial(other, 4321, 757));
-    second++;
     return other.rule_version_id;
   }
 
+  // 记录请求到达时已发布的版本，区分发起发布与发布成功。
+  const publishedAtDraft: string[][] = [];
   function failure(stage: Stage) {
     if (options.failure?.stage !== stage) return undefined;
+    const { attempt } = options.failure;
+    if (attempt !== undefined && attempt !== publishedAtDraft.length) return undefined;
     return options.failure.kind === '断网' ? disconnected() : error(500, 50001);
   }
 
@@ -269,6 +274,8 @@ export function rulesServer(options: Options = {}) {
     if (exceeded || activation || (future?.status === 'published' && !future.in_effect)) {
       return error(400, 20001, { reason: 'commission_rule_invalid', fields: ['rules'] });
     }
+    // 放行后才判断发布冲突，让用户能在收到冲突前继续编辑。
+    if (step === 'publish' && options.holdPublish) await options.holdPublish;
     if (step === options.competingSave && !competed) saveByOther();
     if (item.base_version_id !== (inEffect()?.rule_version_id ?? null)) {
       return error(409, 20902, {
@@ -284,7 +291,6 @@ export function rulesServer(options: Options = {}) {
       return trial(trialId, inEffect(), item);
     }
 
-    await options.holdPublish;
     const request = JSON.parse(body ?? '{}') as Schema<'AdminCommissionRulePublishRequest'>;
     const trialId = trials.get(id);
     if (!trialId || request.trial_id !== trialId || trialId === rejectedTrial) {
@@ -333,6 +339,9 @@ export function rulesServer(options: Options = {}) {
         awaitingList = undefined;
       }
       return response;
+    }
+    if (path === LIST && method === 'POST') {
+      publishedAtDraft.push(published().map((item) => item.rule_version_id));
     }
     const body = request.body === null ? null : await request.text();
     const log = { method, path, query, headers, body };
@@ -383,6 +392,7 @@ export function rulesServer(options: Options = {}) {
     ...server,
     fetch,
     submissions,
+    publishedAtDraft,
     saveByOther,
     published,
     current,

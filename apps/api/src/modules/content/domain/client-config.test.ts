@@ -434,6 +434,54 @@ it('[AC-F1-02j] clipboard.auto_read flags pass through as-is; missing clients ar
   expect(bad.invalid).toEqual(['features.flags']);
 });
 
+it('[AC-F1-02zzzj#u4] a boolean row of the four client flags wins over features.flags; no row fills nothing', () => {
+  const base = { 'ui.grayscale': false, 'clipboard.enabled.jd': true, custom: true };
+  const derived = {
+    'external_page.union_host_block': true,
+    'earnings.dashboard.visible': true,
+    product_feedback: true,
+    jd_plus_note: true,
+  };
+  expect(build({ 'features.flags': base }).config!.features.flags).toEqual({ ...base, ...derived });
+  const over = build({
+    'features.flags': base,
+    'ui.grayscale': true,
+    'clipboard.enabled.taobao': false,
+    'clipboard.enabled.jd': false,
+  });
+  expect(over.config!.features.flags).toEqual({
+    'ui.grayscale': true,
+    'clipboard.enabled.taobao': false,
+    'clipboard.enabled.jd': false,
+    custom: true,
+    ...derived,
+  });
+  expect(over.invalid).toEqual([]);
+  // A malformed dictionary does not take the single rows with it.
+  const alone = build({ 'features.flags': 'x', 'clipboard.enabled.pdd': false });
+  expect(alone.config!.features.flags).toEqual({ 'clipboard.enabled.pdd': false, ...derived });
+  expect(alone.invalid).toEqual(['features.flags']);
+});
+
+it('[AC-F1-02zzzj#u4] a non-boolean flag row is ignored and reported, the dictionary entry stays', () => {
+  for (const value of ['off', 0, null, {}]) {
+    const { config, invalid } = build({
+      'features.flags': { 'ui.grayscale': true },
+      'ui.grayscale': value,
+      'clipboard.enabled.pdd': value,
+    });
+    expect(config!.features.flags).toMatchObject({ 'ui.grayscale': true });
+    expect(config!.features.flags).not.toHaveProperty(['clipboard.enabled.pdd']);
+    expect(invalid).toEqual(['ui.grayscale', 'clipboard.enabled.pdd']);
+  }
+});
+
+it('[AC-F1-02zzzj#u6] the read side still takes a kf address that is not https', () => {
+  const { config, missing } = build({ kf: { url: 'http://kf.example.test/' } });
+  expect(config!.kf).toEqual({ url: 'http://kf.example.test/' });
+  expect(missing).toEqual([]);
+});
+
 const ON = 'growth.invite_reward.enabled';
 const AMOUNT = 'growth.invite_reward.amount_fen';
 

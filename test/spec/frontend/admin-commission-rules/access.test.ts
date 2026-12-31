@@ -16,8 +16,26 @@ import { A, B, C, S, FLOW_TIMEOUT, FORBIDDEN, action, copy, main, mount } from '
 it(
   '[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有',
   async () => {
+    // F1-08gb: with fund.view the landing page 报表 reads these two (contract-shaped answers).
+    const landing = {
+      '/admin/v1/fund-ledger': {
+        as_of: '2026-03-24T00:00:00+08:00',
+        receivables: [],
+        union_receivable_total_fen: 0,
+        negative_total_fen: 0,
+        negative_user_count: 0,
+        watermark: null,
+        forecast_withdrawal_fen: null,
+        water_level: null,
+      },
+      '/admin/v1/withdrawals': { items: [], page: 1, page_size: 1, total: 0 },
+    };
+    const trace_id = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b';
     for (const account of [A, S, C, B]) {
-      const view = await mount(createServer(), { account, route: 'reports' });
+      const server = createServer();
+      for (const [path, data] of Object.entries(landing))
+        server.once('GET', path, () => Response.json({ code: 0, msg: '', data, trace_id }));
+      const view = await mount(server, { account, route: 'reports' });
       const nav = within(document.body).getByRole('navigation', { name: '主导航' });
       const scope = within(nav);
       if (account === C) {

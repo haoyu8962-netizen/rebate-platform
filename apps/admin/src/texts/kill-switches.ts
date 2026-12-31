@@ -258,6 +258,7 @@ export const killSwitchesTexts = {
     off: '关（未接入）',
     effect: '保存后只记下取值，不会有实际效果。',
     submit: '验证并保存',
+    submitWaived: '确认保存',
     success: (name: string, to: string): string => `${name}已保存为「${to}」，不会有实际效果。`,
   },
   // Confirmation.
@@ -268,6 +269,8 @@ export const killSwitchesTexts = {
   impact: '影响',
   effectiveAt: '生效时间',
   effective: '验证动态码后 10 秒内，在全部服务实例生效',
+  /** …Waived: for an account whose step-up is waived (useStepUpWaived). */
+  effectiveWaived: '确认后 10 秒内，在全部服务实例生效',
   newValue: '改为',
   switchTo: '修改',
   reasonLabel: '操作说明（选填）',
@@ -275,6 +278,7 @@ export const killSwitchesTexts = {
   reasonTooLong: (max: number): string => `最多 ${max} 字`,
   cancel: '取消',
   submit: (verb: string): string => `验证并${verb}`,
+  submitWaived: (verb: string): string => `确认${verb}`,
   // Step-up and write results.
   stepUpDetail: (key: string, from: string, to: string): string => `${key}：${from} → ${to}`,
   stepUpAgain: '上一次验证已失效或不被接受，请重新验证后继续',

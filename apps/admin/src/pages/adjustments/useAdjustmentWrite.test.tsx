@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { StepUpModalProps } from '../../components/step-up/index.ts';
+import { StepUpWaiverContext } from '../../components/step-up/waiver.ts';
 import { clearUnknown, markUnknown, readUnknown } from '../../components/unknown-marker/index.ts';
 import { AdminApiError, type AdminApiErrorDetails } from '../../providers/data/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -1093,3 +1094,84 @@ it(
     expect(screen.queryByText(componentsTexts.discard.title)).not.toBeNull();
   },
 );
+
+const urls = () => custom.mock.calls.map((call) => (call as unknown as [{ url: string }])[0].url);
+
+/** The hook under a waiver that `lose` ends; its modal is only read, not rendered. */
+async function waivedHook(confirmed: boolean) {
+  let waived = true;
+  const hook = renderHook(
+    () =>
+      useAdjustmentWrite<{ reason: string }, { id: string }>({
+        operation: 'create',
+        confirmed,
+        confirmDetails: ['what'],
+        onDone: () => {},
+        onFailed: () => {},
+        clock,
+      }),
+    {
+      wrapper: ({ children }) => (
+        <StepUpWaiverContext value={waived}>{children}</StepUpWaiverContext>
+      ),
+    },
+  );
+  await act(async () => {});
+  const dialog = () => hook.result.current.stepUp.props as StepUpModalProps;
+  const lose = () =>
+    act(async () => {
+      waived = false;
+      hook.rerender();
+    });
+  return { hook, dialog, lose };
+}
+
+it('免二次验证、对话框已写明操作：不发短信码、不再问，连点只写一次；服务端仍要验证时才发码', async () => {
+  const { hook } = await waivedHook(true);
+  answers.push(DONE);
+  await act(async () => {
+    hook.result.current.submit({ reason: 'r' });
+    hook.result.current.submit({ reason: 'r' });
+  });
+  expect(urls()).toEqual(['/admin/v1/adjustments']);
+  expect(custom.mock.calls.at(-1)).toMatchObject([
+    { meta: { idempotencyKey: expect.any(String) } },
+  ]);
+  expect(hook.result.current.busy).toBe(false);
+
+  answers.push(fail({ code: 10003, httpStatus: 403, data: { tier: 'strict' } }), DONE);
+  await submit(hook);
+  expect(urls()).toEqual(['/admin/v1/adjustments', '/admin/v1/adjustments', SMS_CODES]);
+});
+
+it('免二次验证、表单自己没有确认：先确认，不发短信码；取消不写，确认连点只写一次', async () => {
+  const { hook, dialog } = await waivedHook(false);
+  await submit(hook);
+  expect(dialog()).toMatchObject({ open: true, operation: 'create', details: ['what'] });
+  await act(async () => dialog().onClose());
+  expect(hook.result.current.busy).toBe(false);
+  await submit(hook);
+  expect(custom).not.toHaveBeenCalled();
+  answers.push(DONE);
+  const { onVerified } = dialog();
+  await act(async () => {
+    onVerified('');
+    onVerified('');
+  });
+  expect(custom.mock.calls).toMatchObject([
+    [{ url: '/admin/v1/adjustments', meta: { idempotencyKey: expect.any(String) } }],
+  ]);
+  expect((custom.mock.calls as unknown as [{ meta: object }][])[0]![0].meta).not.toHaveProperty(
+    'stepUpToken',
+  );
+});
+
+it('确认框打开期间不再免二次验证：先发短信码再验证，不直接写', async () => {
+  const { hook, dialog, lose } = await waivedHook(false);
+  await submit(hook);
+  answers.push(DONE);
+  await lose();
+  expect(urls()).toEqual([SMS_CODES]);
+  expect(dialog()).toMatchObject({ open: true, tier: 'sms' });
+  expect(dialog().details).toBeUndefined();
+});

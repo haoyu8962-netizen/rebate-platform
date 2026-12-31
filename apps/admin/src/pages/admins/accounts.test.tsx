@@ -16,6 +16,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
+import { twoFactorTexts } from '../../texts/two-factor.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { AdminsPage, MyVerifyPhoneDialog } from './index.ts';
 import { permissionChange, permissionGroups, permissionName } from './model.ts';
@@ -154,6 +155,10 @@ const cleanupMenus = () => {
   for (const menu of screen.queryAllByRole('menu')) menu.remove();
 };
 
+/** 按标签文字找勾选框：几十个勾选框逐个算无障碍名称，在慢的机器上要二十多秒。 */
+const findBox = (label: RegExp) =>
+  screen.findByLabelText<HTMLInputElement>(label, { selector: 'input[type="checkbox"]' });
+
 /** 填动态码（对话框里唯一的 6 位输入框之外，短信验证码框已被盖住）。 */
 async function verify(code: string): Promise<void> {
   const input = await screen.findByLabelText(/动态码|动态验证码/, { selector: 'input' });
@@ -188,7 +193,12 @@ it('[F1-10m-ACCOUNT-UNIT#11] 点账号打开抽屉，不再请求；写操作随
     cleanupMenus();
     return [...buttons, ...items];
   };
-  const shown = [t.permissionsEdit.action, t.rename.action, t.account.more];
+  const shown = [
+    t.permissionsEdit.action,
+    t.rename.action,
+    twoFactorTexts.action.disable,
+    t.account.more,
+  ];
   expect(await actionsOf('cs.xiaoli')).toEqual([
     ...shown,
     t.phone.addAction,
@@ -474,8 +484,7 @@ it('[F1-10m-ACCOUNT-UNIT#22] 调整权限点：以打开时读到的最新账号
   mount(<AdminsPage />);
   await openAccount();
   press(t.permissionsEdit.action);
-  const box = (point: string) =>
-    screen.findByRole<HTMLInputElement>('checkbox', { name: new RegExp(`\\b${point}$`) });
+  const box = (point: string) => findBox(new RegExp(`\\b${point}$`));
   // 列表里的 permissions 是空的：勾选以重新读到的为准。
   expect((await box('user\\.lookup')).checked).toBe(true);
   press(t.permissionsEdit.submit);
@@ -508,7 +517,7 @@ it('[F1-10m-ACCOUNT-UNIT#23] 调整权限点结果未知：重读后说明与本
   mount(<AdminsPage />);
   await openAccount();
   press(t.permissionsEdit.action);
-  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: /risk\.freeze$/ });
+  const box = await findBox(/risk\.freeze$/);
   fireEvent.click(box);
   press(t.permissionsEdit.submit);
   await verify('123456');
@@ -532,7 +541,7 @@ it('[F1-10m-ACCOUNT-UNIT#24] 契约的每个权限点恰好在一组里且有中
   });
 });
 
-it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：只能给对方重置动态码，没绑定过的不给', async () => {
+it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：能给对方重置动态码，没绑定过的不给', async () => {
   answers[LIST] = {
     data: page(
       account({ admin_id: 'a2', username: 'owner', is_super: true, totp_bound: true }),
@@ -546,7 +555,7 @@ it('[F1-10m-REVIEW-UNIT#3] 另一位超管的验证器丢失：只能给对方�
       .map((one) => one.textContent)
       .filter((name) => name !== '');
   const owner = await openAccount('owner');
-  expect(names(owner)).toEqual([t.totpReset.action]);
+  expect(names(owner)).toEqual([twoFactorTexts.action.disable, t.totpReset.action]);
   fireEvent.click(within(owner).getByRole('button', { name: /close/i }));
-  expect(names(await openAccount('fresh'))).toEqual([]);
+  expect(names(await openAccount('fresh'))).toEqual([twoFactorTexts.action.disable]);
 });

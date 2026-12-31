@@ -4,6 +4,7 @@
 import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -21,6 +22,7 @@ export function ReasonModal({
   onCancel,
   onConfirm,
 }: ReasonModalProps): ReactElement {
+  const waived = useStepUpWaived();
   const reasonId = useId();
   const errorId = useId();
   const [reason, setReason] = useState(initialReason);
@@ -48,7 +50,7 @@ export function ReasonModal({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" onClick={confirm}>
-            {t.submit}
+            {waived ? t.submitWaived : t.submit}
           </Button>
         </Flex>
       }

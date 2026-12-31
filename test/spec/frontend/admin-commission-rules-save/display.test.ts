@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { waitFor, within } from '@testing-library/react';
+import { cleanup, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { LIST, V4_RULES, detailPath, error, v2, v3 } from '../admin-commission-rules/fixtures.ts';
 import {
@@ -18,14 +18,15 @@ import {
 import {
   OWN,
   RESERVE,
-  blocked,
+  noSaveButton,
+  noWrites,
+  locked,
   editable,
   field,
   fill,
   open,
   records,
   saved,
-  submit,
   toggle,
 } from './page.ts';
 import { rulesServer, type RulesServer } from './server.ts';
@@ -107,6 +108,7 @@ it.each([
 );
 
 async function firstSave(server: RulesServer, indirectEnabled = true) {
+  const before = server.writes().length;
   const values = new Map([
     ['淘宝 平台预留，百分比', '1.15'],
     [RESERVE, '6.07'],
@@ -118,7 +120,7 @@ async function firstSave(server: RulesServer, indirectEnabled = true) {
     if (indirectEnabled) values.set(label + ' 间推 比例，百分比', indirect);
   }
   for (const label of values.keys()) expect(field(label).value, label).toBe('');
-  await blocked(server);
+  await noWrites(server, before);
   const control = toggle();
   const enabled =
     control instanceof HTMLInputElement
@@ -131,13 +133,12 @@ async function firstSave(server: RulesServer, indirectEnabled = true) {
   }
   // 最后两格分别留空，不能把没填的预留或比例当成零。
   await fill('22.78');
-  await blocked(server);
+  await noWrites(server, before);
   await fill('');
   await fill('6.07', RESERVE);
-  await blocked(server);
+  await noWrites(server, before);
   expect(server.submissions.size).toBe(0);
   await fill('22.78');
-  await submit();
   await saved(server, 2278);
   expect(server.published()).toHaveLength(1);
   const active = server.current();
@@ -192,8 +193,8 @@ it(
     expect(field().value).toBe('22.78');
     expect(field(RESERVE).value).toBe('5.00');
     expect(copy()).toMatch(/2026[-年/]0?4[-月/]0?1日?T?17:08:09/);
-    await fill('34.56');
-    await blocked(server);
+    locked();
+    await noWrites(server);
     expect(server.writes()).toEqual([]);
     await confirmRevoke(server);
     await waitFor(() => {
@@ -202,7 +203,6 @@ it(
       expect(disabled(field())).toBe(false);
     });
     await fill('34.56');
-    await submit();
     await saved(server);
   },
   FLOW_TIMEOUT,
@@ -227,7 +227,8 @@ it.each(['already_effective', '断网时已生效', '断网时仍未生效'] as 
     expect(copy(document.body)).not.toMatch(/已(经)?撤销|撤销成功/);
     if (pending) {
       expect(actions(main(), '撤销').length).toBeGreaterThan(0);
-      await blocked(server);
+      locked();
+      await noWrites(server, server.writes().length);
     } else {
       expect(actions(main(), '撤销')).toEqual([]);
     }
@@ -244,7 +245,9 @@ it(
     expect(records('还没到时间')).toHaveLength(1);
     expect(records('正在用')).toHaveLength(0);
     expect(copy()).toMatch(/2026[-年/]0?4[-月/]0?1日?T?17:08:09/);
-    await blocked(server);
+    noSaveButton();
+    if (main().querySelector('input')) locked();
+    await noWrites(server);
     expect(server.writes()).toEqual([]);
     await confirmRevoke(server);
     await waitFor(() => {
@@ -277,54 +280,55 @@ function readOnly(own: string, reserve: string) {
   if (own !== '22.78') expect(text).not.toContain('22.78%');
 }
 
-it.each([
-  ['可编辑', A],
-  ['只读', B],
-] as const)(
-  '[AC-F1-08czn-013#4] %s账号停留在页面，待生效版本到点自动换成新比例并移除撤销',
-  async (mode, account) => {
-    const server = rulesServer({ pending: 'soon' });
-    // 和服务端共用从 NOW 起走的真实时钟，等待期间不点按钮、不刷新。
-    await mount(server, {
-      account,
-      get now() {
-        return server.now();
-      },
-    });
-    expect(copy()).toContain('修改记录');
-    expect(records('还没到时间')).toHaveLength(1);
-    if (mode === '可编辑') {
-      expect(field().value).toBe('22.78');
-      expect(field(RESERVE).value).toBe('5.00');
-      expect(actions(main(), '撤销').length).toBeGreaterThan(0);
-      expect(disabled(action(main(), '保存'))).toBe(true);
-    } else {
-      readOnly('22.78', '5.00');
-      expect(copy()).not.toMatch(/41\.11%|6\.01%/);
-    }
-    await waitFor(() => {
-      expect(copy()).not.toContain('还没到时间');
-      expect(actions(main(), '撤销')).toEqual([]);
-      expect(records('正在用')).toHaveLength(1);
+it(
+  '[AC-F1-08czn-013#4] 可编辑和只读账号停留在页面，待生效版本到点自动换成新比例，移除撤销',
+  async () => {
+    for (const mode of ['可编辑', '只读'] as const) {
+      if (mode === '只读') cleanup();
+      const account = mode === '可编辑' ? A : B;
+      const server = rulesServer({ pending: 'soon' });
+      // 和服务端共用从 NOW 起走的真实时钟，等待期间不点按钮、不刷新。
+      await mount(server, {
+        account,
+        get now() {
+          return server.now();
+        },
+      });
+      expect(copy()).toContain('修改记录');
+      expect(records('还没到时间')).toHaveLength(1);
       if (mode === '可编辑') {
-        editable(OWN, '41.11');
-        editable(RESERVE, '6.01');
+        expect(field().value).toBe('22.78');
+        expect(field(RESERVE).value).toBe('5.00');
+        expect(actions(main(), '撤销').length).toBeGreaterThan(0);
+        noSaveButton();
+        locked();
       } else {
-        readOnly('41.11', '6.01');
-        expect(copy()).not.toContain('5.00%');
+        readOnly('22.78', '5.00');
+        expect(copy()).not.toMatch(/41\.11%|6\.01%/);
       }
-    });
-    expect(server.current().rule_version_id).toBe(v3.rule_version_id);
-    expect(server.writes()).toEqual([]);
-    if (mode === '可编辑') {
-      await fill('34.56');
-      await submit();
-      await saved(server);
-      expect(server.current().base_version_id).toBe(v3.rule_version_id);
-      editable(RESERVE, '6.01');
+      await waitFor(() => {
+        expect(copy()).not.toContain('还没到时间');
+        expect(actions(main(), '撤销')).toEqual([]);
+        expect(records('正在用')).toHaveLength(1);
+        if (mode === '可编辑') {
+          editable(OWN, '41.11');
+          editable(RESERVE, '6.01');
+        } else {
+          readOnly('41.11', '6.01');
+          expect(copy()).not.toContain('5.00%');
+        }
+      });
+      expect(server.current().rule_version_id).toBe(v3.rule_version_id);
+      expect(server.writes()).toEqual([]);
+      if (mode === '可编辑') {
+        await fill('34.56');
+        await saved(server);
+        expect(server.current().base_version_id).toBe(v3.rule_version_id);
+        editable(RESERVE, '6.01');
+      }
     }
   },
-  FLOW_TIMEOUT,
+  FLOW_TIMEOUT * 2,
 );
 
 it(
@@ -377,6 +381,7 @@ it(
       expect(old).toHaveLength(1);
       await click(old[0]!);
     };
+    await fill('', RESERVE);
     await fill('34.56');
     await viewOld();
     const prompt = await waitFor(() => dialog('留下'));

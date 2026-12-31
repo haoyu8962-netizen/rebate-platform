@@ -1,7 +1,7 @@
 // Editor view of the home page configuration (design-hifi AdmHomeConfig): page selector, status
-// tags, the block list (type, id, audience) on the left and the whole-page sections JSON on the
-// right. Only the JSON text is edited. The preview card shows the token, its Beijing expiry and a
-// QR code of the App's HomePreview deep link for this token (drawn as SVG, no icon).
+// tags, the block list (type, id, audience, and the actions of slots/useSlots.tsx) on the left and
+// the whole-page sections JSON on the right, which is what gets saved. The preview card shows the
+// token, its Beijing expiry and a QR code of the App's HomePreview deep link for this token (drawn as SVG, no icon).
 import { HistoryOutlined } from '@ant-design/icons';
 import { tokenValues } from '@couli/ui-tokens';
 import {
@@ -21,6 +21,7 @@ import {
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { searchWordsTexts } from '../../texts/search.ts';
 import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
@@ -64,8 +65,11 @@ export interface EditorViewProps {
   readonly onClosePreview: () => void;
   readonly onHistory: () => void;
   readonly onCampaigns: () => void;
+  readonly onSearchWords: () => void;
   readonly onCancelSchedule: () => void;
-  readonly onPopupAsset: () => void;
+  /** Edit, move and delete of the listed block. */
+  readonly blockActions: (index: number) => ReactNode;
+  readonly addBlock: ReactNode;
 }
 
 export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement {
@@ -132,6 +136,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
             <Button disabled={props.busy} onClick={props.onCampaigns}>
               {t.actions.campaigns}
             </Button>
+            <Button disabled={locked} onClick={props.onSearchWords}>
+              {searchWordsTexts.title}
+            </Button>
             <Button
               icon={<HistoryOutlined aria-hidden />}
               disabled={props.switching}
@@ -172,6 +179,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           size="small"
           style={{ width: 280, flex: 'none' }}
           title={t.blocks.title(props.blocks.length)}
+          extra={props.addBlock}
         >
           <Flex vertical gap={16}>
             {props.blocksStale ? (
@@ -182,7 +190,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
             {props.blocks.length === 0 ? (
               <Typography.Text type="secondary">{t.blocks.empty}</Typography.Text>
             ) : (
-              props.blocks.map((block) => (
+              props.blocks.map((block, index) => (
                 <Flex key={block.key} vertical gap={4} align="flex-start">
                   <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
                     {block.type}
@@ -196,6 +204,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
                   >
                     {block.audience}
                   </Tag>
+                  {props.blockActions(index)}
                 </Flex>
               ))
             )}
@@ -206,19 +215,14 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           style={{ flex: 1, minWidth: 0 }}
           title={t.editor.title}
           extra={
-            <Flex align="center" gap={12}>
-              <Typography.Text type="secondary" style={small}>
-                {[
-                  page === null || page.updated_at === null
-                    ? t.neverSaved
-                    : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at)),
-                  ...(props.basedOn === null ? [] : [t.editor.basedOn(props.basedOn)]),
-                ].join(t.blocks.separator)}
-              </Typography.Text>
-              <Button size="small" disabled={locked} onClick={props.onPopupAsset}>
-                {t.actions.popupAsset}
-              </Button>
-            </Flex>
+            <Typography.Text type="secondary" style={small}>
+              {[
+                page === null || page.updated_at === null
+                  ? t.neverSaved
+                  : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at)),
+                ...(props.basedOn === null ? [] : [t.editor.basedOn(props.basedOn)]),
+              ].join(t.blocks.separator)}
+            </Typography.Text>
           }
         >
           <Form layout="vertical">

@@ -122,6 +122,7 @@ export function WriteoffApproveDialog({
 
   const approval = useAdjustmentWrite<ApproveRequest, WriteoffApproved>({
     operation: w.operation,
+    confirmed: true,
     clock,
     url: writeoffApproveUrl(item.id),
     onDone: onApproved,
