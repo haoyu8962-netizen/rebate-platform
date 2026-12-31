@@ -1,0 +1,255 @@
+import { call, has, on } from '@couli/bridge-sdk';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router';
+import { ErrorState } from '../../../../components/base/index.ts';
+import { AlertIcon } from '../../../../components/icons/index.tsx';
+import { useApi } from '../../../../shared/api/app-api.ts';
+import type { H5ApiClient } from '../../../../shared/api/index.ts';
+import { t } from '../../../../shared/texts.ts';
+import { customTexts } from '../../../../texts/custom.ts';
+import { loadFailureDescription } from '../load-failure.ts';
+import { CenteredState, isArticleNotFound, Page } from '../notices/common.tsx';
+import { Banner } from './banner.tsx';
+import {
+  activeSections,
+  decodePage,
+  nextBoundary,
+  type CustomPageData,
+  type CustomSection,
+} from './decode.ts';
+import { loadFirstCards } from './items.ts';
+import {
+  disclaimerText,
+  footerKeys,
+  mapProductCard,
+  type ProductCard,
+  type ProductCardView,
+} from './product-card.ts';
+import { ProductGrid, ProductGridFailure, ProductGridSkeleton } from './product-grid.tsx';
+import { useNavOpen } from './use-nav-open.tsx';
+
+/** `slug` of the CustomPage route (contracts/routes.json). */
+const SLUG = /^[a-z0-9_-]{1,57}$/;
+/** Longest delay setTimeout takes; a later boundary is reached in several steps. */
+const MAX_DELAY_MS = 2 ** 31 - 1;
+
+/** Read once per page entry; only a tap on retry asks again. */
+const ONCE = {
+  networkMode: 'always',
+  retry: false,
+  staleTime: Infinity,
+  gcTime: 0,
+  refetchOnReconnect: false,
+  refetchOnWindowFocus: false,
+} as const;
+
+/**
+ * Campaign page (F1-18b, route CustomPage, `/custom?slug=<slug>`): a small renderer of the
+ * page configuration custom:<slug> with two section types, banner and a product grid on a pool.
+ */
+export function CustomPage(): ReactElement {
+  const api = useApi();
+  // Before any router hook: outside the App there is no API client and nothing is requested.
+  if (api === null) return <Message text={customTexts.openInApp} />;
+  return <CustomRoute api={api} />;
+}
+
+function Message({ text }: { text: string }): ReactElement {
+  return (
+    <Page>
+      <CenteredState>
+        <p className="text-couli-body leading-couli-body text-couli-text-secondary">{text}</p>
+      </CenteredState>
+    </Page>
+  );
+}
+
+function CustomRoute({ api }: { api: H5ApiClient }): ReactElement {
+  const [params] = useSearchParams();
+  const slug = params.get('slug') ?? '';
+  if (!SLUG.test(slug)) return <Message text={customTexts.ended} />;
+  return <CustomContent key={slug} api={api} pageKey={`custom:${slug}`} />;
+}
+
+async function loadPage(api: H5ApiClient, pageKey: string): Promise<CustomPageData> {
+  const getEnv = has('app.getEnv');
+  if (getEnv === null) throw new Error('app.getEnv is not supported');
+  const [page, env] = await Promise.all([
+    api.request('GET', '/v1/pages/{page_key}', { params: { path: { page_key: pageKey } } }),
+    call(getEnv, {}),
+  ]);
+  return decodePage(page, env);
+}
+
+/**
+ * Platforms whose features.platform_status is not_launched. Any failure reads as none: rebates
+ * then show as usual (native already falls back to its last good and bundled configuration).
+ */
+async function loadNotLaunched(): Promise<string[]> {
+  const getConfig = has('app.getConfig');
+  if (getConfig === null) return [];
+  try {
+    const { values } = await call(getConfig, { keys: ['features'] });
+    const features = values['features'] as { platform_status?: unknown } | null | undefined;
+    return Object.entries(features?.platform_status ?? {}).flatMap(([platform, status]) =>
+      status === 'not_launched' ? [platform] : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+function reportErrors({ version, errors }: CustomPageData): void {
+  const track = has('track.event');
+  if (track === null) return;
+  for (const error of errors) {
+    call(track, {
+      name: 'sdui_card_error',
+      props: {
+        type: error.type,
+        ...(error.version === null ? {} : { version: error.version }),
+        page_version: version,
+        reason: error.reason,
+        schema_version: error.version === null ? 'unknown' : String(error.version),
+        // H5 has no build number to report yet.
+        h5_release: 'unknown',
+      },
+    }).catch(() => undefined);
+  }
+}
+
+function CustomContent({ api, pageKey }: { api: H5ApiClient; pageKey: string }): ReactElement {
+  const page = useQuery({
+    ...ONCE,
+    queryKey: ['custom-page', pageKey],
+    queryFn: () => loadPage(api, pageKey),
+  });
+  const { data } = page;
+  const reported = useRef<CustomPageData | null>(null);
+  useEffect(() => {
+    if (data === undefined || reported.current === data) return;
+    reported.current = data;
+    reportErrors(data);
+  }, [data]);
+
+  if (data !== undefined) return <Sections api={api} pageKey={pageKey} data={data} />;
+  if (page.isError && !page.isFetching) {
+    if (isArticleNotFound(page.error)) return <Message text={customTexts.ended} />;
+    return (
+      <Page>
+        <CenteredState>
+          <ErrorState
+            icon={<AlertIcon />}
+            title={t('state.load_failed.title')}
+            description={loadFailureDescription(page.error)}
+            action={{ label: t('state.retry'), onClick: () => void page.refetch() }}
+          />
+        </CenteredState>
+      </Page>
+    );
+  }
+  return (
+    <Page>
+      <ProductGridSkeleton columns={2} />
+    </Page>
+  );
+}
+
+/** The device clock, moved on exactly when a section or an item starts or ends. */
+function useActiveSections(sections: readonly CustomSection[]): CustomSection[] {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const next = nextBoundary(sections, now);
+    if (next === null) return;
+    const started = Date.now();
+    const due = Math.min(next, started + MAX_DELAY_MS);
+    // A timer may fire a fraction early; what was due then still changes at once.
+    const timer = setTimeout(() => setNow(Math.max(Date.now(), due)), Math.max(due - started, 0));
+    return () => clearTimeout(timer);
+  }, [sections, now]);
+  // Timers may stand still in the background: read the clock again when the App is back.
+  useEffect(() => on('app.resume', () => setNow(Date.now())), []);
+  return activeSections(sections, now);
+}
+
+function Sections({
+  api,
+  pageKey,
+  data,
+}: {
+  api: H5ApiClient;
+  pageKey: string;
+  data: CustomPageData;
+}): ReactElement {
+  const sections = useActiveSections(data.sections);
+  const { open, notice } = useNavOpen();
+  const notLaunched = useQuery({
+    ...ONCE,
+    queryKey: ['custom-page', 'not-launched'],
+    queryFn: loadNotLaunched,
+  }).data;
+  const grids = sections.filter((section) => section.type === 'product_grid');
+  const lists = useQueries({
+    queries: grids.map((section) => ({
+      ...ONCE,
+      queryKey: ['custom-page', pageKey, 'items', section.id],
+      queryFn: (): Promise<ProductCard[]> =>
+        loadFirstCards((cursor) =>
+          api.request('GET', '/v1/pages/{page_key}/sections/{section_id}/items', {
+            params: {
+              path: { page_key: pageKey, section_id: section.id },
+              query: cursor === null ? {} : { cursor },
+            },
+          }),
+        ),
+    })),
+  });
+
+  const listOf = new Map(grids.map((section, index) => [section.id, lists[index]]));
+
+  // Only settled, empty lists hide a grid: one still loading or failed keeps the page open.
+  const shown = sections.filter(
+    (section) => section.type === 'banner' || listOf.get(section.id)?.data?.length !== 0,
+  );
+  if (shown.length === 0) return <Message text={customTexts.ended} />;
+
+  const allViews: ProductCardView[] = [];
+  const blocks = shown.map((section) => {
+    if (section.type === 'banner') return <Banner key={section.id} section={section} open={open} />;
+    const list = listOf.get(section.id);
+    if (list !== undefined && list.isError && !list.isFetching) {
+      return (
+        <ProductGridFailure
+          key={section.id}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
+      );
+    }
+    // Until the platform status is known no card is drawn, so no rebate shows and disappears again.
+    if (list?.data === undefined || notLaunched === undefined) {
+      return <ProductGridSkeleton key={section.id} columns={section.columns} />;
+    }
+    const views = list.data.flatMap(
+      (card) => mapProductCard(card, notLaunched.includes(card.platform)) ?? [],
+    );
+    allViews.push(...views);
+    return <ProductGrid key={section.id} section={section} views={views} open={open} />;
+  });
+  const footer = footerKeys(allViews);
+
+  return (
+    <Page>
+      {blocks}
+      {footer.length === 0 ? null : (
+        <div className="text-couli-caption leading-couli-caption text-couli-text-secondary">
+          {footer.map((key) => (
+            <p key={key}>{disclaimerText(key)}</p>
+          ))}
+        </div>
+      )}
+      {notice}
+    </Page>
+  );
+}
