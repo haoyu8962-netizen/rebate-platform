@@ -38,7 +38,15 @@ function inputs(...apps: string[]) {
   f.clock.set(NOW);
   const channel = new AlipayChannel({ ...f.options, payerUserId: PAYER });
   const appIds = vi.fn(async () => apps);
-  const options = { db: h.payout, channel, appIds, clock: f.clock, logger: f.logger };
+  const channelEnabled = vi.fn<(appId: string) => Promise<boolean>>(async () => true);
+  const options = {
+    db: h.payout,
+    channel,
+    appIds,
+    channelEnabled,
+    clock: f.clock,
+    logger: f.logger,
+  };
   return { ...f, watchOptions: options };
 }
 
@@ -170,7 +178,7 @@ it('[AC-B2-06n#14] 企业账号未设置时不查不写，记录警告，人工�
   ]);
 });
 
-it('[AC-B2-06n#15] 同次查询按应用和通道分开比较，较早跳过，相等追加，零余额也写入', async () => {
+it('[AC-B2-06n#15] 各应用单独查询，按通道比较，较早跳过，相等追加，零余额也写入', async () => {
   const f = await setup(h, { watermarks: false });
   const equal = randomUUID();
   const other = randomUUID();
@@ -179,10 +187,12 @@ it('[AC-B2-06n#15] 同次查询按应用和通道分开比较，较早跳过，�
   await f.watermark(102n, NOW, 'alipay', equal);
   await f.watermark(103n, later, 'bank_card', other);
   const before = await readings(f.appId);
-  const { watchOptions, send } = inputs(f.appId, equal, other);
-  send.mockResolvedValueOnce(response({ ...SUCCESS, available_amount: '0' }));
-  await watch.startBalanceWatch(watchOptions).stop();
-  expect(send).toHaveBeenCalledTimes(1);
+  for (const app of [f.appId, equal, other]) {
+    const { watchOptions, send } = inputs(app);
+    send.mockResolvedValueOnce(response({ ...SUCCESS, available_amount: '0' }));
+    await watch.startBalanceWatch(watchOptions).stop();
+    expect(send).toHaveBeenCalledTimes(1);
+  }
   expect(await readings(f.appId)).toEqual(before);
   expect(await readings(equal)).toEqual([
     { ...automatic(102n), entered_by: 'finance:synthetic' },
@@ -192,10 +202,6 @@ it('[AC-B2-06n#15] 同次查询按应用和通道分开比较，较早跳过，�
     { ...automatic(103n, later), channel: 'bank_card', entered_by: 'finance:synthetic' },
     automatic(0n),
   ]);
-  const writes = await sql<{ tx: string }>`SELECT DISTINCT xmin::text AS tx
-    FROM app.payout_watermarks WHERE app_id IN (${equal}, ${other})
-    AND entered_by = 'system:payout'`.execute(h.observer);
-  expect(writes.rows).toHaveLength(2);
 });
 
 it('[AC-B2-06n#16] 首轮失败后满十五分钟再查，跳过重叠轮次，停机等查询和落库完成', async () => {
@@ -282,4 +288,60 @@ it('[AC-B2-06n#17] 自动写入等待人工录入提交后再比较，停机也�
   expect(await readings(app)).toEqual([
     { ...automatic(321n, later), entered_by: 'finance:synthetic' },
   ]);
+});
+
+it('[AC-B2-06n#31] 没有支付宝应用时不读开关、不查余额、不写水位', async () => {
+  const rows = () =>
+    h.observer
+      .withSchema('app')
+      .selectFrom('payout_watermarks')
+      .select('id')
+      .orderBy('id')
+      .execute();
+  const before = await rows();
+  const { watchOptions, send } = inputs();
+  send.mockResolvedValueOnce(response(SUCCESS));
+  const query = vi.spyOn(watchOptions.channel, 'availableBalance');
+  await watch.startBalanceWatch(watchOptions).stop();
+  expect(watchOptions.appIds).toHaveBeenCalledTimes(1);
+  expect(watchOptions.channelEnabled).not.toHaveBeenCalled();
+  expect(query).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(await rows()).toEqual(before);
+});
+
+it('[AC-B2-06n#32] 开关读取失败只记脱敏警告，不查不写，下一轮重新判断后恢复', async () => {
+  const app = randomUUID();
+  const { watchOptions, send, logger, clock } = inputs(app);
+  const { appIds, channelEnabled } = watchOptions;
+  const error = new Error(`${PAYER} ${AMOUNT} ${FEN} ${appKeys().privateKey}`);
+  channelEnabled.mockRejectedValueOnce(error);
+  send.mockResolvedValue(response(SUCCESS));
+  const query = vi.spyOn(watchOptions.channel, 'availableBalance');
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const worker = watch.startBalanceWatch(watchOptions);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(channelEnabled.mock.calls).toEqual([[app]]);
+      expect(query).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.info).not.toHaveBeenCalled();
+      expectPrivate(logger);
+      expect(await readings(app)).toEqual([]);
+      clock.advanceMs(INTERVAL);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+    } finally {
+      await worker.stop();
+    }
+    expect(appIds).toHaveBeenCalledTimes(2);
+    expect(channelEnabled.mock.calls).toEqual([[app], [app]]);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await readings(app)).toEqual([automatic(FEN, clock.now())]);
+    expectPrivate(logger);
+  } finally {
+    vi.useRealTimers();
+  }
 });

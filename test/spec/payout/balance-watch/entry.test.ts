@@ -10,7 +10,11 @@ import { drain, nextRun, withMetrics } from '../query-recovery-wiring/entry-reco
 import { gate } from '../query-recovery-wiring/support.ts';
 import { PAYER } from './kit.ts';
 
-function withBalanceWatch(f: Fixture, finish: Promise<void> = Promise.resolve()) {
+function withBalanceWatch(
+  f: Fixture,
+  finish: Promise<void> = Promise.resolve(),
+  startRecovery?: () => { stop(): Promise<void> },
+) {
   const stopping = gate();
   const stop = vi.fn(async () => {
     stopping.open();
@@ -21,14 +25,16 @@ function withBalanceWatch(f: Fixture, finish: Promise<void> = Promise.resolve())
     f.order.push('balance-start');
     return { stop };
   });
-  f.state.runtime = { start: f.start, startBalanceWatch } as unknown as RuntimeAnswer;
+  const runtime = { start: f.start, startRecovery, startBalanceWatch };
+  f.state.runtime = runtime as unknown as RuntimeAnswer;
   return { startBalanceWatch, stop, stopping };
 }
 
 it('[AC-B2-06n#20] 生产 live 等队列启动完才查余额，停机等水位写完才关队列和数据库', async () => {
   const f = await kmsFixture({ env: { ALIPAY_PAYER_USER_ID: PAYER } });
   const finish = gate();
-  const watch = withBalanceWatch(f, finish.wait());
+  const startRecovery = vi.fn(() => ({ stop: async () => undefined }));
+  const watch = withBalanceWatch(f, finish.wait(), startRecovery);
   f.queue.start.mockImplementationOnce(async () => {
     await Promise.resolve();
     f.order.push('queue-ready');
@@ -36,6 +42,7 @@ it('[AC-B2-06n#20] 生产 live 等队列启动完才查余额，停机等水位�
   await f.run();
   expect(f.start.mock.calls[0]?.[0].mode).toBe('live');
   expect(f.order).toEqual(['payout-start', 'queue-ready', 'balance-start']);
+  expect(startRecovery).toHaveBeenCalledTimes(1);
   expect(watch.startBalanceWatch.mock.calls).toEqual([[]]);
   expect(f.msgs()).toContain('started');
   f.signal('SIGTERM');

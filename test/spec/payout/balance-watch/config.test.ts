@@ -53,3 +53,10 @@ it('[AC-B2-06n#4] 使用模拟 KMS 时非法企业标识也阻止启动，日志
   expectKmsRefused(f);
   expect(f.lines.join('\n')).not.toContain(invalid);
 });
+
+it('[AC-B2-06n#33] live 企业账号标识只含空格时拒绝启动', () => {
+  const env = { ...liveEnv(), ALIPAY_PAYER_USER_ID: '   ' };
+  const error = thrownBy(() => resolvePayoutMode('prod', env));
+  expect(error).toBeInstanceOf(ConfigError);
+  expect(String(error)).toContain('ALIPAY_PAYER_USER_ID');
+});
