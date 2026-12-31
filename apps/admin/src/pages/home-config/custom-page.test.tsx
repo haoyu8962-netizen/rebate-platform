@@ -691,6 +691,42 @@ it.each([
   },
 );
 
+it('[AC-F1-18c#29] 新专题页保存后没读到最新状态，期间别人又存了一版：直接再保存带的是 1，提示冲突，编辑内容还在；读到新修订号后可再保存', async () => {
+  await openPage();
+  await submitName('autumn');
+  await waitFor(() => expect(editor().value).toBe('[]'));
+  onWrite = () => {
+    down = true;
+    return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
+  };
+  expect((await save(1)).body['expected_revision']).toBe(0);
+  await screen.findByRole('button', { name: t.actions.reload });
+  await waitFor(() => expect(button(t.actions.save).disabled).toBe(false));
+
+  const mine = JSON.stringify([{ id: 'mine', type: 'banner' }]);
+  await type(editor(), mine);
+  // Someone else has saved since; the read after the conflict works again. The fake server serves
+  // every page's content as version 1, so only the revision tells the two saves apart.
+  onWrite = () => {
+    down = false;
+    const theirs = [{ id: 'theirs', type: 'banner' }];
+    saved = { ...saved, [PAGE_KEY]: { sections: theirs, detail: { revision: 2 } } };
+    return answer(null, 20902);
+  };
+  expect((await save(2)).body['expected_revision']).toBe(1);
+  expect(await screen.findByText(t.errors.conflict)).toBeTruthy();
+  await waitFor(() => expect(button(t.actions.save).disabled).toBe(false));
+  // The read worked: the notice stays without the reload button, and nothing was sent again.
+  expect(screen.getByText(t.errors.conflict)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t.actions.reload })).toBeNull();
+  expect(writes).toHaveLength(2);
+  expect(editor().value).toBe(mine);
+
+  onWrite = () => answer(null, 20902);
+  const third = await save(3);
+  expect(third.body).toEqual({ sections: JSON.parse(mine) as unknown, expected_revision: 2 });
+});
+
 it('[AC-F1-18c#27] 新建专题页的弹窗打开后，焦点在标识输入框', async () => {
   // jsdom ends no animation, and the dialog has opened only when its animation is over.
   mount(
