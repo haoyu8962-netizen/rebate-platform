@@ -1,0 +1,214 @@
+{
+  "task": "F1-18a",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "2a4fd32f62b54fddb6bb022041c616d8d0240326",
+  "risk_note": "F1-18a（BR-TEXT-17、BR-TEXT-28、BR-TEXT-29、BR-TEXT-30）。活动专题页 custom:<slug> 的准入与服务端：保存、立即发布与定时发布只收 banner 和接商品池的 product_grid，跳转只许站内（已登记的站内路由，或签发名单内的 https 网页）；下发的 banner 一律补「推广」，库里的内容不改；后台页面详情对专题页返回 h5_url，h5_base_url 缺失或不可用时为 null，其他返回与非专题页不带这个键。契约 home-schema.json 新增 admission_custom，openapi.yaml 加可选 h5_url；协议正文地址与专题页地址共用一处基址检查（h5-base-url.ts，从 text-url.ts 原样抽出）。没有新表、迁移、接口或配置项，不涉及金额、分录与订单归属。主会话（Claude Fable 5.2）统筹，实现与修正由 Claude Opus 5.6 子代理写，每轮修正后另有一个 Opus 5.6 子代理只读复核（不算独立评审，未列入 reviews）。提交经过：实现最初（8f9052a87、c9a037d19）接在第二轮规则测试之后；其后主会话发现自己给写测方的一条要求与契约 ConfigBridgeOrigins（签发的 origins 总含 h5_base_url 的来源）不符，撤回两个实现提交，由写测方改正 [AC-F1-18a#21]、规则测试加审一轮，再把实现接回为 1956998ba；它的实现与 8f9052a87 相同，不含 c9a037d19 的改动。实际运行过的（测试机，带库）：规则测试提交 2a4fd32f6 上的先红运行 red/3（见 runs，五个新文件 36 条红，类型检查通过）；1956998ba 上指定目录运行 tests/3，16 个文件 197 条全绿；1956998ba 上相关用例运行 related/2，716 个文件 8456 条全绿；冻结块的对照与变异运行 tests/4 至 tests/8（见 modify_existing）。这些都不是整套 pnpm verify。1956998ba 上 pnpm contracts:check 通过。related/1、tests/1、tests/2 与 red/1、red/2 对应更早的提交，不作依据。实现代理报告的本机检查（content 模块源码旁单测 80 个文件 1086 条、tsc -b、prettier、eslint 通过）是在 8f9052a87 / c9a037d19 上跑的，没有在 1956998ba 上重跑。只读过代码、没有实测的：回滚与调整灰度不重新过准入，与 me、search 现状相同；h5PageBase 不拒带账号密码的基址，是既有规则；客户端按签发名单复核跳转来源，依据是规则原文，没有看客户端代码。没有验证的：整套 pnpm verify、浏览器用例、db:check 与长跑，留给 PR 的必过检查；没有查线上或测试环境里是否已有不合新准入的旧专题页，它们会照常下发，再保存或再发布时被拒；h5_url 指向的 /custom 页面由 F1-18b 实现，没有打开过。已知、未改，均不阻断：代码评审第 1 轮的 1 条 S2，h5_base_url 若是含未编码空格的异常存量配置，详情返回的 h5_url 含空格、不符合 URI 格式；正常保存进不去这种配置，且该函数是原样抽出的既有规则，任务书要求行为不变，所以不改。灰度版本在专题页上看不到；min_app_version 对 H5 请求不起作用。",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "2a4fd32f62b54fddb6bb022041c616d8d0240326",
+      "tree": "b95e5f3a7d8a8408ac10bbb21dad7f7090f0195b",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T08:51:07Z",
+      "finished_at": "2026-12-31T08:53:52Z",
+      "red_tests": [
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#7] 专题页保存：弹窗、金刚区、商品条、公告条、活动入口、信息流、悬浮按钮、开屏图、未登记的类型各自 20001 并指到那张卡，库与日志不变；多个 banner 与接商品池的宫格、空页可存可发布",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#8] 专题页的宫格接 union_material，保存 20001 并指到它的 data_source，库与日志不变；同一宫格在首页可存，换成 product_pool 在专题页可存可发布",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#9] 专题页 banner 跳外链页、核心入口、http 或名单外的网页、没登记或没有站内入口的路由、参数不合契约，保存 20001 并指到该条目的跳转，库与日志不变；站内路由与两个白名单来源可存可发布",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#10] 没有 bridge_origins 时专题页只认 h5_base_url 的来源：跳别的站内域名保存 20001，跳 h5_base_url 的来源可存可发布",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#11] 库里已有的不合准入的专题页草稿，发布时照样 20001 并指到同一位置，页面仍未发布、库与日志不变；再存一份合格的可以发布",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#12] 同样的旧草稿带合格的 publish_at 定时发布也 20001，不留下待发布的定时与到点任务；合格的草稿用同样的时间可以定时",
+        "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#13] 同一张外链 banner、同一张金刚区：专题页保存 20001，首页照旧可存可发布",
+        "test/spec/content/custom-page/delivery.int.test.ts > [AC-F1-18a#14] 专题页的 banner 没写 ad_label 或写了别的字，下发都是「推广」，库里的内容不变；同页的宫格不带 ad_label，首页没写标识的 banner 下发仍没有",
+        "test/spec/content/custom-page/delivery.int.test.ts > [AC-F1-18a#15] 库里已发布的旧专题页（带外链 banner 与金刚区）照常下发、不报错，其中的 banner 同样补「推广」",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 是根地址：专题页详情的 h5_url 是 https://h5.example.test/custom?slug=aut…",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带一个尾斜杠：专题页详情的 h5_url 是 https://h5.example.test/custom?slug=aut…",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带路径：专题页详情的 h5_url 是 https://h5.example.test/app/custom?slug…",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 没有这一项：专题页详情的 h5_url 是 null",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 是 http 地址：专题页详情的 h5_url 是 null",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带 ?：专题页详情的 h5_url 是 null",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带 #：专题页详情的 h5_url 是 null",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 不是字符串：专题页详情的 h5_url 是 null",
+        "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#17] 只有专题页详情带 h5_url：home、me、search 的详情，页面列表的每一项，专题页发布、改灰度与回滚的返回都没有这个键；没保存过的专题页详情仍是 30701",
+        "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#18] 专题页 banner 的 ad_label 显式为 null，下发是「推广」，库里仍是 null",
+        "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#19] 专题页 banner 的条目早于卡片开始或晚于卡片结束，保存 20001 并指到该条目，库与日志不变；与卡片同起止的可存可发布，下发带「推广」",
+        "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#20] 专题页 banner 里已结束、未开始的条目不下发，只留当前有效的那条，卡片仍带「推广」；条目都不在有效期的 banner 整张不下发",
+        "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#21] 名单缩成只剩 h5_base_url 的来源后，跳已移出的第二个来源的专题页 banner 新保存、旧草稿立即发布与定时发布都 20001 并指到该条目的跳转，库与日志不变、不留定时与到点任务，页面仍未发布；跳 h5_base_url 的来源可存可发布",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#1] 专题页准入 admission_custom 收空数组、多个 banner、多个接商品池的 product_grid 与两种混排；banner 条目没有 image 也收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 popup：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 icon_grid：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 product_scroll：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 notice_bar：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 activity_entry：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 feed_infinite：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 float_button：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 splash：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 member_banner：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#3] 专题页的 product_grid 只能接商品池：接 union_material 拒收（单放、与合格宫格并放），换回 product_pool 就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#4] 专题页 banner 条目不收 ExternalPage、核心入口与 http 的 WebPage（首项、非首项都查）；换成站内页或 https 的 WebPage 就收",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#5] 下发页面的根校验不套专题页准入：带外链 banner、带未登记类型的 custom:* 页照旧通过，同样的内容过不了 admission_custom",
+        "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#6] AdminPageConfig 有可选属性 h5_url：收字符串与 null，不收别的类型，不在 required 里"
+      ],
+      "expected": [
+        "test/spec/content/custom-page/admission.int.test.ts",
+        "test/spec/content/custom-page/delivery.int.test.ts",
+        "test/spec/content/custom-page/h5-url.int.test.ts",
+        "test/spec/content/custom-page/ranges-and-origins.int.test.ts",
+        "test/spec/contracts/custom-page/custom-page.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "4124cb7ca87d7f0a4f2f88a12756f3a32f9e8d69aa64207f62e47cc96bf119d0"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "7f941fb056f44a5438343c6049350543427e89e3e0d6a82e88c06a327ff4e1f3"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "red_tests": [
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#7] 专题页保存：弹窗、金刚区、商品条、公告条、活动入口、信息流、悬浮按钮、开屏图、未登记的类型各自 20001 并指到那张卡，库与日志不变；多个 banner 与接商品池的宫格、空页可存可发布",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#8] 专题页的宫格接 union_material，保存 20001 并指到它的 data_source，库与日志不变；同一宫格在首页可存，换成 product_pool 在专题页可存可发布",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#9] 专题页 banner 跳外链页、核心入口、http 或名单外的网页、没登记或没有站内入口的路由、参数不合契约，保存 20001 并指到该条目的跳转，库与日志不变；站内路由与两个白名单来源可存可发布",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#10] 没有 bridge_origins 时专题页只认 h5_base_url 的来源：跳别的站内域名保存 20001，跳 h5_base_url 的来源可存可发布",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#11] 库里已有的不合准入的专题页草稿，发布时照样 20001 并指到同一位置，页面仍未发布、库与日志不变；再存一份合格的可以发布",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#12] 同样的旧草稿带合格的 publish_at 定时发布也 20001，不留下待发布的定时与到点任务；合格的草稿用同样的时间可以定时",
+    "test/spec/content/custom-page/admission.int.test.ts > [AC-F1-18a#13] 同一张外链 banner、同一张金刚区：专题页保存 20001，首页照旧可存可发布",
+    "test/spec/content/custom-page/delivery.int.test.ts > [AC-F1-18a#14] 专题页的 banner 没写 ad_label 或写了别的字，下发都是「推广」，库里的内容不变；同页的宫格不带 ad_label，首页没写标识的 banner 下发仍没有",
+    "test/spec/content/custom-page/delivery.int.test.ts > [AC-F1-18a#15] 库里已发布的旧专题页（带外链 banner 与金刚区）照常下发、不报错，其中的 banner 同样补「推广」",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 是根地址：专题页详情的 h5_url 是 https://h5.example.test/custom?slug=aut…",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带一个尾斜杠：专题页详情的 h5_url 是 https://h5.example.test/custom?slug=aut…",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带路径：专题页详情的 h5_url 是 https://h5.example.test/app/custom?slug…",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 没有这一项：专题页详情的 h5_url 是 null",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 是 http 地址：专题页详情的 h5_url 是 null",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带 ?：专题页详情的 h5_url 是 null",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 带 #：专题页详情的 h5_url 是 null",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#16] h5_base_url 不是字符串：专题页详情的 h5_url 是 null",
+    "test/spec/content/custom-page/h5-url.int.test.ts > [AC-F1-18a#17] 只有专题页详情带 h5_url：home、me、search 的详情，页面列表的每一项，专题页发布、改灰度与回滚的返回都没有这个键；没保存过的专题页详情仍是 30701",
+    "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#18] 专题页 banner 的 ad_label 显式为 null，下发是「推广」，库里仍是 null",
+    "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#19] 专题页 banner 的条目早于卡片开始或晚于卡片结束，保存 20001 并指到该条目，库与日志不变；与卡片同起止的可存可发布，下发带「推广」",
+    "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#20] 专题页 banner 里已结束、未开始的条目不下发，只留当前有效的那条，卡片仍带「推广」；条目都不在有效期的 banner 整张不下发",
+    "test/spec/content/custom-page/ranges-and-origins.int.test.ts > [AC-F1-18a#21] 名单缩成只剩 h5_base_url 的来源后，跳已移出的第二个来源的专题页 banner 新保存、旧草稿立即发布与定时发布都 20001 并指到该条目的跳转，库与日志不变、不留定时与到点任务，页面仍未发布；跳 h5_base_url 的来源可存可发布",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#1] 专题页准入 admission_custom 收空数组、多个 banner、多个接商品池的 product_grid 与两种混排；banner 条目没有 image 也收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 popup：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 icon_grid：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 product_scroll：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 notice_bar：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 activity_entry：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 feed_infinite：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 float_button：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 splash：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#2] 专题页准入不收 member_banner：单放、放在合格 banner 之后都拒收；同一位置换成接商品池的宫格就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#3] 专题页的 product_grid 只能接商品池：接 union_material 拒收（单放、与合格宫格并放），换回 product_pool 就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#4] 专题页 banner 条目不收 ExternalPage、核心入口与 http 的 WebPage（首项、非首项都查）；换成站内页或 https 的 WebPage 就收",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#5] 下发页面的根校验不套专题页准入：带外链 banner、带未登记类型的 custom:* 页照旧通过，同样的内容过不了 admission_custom",
+    "test/spec/contracts/custom-page/custom-page.test.ts > [AC-F1-18a#6] AdminPageConfig 有可选属性 h5_url：收字符串与 null，不收别的类型，不在 required 里"
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 1,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "tools/agent/codex-run.sh review（资金表单，推理强度 low，只读会话，评审方没有运行测试）。第 1 轮全面审，评审头 1956998ba（即除本证据文件外的分支头），基线 222a04648：pass，没有 S0 / S1，七项清单齐全。留 1 条 S2：h5-base-url.ts 第 18 行，异常存量基址含未编码空格时 h5_url 不符合 URI 格式，不改，理由见 risk_note。没有追加轮。其后跑过一次埋错对照（canary，只作记录，不计轮次；埋的是删掉 page-reader.ts 里「不是 banner 就原样返回」的判断），以 S1 指出。评审之后只加了本证据文件。"
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "规则测试由独立 Claude（claude-opus-5-6）经 tools/agent/claude-run.sh 分 3 次写成，在常规上限内；第 3 次写时，工作树里的实现已撤回。Codex 经 tools/agent/codex-run.sh 评审（spec-test，推理强度 low，只读），三轮都没有运行测试。第 1 轮，评审头 1eed04957：fail，4 条 S1（ad_label 显式为 null、专题页条目的起止区间、条目按时间过滤后再补标识、名单缩减后重新校验都没有用例），全部采纳，补了 #18 至 #21。第 2 轮，评审头 2296b5ec8：pass，没有发现。第 3 轮，评审头 2a4fd32f6：只审 [AC-F1-18a#21] 的更正，pass，没有发现；这一轮是编排会话自批的追加轮，已用 state.ts 登记（attempt_grants）。第 1 轮逐项确认了四条 modify_existing，第 2 轮沿用，第 3 轮复核确认。评审早于 tests/4 至 tests/8 的对照运行，评审方没有看过这些结果。"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/content/operation-slots/admission.int.test.ts",
+      "test": "[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片与 custom:* 的现行校验不变",
+      "retitle_to": "[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片照旧；custom:* 收多个 banner 与接商品池的宫格",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-28", "BR-TEXT-30"],
+      "before": "it('[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片与 custom:* 的现行校验不变', async () => {\n  // BR-TEXT-28 准入表 home 行与「custom:* 现行校验不变」；§9 第 1 条。\n  const f = await setup(h);\n  for (const key of ['orders', 'me2', 'search_top', 'custom:']) {\n    const body = { sections: [meSection()], expected_revision: 0 };\n    await fields(await send(f, 'save', key, body), ['page_key']);\n  }\n  await accepted(f, 'me', 0, [meSection()]);\n\n  const revision = await refusedBoth(h, f, 'home', [\n    {\n      name: '悬浮按钮',\n      sections: [{ ...staticCard('banner', 'float'), type: 'float_button' }],\n      path: 'sections.0.type',\n    },\n    {\n      name: '开屏图',\n      sections: [{ ...staticCard('banner', 'splash'), type: 'splash' }],\n      path: 'sections.0.type',\n    },\n    {\n      name: '两个弹窗',\n      sections: [staticCard('popup', 'popup_a'), staticCard('popup', 'popup_b')],\n      path: 'sections',\n    },\n  ]);\n  const wide = staticCard('icon_grid', 'icons', [picture()], { props: { columns: 5 } });\n  await accepted(f, 'home', revision, [\n    staticCard('banner', 'banner_a'),\n    staticCard('banner', 'banner_b'),\n    wide,\n    poolCard('daily'),\n    staticCard('popup', 'popup'),\n  ]);\n  // 专题页不套「我的」「搜索」的限制：多张卡、5 列、外链都照旧。\n  const link = picture({ action: external('https://brand.example.com/act') });\n  await accepted(f, 'custom:autumn', 0, [staticCard('banner', 'top', [link]), wide]);\n});",
+      "after": "it('[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片照旧；custom:* 收多个 banner 与接商品池的宫格', async () => {\n  // BR-TEXT-28 准入表 home 行与「custom:* 现行校验不变」；§9 第 1 条。\n  const f = await setup(h);\n  for (const key of ['orders', 'me2', 'search_top', 'custom:']) {\n    const body = { sections: [meSection()], expected_revision: 0 };\n    await fields(await send(f, 'save', key, body), ['page_key']);\n  }\n  await accepted(f, 'me', 0, [meSection()]);\n\n  const revision = await refusedBoth(h, f, 'home', [\n    {\n      name: '悬浮按钮',\n      sections: [{ ...staticCard('banner', 'float'), type: 'float_button' }],\n      path: 'sections.0.type',\n    },\n    {\n      name: '开屏图',\n      sections: [{ ...staticCard('banner', 'splash'), type: 'splash' }],\n      path: 'sections.0.type',\n    },\n    {\n      name: '两个弹窗',\n      sections: [staticCard('popup', 'popup_a'), staticCard('popup', 'popup_b')],\n      path: 'sections',\n    },\n  ]);\n  const wide = staticCard('icon_grid', 'icons', [picture()], { props: { columns: 5 } });\n  await accepted(f, 'home', revision, [\n    staticCard('banner', 'banner_a'),\n    staticCard('banner', 'banner_b'),\n    wide,\n    poolCard('daily'),\n    staticCard('popup', 'popup'),\n  ]);\n  // 外链 banner 在首页照旧收；专题页不套「我的」「搜索」的个数限制，收多个站内 banner 与接商品池的宫格。\n  const link = picture({ action: external('https://brand.example.com/act') });\n  await accepted(f, 'home', revision + 2, [staticCard('banner', 'top', [link])]);\n  const topic = picture({ action: web(`${H5_ORIGIN}/topic/autumn`) });\n  await accepted(f, 'custom:autumn', 0, [\n    staticCard('banner', 'top'),\n    staticCard('banner', 'topic', [topic]),\n    poolCard('daily'),\n  ]);\n});",
+      "mutation": [
+        {
+          "mutant": "专题页误用搜索页的准入（home-schema.ts 给 custom:* 编译 admission_search）；测试机 --tests 第 6 次运行（tests/6），52 条里只有本条红，断言失败在改动的末段：两个 banner 加接商品池宫格的 custom:autumn 保存得 400",
+          "result": "killed"
+        }
+      ],
+      "note": "只改标题与末段：custom:autumn 改存两个站内跳转的 banner 与一个接商品池的宫格，外链 banner 改存 home 的下一版；page_key、me 与 home 原有断言不动。新旧实现下都绿：只有规则测试、没有实现的 2a4fd32f6 上 tests/4（两个冻结文件 52 条）全绿，带实现的 1956998ba 上 tests/3 全绿，所以还原旧实现杀不了它，另配变异体（B3-05u 先例）。必须改的依据是 tests/5：实现保持 1956998ba、两个文件还原成合并基原文，52 条里红的恰为登记的四条，都是断言失败。"
+    },
+    {
+      "file": "test/spec/content/pages-admin/validation.int.test.ts",
+      "test": "[AC-F1-09f#24] save 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-28", "BR-TEXT-30"],
+      "before": "it.each(['save', 'publish'] as const)(\n  '[AC-F1-09f#24] %s 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截',\n  async (op) => {\n    const f = await setup(h);\n    const value = external('https://m.UNION-A.TEST.:8443/promo');\n    if (op === 'publish') await seedDraft(h, f, 'home', value);\n    const body =\n      op === 'save'\n        ? { sections: value, expected_revision: 0 }\n        : { version: 1, gray_percent: 100, expected_revision: 1 };\n    const before = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(before);\n    await blockValue(f, false);\n    f.clock.advanceMs(1000);\n    await success(await send(f, op, 'home', body));\n    const key = 'custom:after_on';\n    if (op === 'publish') await seedDraft(h, f, key, value);\n    await blockValue(f, true);\n    // 少于 60 秒仍须读取事务内的真实值，不能复用 false 的缓存。\n    f.clock.advanceMs(1000);\n    const after = await snapshot(h, f.appId);\n    await fields(await send(f, op, key, body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(after);\n  },\n);\n// .each row 1 of 2: 'save'",
+      "after": "it.each(['save', 'publish'] as const)(\n  '[AC-F1-09f#24] %s 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截',\n  async (op) => {\n    const f = await setup(h);\n    const value = external('https://m.UNION-A.TEST.:8443/promo');\n    if (op === 'publish') await seedDraft(h, f, 'home', value);\n    const body =\n      op === 'save'\n        ? { sections: value, expected_revision: 0 }\n        : { version: 1, gray_percent: 100, expected_revision: 1 };\n    const before = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(before);\n    await blockValue(f, false);\n    f.clock.advanceMs(1000);\n    await success(await send(f, op, 'home', body));\n    // 同一页的下一个版本；publish 的 v2 草稿趁开关还是 false 时存下。\n    if (op === 'publish') await save(f, 'home', 2, value);\n    const next =\n      op === 'save'\n        ? { sections: value, expected_revision: 1 }\n        : { version: 2, gray_percent: 100, expected_revision: 3 };\n    await blockValue(f, true);\n    // 少于 60 秒仍须读取事务内的真实值，不能复用 false 的缓存。\n    f.clock.advanceMs(1000);\n    const after = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', next), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(after);\n  },\n);\n// .each row 1 of 2: 'save'",
+      "mutation": [
+        {
+          "mutant": "联盟域开关关过一次就一直当作关闭（page-config-admin.ts 记住读到的 false，重新打开后不再拦）；测试机 --tests 第 7 次运行（tests/7），本条断言失败在改动的一段：重新打开后 home 下一版的保存得 200，应为 400",
+          "result": "killed"
+        }
+      ],
+      "note": "save 例。重新打开开关后的一段由 custom:after_on 改为 home 的下一版（expected_revision 1），仍只断言 URL_PATH 一条与库不变。tests/7 另红 publish 例与没有改动的 [AC-F1-09f#25]、[AC-F1-09f#30]，都是同一错误造成。新旧实现下都绿：只有规则测试、没有实现的 2a4fd32f6 上 tests/4（两个冻结文件 52 条）全绿，带实现的 1956998ba 上 tests/3 全绿，所以还原旧实现杀不了它，另配变异体（B3-05u 先例）。必须改的依据是 tests/5：实现保持 1956998ba、两个文件还原成合并基原文，52 条里红的恰为登记的四条，都是断言失败。"
+    },
+    {
+      "file": "test/spec/content/pages-admin/validation.int.test.ts",
+      "test": "[AC-F1-09f#24] publish 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-28", "BR-TEXT-30"],
+      "before": "it.each(['save', 'publish'] as const)(\n  '[AC-F1-09f#24] %s 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截',\n  async (op) => {\n    const f = await setup(h);\n    const value = external('https://m.UNION-A.TEST.:8443/promo');\n    if (op === 'publish') await seedDraft(h, f, 'home', value);\n    const body =\n      op === 'save'\n        ? { sections: value, expected_revision: 0 }\n        : { version: 1, gray_percent: 100, expected_revision: 1 };\n    const before = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(before);\n    await blockValue(f, false);\n    f.clock.advanceMs(1000);\n    await success(await send(f, op, 'home', body));\n    const key = 'custom:after_on';\n    if (op === 'publish') await seedDraft(h, f, key, value);\n    await blockValue(f, true);\n    // 少于 60 秒仍须读取事务内的真实值，不能复用 false 的缓存。\n    f.clock.advanceMs(1000);\n    const after = await snapshot(h, f.appId);\n    await fields(await send(f, op, key, body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(after);\n  },\n);\n// .each row 2 of 2: 'publish'",
+      "after": "it.each(['save', 'publish'] as const)(\n  '[AC-F1-09f#24] %s 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截',\n  async (op) => {\n    const f = await setup(h);\n    const value = external('https://m.UNION-A.TEST.:8443/promo');\n    if (op === 'publish') await seedDraft(h, f, 'home', value);\n    const body =\n      op === 'save'\n        ? { sections: value, expected_revision: 0 }\n        : { version: 1, gray_percent: 100, expected_revision: 1 };\n    const before = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', body), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(before);\n    await blockValue(f, false);\n    f.clock.advanceMs(1000);\n    await success(await send(f, op, 'home', body));\n    // 同一页的下一个版本；publish 的 v2 草稿趁开关还是 false 时存下。\n    if (op === 'publish') await save(f, 'home', 2, value);\n    const next =\n      op === 'save'\n        ? { sections: value, expected_revision: 1 }\n        : { version: 2, gray_percent: 100, expected_revision: 3 };\n    await blockValue(f, true);\n    // 少于 60 秒仍须读取事务内的真实值，不能复用 false 的缓存。\n    f.clock.advanceMs(1000);\n    const after = await snapshot(h, f.appId);\n    await fields(await send(f, op, 'home', next), [URL_PATH]);\n    expect(await snapshot(h, f.appId)).toEqual(after);\n  },\n);\n// .each row 2 of 2: 'publish'",
+      "mutation": [
+        {
+          "mutant": "联盟域开关关过一次就一直当作关闭（page-config-admin.ts 记住读到的 false，重新打开后不再拦）；测试机 --tests 第 7 次运行（tests/7），本条断言失败在改动的一段：重新打开后发布 home 的第 2 版得 200，应为 400",
+          "result": "killed"
+        }
+      ],
+      "note": "publish 例。开关仍为 false 时用保存接口存 home 的第 2 版草稿，再打开开关发布 version 2（expected_revision 3），仍只断言 URL_PATH 一条与库不变。新旧实现下都绿：只有规则测试、没有实现的 2a4fd32f6 上 tests/4（两个冻结文件 52 条）全绿，带实现的 1956998ba 上 tests/3 全绿，所以还原旧实现杀不了它，另配变异体（B3-05u 先例）。必须改的依据是 tests/5：实现保持 1956998ba、两个文件还原成合并基原文，52 条里红的恰为登记的四条，都是断言失败。"
+    },
+    {
+      "file": "test/spec/content/pages-admin/validation.int.test.ts",
+      "test": "[AC-F1-09f#29] 正向：空页、普通外链、公告 CMS、可选频道及无参资金路由均可保存并发布",
+      "reason": "rule_change",
+      "br": ["BR-TEXT-28", "BR-TEXT-30"],
+      "before": "it('[AC-F1-09f#29] 正向：空页、普通外链、公告 CMS、可选频道及无参资金路由均可保存并发布', async () => {\n  const f = await setup(h);\n  const values = [\n    [],\n    external('https://brand.test/promo'),\n    external('https://promo.test/path'),\n    [{ id: 'notice', type: 'notice_bar', version: 1, data_source: { kind: 'api' } }],\n    [\n      {\n        id: 'feed',\n        type: 'feed_infinite',\n        version: 1,\n        data_source: {\n          kind: 'union_material',\n          channels: [{ platform: 'taobao', channel_id: 'sales_a' }],\n        },\n      },\n    ],\n    sections('withdraw', { route: 'Withdraw' }),\n  ];\n  for (const [index, value] of values.entries()) {\n    const key = `custom:valid_${index}`;\n    const saved = await save(f, key, 0, value);\n    expect(saved.sections).toEqual(value);\n    expect(await publish(f, key, 1, 1)).toMatchObject({ current_version: 1, revision: 2 });\n  }\n});",
+      "after": "it('[AC-F1-09f#29] 正向：空页、普通外链、公告 CMS、可选频道及无参资金路由均可保存并发布', async () => {\n  const f = await setup(h);\n  const values = [\n    [],\n    external('https://brand.test/promo'),\n    external('https://promo.test/path'),\n    [{ id: 'notice', type: 'notice_bar', version: 1, data_source: { kind: 'api' } }],\n    [\n      {\n        id: 'feed',\n        type: 'feed_infinite',\n        version: 1,\n        data_source: {\n          kind: 'union_material',\n          channels: [{ platform: 'taobao', channel_id: 'sales_a' }],\n        },\n      },\n    ],\n    sections('withdraw', { route: 'Withdraw' }),\n  ];\n  for (const [index, value] of values.entries()) {\n    const revision = 2 * index;\n    const saved = await save(f, 'home', revision, value);\n    expect(saved.sections).toEqual(value);\n    expect(await publish(f, 'home', revision + 1, index + 1)).toMatchObject({\n      current_version: index + 1,\n      revision: revision + 2,\n    });\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "首页误用专题页的准入（home-schema.ts 对没有传 page_key 的首页也用 admission_custom）；测试机 --tests 第 8 次运行（tests/8），本条断言失败在改动的循环里：普通外链那一组在 home 上保存得 400，应为 200",
+          "result": "killed"
+        }
+      ],
+      "note": "六组内容不变，原来各存一个 custom:valid_N，改为在 home 上依次保存并发布，版本与 revision 逐组递增。这个变异体影响所有首页保存，tests/8 共红 27 条，都是断言失败。新旧实现下都绿：只有规则测试、没有实现的 2a4fd32f6 上 tests/4（两个冻结文件 52 条）全绿，带实现的 1956998ba 上 tests/3 全绿，所以还原旧实现杀不了它，另配变异体（B3-05u 先例）。必须改的依据是 tests/5：实现保持 1956998ba、两个文件还原成合并基原文，52 条里红的恰为登记的四条，都是断言失败。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "fd0c8f6f3c39bdc1be5895de9ed5e31cf116f011",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
