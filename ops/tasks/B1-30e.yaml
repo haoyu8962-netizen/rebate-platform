@@ -1,0 +1,58 @@
+id: B1-30e
+repo: rebate-platform
+title: '私有文件存储的 OSS 适配器：staging / prod 的后台导出与个人信息副本、后台导入文件、忽略名单截图写进同一个私有 bucket'
+type: impl
+# B1-34d（导出）、B1-09g（导入）、B1-22h（忽略名单截图）三个存储只有端口与内存替身，staging / prod 每次存取都是 50001。负责人 2026-12-31 要求接好。
+# 不换 SDK（ali-oss 6.23.0，B1-30 已装），不新增依赖；三处共用一个私有 bucket、一份凭据，用对象名前缀分开。
+# ① 配置，新文件 platform/config/private-oss.ts：readPrivateOssConfig(appEnv, env) → { privateOss: OssBucketConfig | null, problems }，纯函数，不读文件，问题文本不带值；'' 当没设。
+#   变量 PRIVATE_OSS_REGION、PRIVATE_OSS_BUCKET、PRIVATE_OSS_ENDPOINT、PRIVATE_OSS_ACCESS_KEY_FILE；字段、格式、cname 推导与 MEDIA_OSS_* 相同（B1-30b ①），OssBucketConfig 与 MediaOssConfig 同形。
+#   判定顺序，只报第一条：四个都没设 → null、无问题；local / test 设了任何一个 → 「PRIVATE_OSS_*: must not be set when APP_ENV=<appEnv> (local and test never load real keys)」；
+#   没设齐 → 「PRIVATE_OSS_REGION, PRIVATE_OSS_BUCKET, PRIVATE_OSS_ENDPOINT, PRIVATE_OSS_ACCESS_KEY_FILE: must be set together」；
+#   bucket 与 MEDIA_OSS_BUCKET 相同 → 「PRIVATE_OSS_BUCKET: must not be the public media bucket」（私有文件不能进公开 bucket）；
+#   其余四条格式问题的文本同 B1-30b ①，只把变量名前缀 MEDIA_ 换成 PRIVATE_。
+#   loadConfig：问题照常拒绝启动；AppConfig.privateOss 可选，没配时键不出现。
+# ② SDK 边界 platform/media/oss-sdk.ts 仍是全仓唯一引用 ali-oss 的文件，新增四个导出（第一个参数 OssBucketConfig，第二个参数 { accessKeyId, accessKeySecret }）：
+#   putPrivateOssObject(config, credential, { key, bytes, contentType }): Promise<void>——可覆盖，带 Cache-Control: private, no-store 与 Content-Disposition: attachment，不设对象 ACL；
+#   getPrivateOssObject(config, credential, key): Promise<Uint8Array | null>——没有该对象（NoSuchKey）→ null，其他错误（含 NoSuchBucket）原样抛出；
+#   deletePrivateOssObject(config, credential, key): Promise<void>——不存在也算成功；
+#   signPrivateOssUrl(config, credential, key, expiresInSeconds): Promise<string>——V4 签名的 GET 链接，https，不联网。
+# ③ 共用存取 platform/private-files/index.ts：createPrivateFiles(oss, logger) → { put, get, delete, signedUrl }；每次操作读一次凭据文件（换钥匙不用重启，文件格式与上限同 B1-30b ②）。
+#   失败抛 PrivateFilesError（不带 cause），记一条 warn，event 为 private_files_failed，字段只有 operation（put / get / delete / sign）、key、reason（credential 或 request）和 SDK 错误的 code（匹配 ^[A-Za-z]{1,64}$ 才记）；不记内容、链接、签名、密钥、SDK 原文。
+# ④ 三处接入。工厂的 oss 参数可选；staging / prod 没有 oss 时行为与现在逐字相同；local / test 不变，不看 oss。有 oss 时先做与内存替身相同的参数检查（不过就拒绝，不读凭据、不联网）：
+#   createExportStore({ ..., oss })：对象名 = exports/<key>；signedUrl 的有效秒数 = 向下取整((expiresAt − clock.now()) / 1000)，expiresAt 不晚于现在或不足 1 秒 → RangeError，返回的 expiresAt 与传入相等且是副本；
+#     PrivateFilesError → ExportStoreUnavailableError。EXPORT_STORE_BASE_URL / EXPORT_STORE_SIGNING_KEY 只给内存替身用，OSS 不看。
+#   createImportStore({ ..., oss })：对象名 = imports/<key>；get 不存在 → null，失败 → ImportStoreUnavailableError（读不到与不存在必须分得开，前者队列重试，后者任务失败）。
+#   HjyIgnoreEvidenceStore({ ..., oss })：对象名 = evidence/<key>；失败 → HjyIgnoreEvidenceStoreUnavailableError。
+#   三种不可用错误照旧是 HTTP 500 / 50001。delete 失败要抛错（不能让调用方以为个人信息副本已删）。
+# ⑤ 接线：PlatformModule 的 EXPORT_STORE、orders 后台模块与 app.module 的 worker 两处 createImportStore、union 后台模块的截图存储，都传 config.privateOss。
+# ⑥ infra/staging：compose 给 api、admin、worker 只读挂载 /etc/couli-private-files → /run/couli-private-files（可缺，写法同 couli-media），stream 与 payout 不挂；README 写变量、文件、RAM 最小权限（PutObject、GetObject、DeleteObject 只限该 bucket 的对象，另加 ListBucket，否则不存在的对象返回 403 而不是 404）与 bucket 设置（私有、开着阻止公共访问、不开版本控制，否则删除留旧版本）。
+# 不做：.env.example（会话无权读写）；不建 bucket、不改 prod 部署脚本；不补维权导入的列模板（K-3，等真实样本）；数据库备份不走这里。
+refs: [BR-ID-34, BR-ID-40]
+refs_hash: {}
+deps: [B1-30b, B1-34d, B1-09g, B1-22h]
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/orders/orders-admin.module.ts'
+  - 'apps/api/src/modules/platform/config/**'
+  - 'apps/api/src/modules/platform/export-store/**'
+  - 'apps/api/src/modules/platform/import-store/**'
+  - 'apps/api/src/modules/platform/index.ts'
+  - 'apps/api/src/modules/platform/media/**'
+  - 'apps/api/src/modules/platform/platform.module.ts'
+  - 'apps/api/src/modules/platform/private-files/**'
+  - 'apps/api/src/modules/union/infra/hjy-ignore-evidence-store.ts'
+  - 'apps/api/src/modules/union/infra/hjy-ignore-evidence-store.test.ts'
+  - 'apps/api/src/modules/union/union-admin.module.ts'
+  - 'infra/staging/README.md'
+  - 'infra/staging/compose.yaml'
+test_paths:
+  - 'test/spec/platform/private-oss/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/platform/private-oss/**'
+  - 'test/spec/platform/export-store/**'
+  - 'test/spec/platform/media-oss/**'
+  - 'test/spec/orders/rights-import-task/import-store.test.ts'
+status: todo
