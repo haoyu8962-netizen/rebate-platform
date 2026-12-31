@@ -7,7 +7,7 @@ import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { parseSections, sectionsText, type Section } from '../model.ts';
 import { isRecord, moved, pathsIn, placeAfterMove, renumber, type Json } from './convert.ts';
 import { SlotDrawer } from './SlotDrawer.tsx';
-import { SLOTS, canAdd, newSection, placeOfNew, slotOf, type Slot } from './slots.ts';
+import { canAdd, newSection, placeOfNew, slotOf, slotsOn, type Slot } from './slots.ts';
 
 const t = homeConfigTexts.slots;
 
@@ -126,7 +126,7 @@ export function useSlots({
     );
   };
 
-  const offered = SLOTS.filter((slot) => slot.page === pageKey);
+  const offered = slotsOn(pageKey);
   const add =
     offered.length === 0 ? null : (
       <Dropdown
