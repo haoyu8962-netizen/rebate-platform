@@ -1734,7 +1734,7 @@ jobs:
       - run: pnpm --filter @couli/spec-tests run test:smoke
 
   verify-frontend-spec-1:
-    # CT-06zzzzzzzzg (owner approval: ops/approvals.yaml 315): the front-end rule tests of the
+    # CT-06zzzzzzzzg (owner approval: ops/approvals.yaml 316): the front-end rule tests of the
     # low-risk front-end path, which verify-frontend ran on one runner until 2026-12-30. That step
     # alone took 39.9–47.5 minutes for 760 files (4426 tests) and the whole job 52–60: #1451 was
     # cancelled twice at the 60-minute limit with no failing test. It is now three jobs, one shard

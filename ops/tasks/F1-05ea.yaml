@@ -1,0 +1,52 @@
+id: F1-05ea
+repo: rebate-platform
+title: 'F1-05ea：契约登记邀请文案三个字典键并归类；禁用词表补 BR-INV-20 的 8 个分销用语，「下线」只对 error.30701 放行；重新生成两个规格生成物'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 F1-05e 行、BR-INV-18 细则「发给好友的文案」、BR-TEXT-14 表 C invite.share.message.*）。
+#   这些新增文字不在钉住的规划提交里，refs 只引已有的 BR-INV-20（8 个词、后台可配置文案保存时执行同一词库检查）。
+# 前置：规划 BR-TEXT-13 的清单先补这 8 个词（词表文件头写明改词先改 08）。契约任务，占全局唯一的契约在途名额，本批排第一；F1-05eb、F1-05ec 依赖它。
+# 做：三个键 invite.share.message.title / .body / .body_with_code，默认文案沿用 H5 包内措辞，归普通文案；两条说明含「返利」，进例外表。
+#   8 个词（代理、运营商、总代、合伙人、团队业绩、团队奖、分红、下线）新分类 distribution，user_visible 与 admin_report 都校验。
+# 不做：H5 与后台页面、接口形状、商品分享文案、审批流、服务端长度上限。
+# AI 回答过滤范围（负责人 2026-12-30 在对话里定）：保存类校验 8 个词全拦；AI 回答只过滤总代、合伙人、团队业绩、团队奖、分红，代理、运营商、下线不用于过滤 AI 回答。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-INV-20, BR-AI-06]
+refs_hash:
+  BR-INV-20: 08a5228ddc05
+  BR-AI-06: fd5776dff672
+deps: [F1-02t]
+paths:
+  - 'contracts/texts.default.json'
+  - 'specs/banned-words.yaml'
+  - 'specs/fund-term-keys.yaml'
+  - 'apps/api/src/modules/content/specs/banned-words.gen.ts'
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts'
+  - 'apps/api/src/modules/content/domain/text-guard/index.ts'
+  - 'apps/api/src/modules/content/specs/scripts/generate-text-specs.ts'
+  - 'apps/api/src/modules/agent/stream/mount/banned-words.ts'
+  - 'apps/api/src/modules/agent/stream/mount/banned-words.test.ts'
+test_paths:
+  - 'test/spec/content/invite-message-texts/**' # 新目录
+  - 'test/spec/agent/output-guard-banned-word/matcher.test.ts'
+modify_existing:
+  - file: 'test/spec/agent/output-guard-banned-word/matcher.test.ts'
+    test: '[AC-B3-06e#12] 命中词 $word'
+    reason: rule_change
+    br: [BR-AI-06]
+    note: 'F1-05ea：词表新增 8 个分销用语，其中代理、运营商、下线有日常含义，不用于过滤 AI 回答。表里去掉这三行；其余各行（原有的词与总代、合伙人、团队业绩、团队奖、分红）仍期望命中，断言不变'
+  - file: 'test/spec/agent/output-guard-banned-word/matcher.test.ts'
+    test: '[AC-B3-06e#13] 模型文案无字段白名单，按词表顺序返回原词且去重'
+    reason: rule_change
+    br: [BR-AI-06]
+    note: 'F1-05ea：期望列表去掉代理、运营商、下线三词（不用于过滤 AI 回答）；字段白名单不适用、按词表顺序、去重这三点与其余断言不变'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/invite-message-texts/**'
+  - 'test/spec/content/dict-admin/**'
+  - 'test/spec/content/dict-read/**'
+  - 'test/spec/content/text-guard/**'
+  - 'test/spec/agent/output-guard-banned-word/**'
+status: todo
+pr: null

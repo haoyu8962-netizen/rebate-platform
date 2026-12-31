@@ -1,0 +1,40 @@
+id: F1-05ec
+repo: rebate-platform
+title: 'F1-05ec：后台「分享与邀请素材」页——配置中心的子页，改发给好友的三条邀请文案，复用现有文案字典的保存、版本与回滚'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 F1-05e 行、BR-INV-18 细则「发给好友的文案」）。
+#   BR-INV-18 的新增文字不在钉住的规划提交里，不进 refs；保存前过禁用词与变量检查引已有的 BR-TEXT-12。SPEC_REF 先更新的话，refs_hash 要重算。
+# 做：地址 /share-materials，从配置中心页头按钮进入，不加侧栏菜单；权限点 config.general，不加二次验证。
+#   复用文案字典页：前缀固定为 invite.share.message.（不能被重置清掉、不能被地址参数改掉）；标题与对象名可传入；三条显示中文名；本地字数上限标题 100、说明 200。
+#   权限按页内部分判断，给以后只持 content.poster 的海报部分留位；本任务不做海报。
+# 不做：新接口、新权限点、审批流、改菜单条件、改文案字典页的 2000 字上限。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-TEXT-12]
+refs_hash:
+  BR-TEXT-12: 98094e9d2f49
+deps: [F1-05ea]
+paths:
+  - 'apps/admin/src/pages/share-materials/**'
+  - 'apps/admin/src/texts/{share-materials,config-center,dict-items}.ts'
+  - 'apps/admin/src/pages/dict-items/**'
+  - 'apps/admin/src/pages/config-center/ConfigCenterPage.tsx'
+  - 'apps/admin/src/App.tsx'
+test_paths:
+  - 'test/spec/frontend/admin-share-materials/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-share-materials/**'
+  - 'test/spec/frontend/admin-config-center/**'
+  - 'test/spec/frontend/admin-console-complete/**'
+  - 'test/spec/frontend/admin-shell/**'
+  - 'test/spec/frontend/admin-invite-rewards/**'
+  - 'test/spec/frontend/admin-invite-reward-config/**'
+  - 'test/spec/frontend/admin-closeout-final/**'
+  - 'test/spec/frontend/admin-closeout-looks/**'
+  - 'test/spec/frontend/admin-closeout-patch/**'
+  - 'test/spec/frontend/admin-honest-notes/**'
+  - 'test/spec/frontend/admin-dark/**'
+status: todo
+pr: null

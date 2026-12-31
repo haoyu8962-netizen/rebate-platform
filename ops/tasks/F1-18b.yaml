@@ -1,0 +1,65 @@
+id: F1-18b
+repo: rebate-platform
+title: 'F1-18b：H5 活动专题页 CustomPage——路由与精简渲染器（banner 与接商品池的商品列表），商品卡价格与返利口径同原生，平台未开放时不显示返利金额'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：规划 PR couli#226、docs/changes/20261229-运营后台补齐提前.md；01 F-H5-07、F-ADM-09；05 F1-18 行；路由入口取 in_app 依 BR-ID-10 细则「路由入口矩阵」的 CustomPage 行（该行由 couli#226 新增，SPEC_REF 钉住的版本还没有，所以不列进 refs）。
+# 路由与页面必须同一张 PR：冻结用例要求契约的 h5 路由与走查清单一致。CustomPage 的 since 三端为 null，已装 App 用首页 banner 的 WebPage 加完整地址打开。
+# 只认 banner 与接商品池的 product_grid，其余跳过并按契约上报 sdui_card_error。三端目前不完整带走 H5 上报的属性，是已知缺口，另记三端后续任务，验收不看服务端收到。
+# 未登录照常可看，点商品进原生详情，购买时由原生走登录引导；没有桥（站外）只显示「请在凑狸 App 内打开」，不发请求。H5 不带设备号，灰度版本在专题页看不到。
+# 契约在途名额全局只有一个，排在 F1-18a 之后、海报的契约任务之前。
+# H5 置灰由 F1-01z 在外壳上做（负责人 2026-12-30 定为 App 内全部 H5 页），不在本单。
+refs:
+  - BR-TEXT-10
+  - BR-TEXT-17
+  - BR-TEXT-28
+  - BR-TEXT-29
+  - BR-TEXT-30
+  - BR-PRICE-01
+  - BR-PRICE-03
+  - BR-PRICE-04
+  - BR-PRICE-05
+  - BR-PRICE-07
+  - BR-PRICE-08
+  - BR-PRICE-09
+  - BR-PRICE-17
+  - BR-PRICE-22
+  - BR-PROD-04
+refs_hash:
+  BR-TEXT-10: d23d58e26df1
+  BR-TEXT-17: 1990b516b8e4
+  BR-TEXT-28: c7df824c5c87
+  BR-TEXT-29: e67c8270e5e0
+  BR-TEXT-30: babc5180aaa0
+  BR-PRICE-01: 9ff41b3629dd
+  BR-PRICE-03: 65c69d500798
+  BR-PRICE-04: 17318cb0cc47
+  BR-PRICE-05: f086296e4ad7
+  BR-PRICE-07: 9f67e2b04828
+  BR-PRICE-08: 5316613e68c2
+  BR-PRICE-09: 87f1aa026bd5
+  BR-PRICE-17: e584d9b6ef2d
+  BR-PRICE-22: c63b0c62c3af
+  BR-PROD-04: 287b67ace136
+deps: [F1-18a, F1-01x]
+paths:
+  - 'contracts/routes.json'
+  - 'packages/contracts-ts/**'
+  - 'apps/h5/src/entries/app/pages/custom/**'
+  - 'apps/h5/src/entries/app/{routes,nav-bar}.ts'
+  - 'apps/h5/src/texts/custom.ts'
+test_paths:
+  - 'test/spec/frontend/h5-custom-page/**' # 新目录
+  - 'test/spec/frontend/h5-nav/shell.browser.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/h5-nav/shell.browser.test.ts'
+    test: '[AC-F1-01x-NAV#10] 同一外壳依次进入 9 个 h5 路由：每次进入都调 ui.setNavBar，回到 /earnings 时 title 回到字典值'
+    retitle_to: '[AC-F1-01x-NAV#10] 同一外壳依次进入 10 个 h5 路由：每次进入都调 ui.setNavBar，回到 /earnings 时 title 回到字典值'
+    reason: rule_change
+    br: [BR-TEXT-28]
+    note: '契约新增 h5 路由 /custom。走查清单末尾加 /custom，标题 9 改 10；其余断言一字不动。'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/h5-custom-page/**'
+status: todo

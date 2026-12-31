@@ -5,6 +5,8 @@
 //   KMS_REGION_ID=… KMS_ENDPOINT=… KMS_KEY_ID=… KMS_RAM_ROLE=… \
 //     node apps/api/scripts/keyring-init-kms.ts <output-file>
 //
+// Or KMS_SECRET_DIR=<directory with master.key> alone (closed beta, infra/prod/init-keys.sh).
+//
 // Then set FIELD_KEY_PROVIDER=kms and FIELD_KEYRING_FILE=<output-file>. An existing output is never
 // overwritten: replacing a keyring makes everything encrypted under it unreadable.
 // Nothing printed contains key material, a path or a KMS error's text.
