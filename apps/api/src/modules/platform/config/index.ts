@@ -54,6 +54,9 @@ export {
   readMediaOssConfig,
 } from './media.ts';
 export type { MediaOssConfig } from './media.ts';
+// Private bucket of exports, import files and ignore screenshots (B1-30e).
+export { readPrivateOssConfig } from './private-oss.ts';
+export type { OssBucketConfig } from './oss-bucket.ts';
 // Private export store (B1-34d): signed-link base URL and the local/test stand-in's HMAC key.
 export {
   EXPORT_STORE_DEFAULT_LOCAL_BASE_URL,

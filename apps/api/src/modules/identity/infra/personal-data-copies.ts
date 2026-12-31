@@ -17,8 +17,8 @@
 //   - dataCopyDeliveryKey / dataCopySealedKeyOf (B1-27i, no migration): the delivery file of a
 //     wecom_session copy is stored under a run that carries the sealed file's run, so object_key
 //     (which then names the delivery file) still finds the sealed file a regenerate re-encrypts.
-//   - createDataCopyFileReader: the bytes of a stored file. The ExportStore port has no read
-//     yet: the memory store of local / test is read back, any other store fails closed.
+//   - createDataCopyFileReader: the bytes of a stored file, from the memory store of local / test or
+//     the private bucket (B1-30e); a store that cannot read fails closed.
 //
 // Also compiled by the `test` project: erasable syntax only, `import type` for types.
 import { randomBytes } from 'node:crypto';
@@ -65,19 +65,18 @@ export interface DataCopyFileReader {
   read(key: string): Promise<Uint8Array>;
 }
 
-// TODO(规划/11 §2.3): 私有导出存储的读取（OSS 适配器的 get） — blocked on B1-30 OSS 适配器
-/** The memory store reads its file back; any other store (staging / prod) fails closed. */
+/** A missing file, or a store that cannot read (staging / prod without the bucket), throws. */
 export function createDataCopyFileReader(store: ExportStore): DataCopyFileReader {
   return {
-    read(key) {
-      if (!(store instanceof MemoryExportStore)) {
-        return Promise.reject(new Error('identity: the export store cannot read files back yet'));
+    async read(key) {
+      let bytes: Uint8Array | null | undefined;
+      if (store instanceof MemoryExportStore) bytes = store.get(key)?.bytes;
+      else if (store.read !== undefined) bytes = await store.read(key);
+      else throw new Error('identity: the export store cannot read files back');
+      if (bytes === null || bytes === undefined) {
+        throw new Error('identity: the sealed copy file is missing');
       }
-      const file = store.get(key);
-      if (file === undefined) {
-        return Promise.reject(new Error('identity: the sealed copy file is missing'));
-      }
-      return Promise.resolve(file.bytes);
+      return bytes;
     },
   };
 }

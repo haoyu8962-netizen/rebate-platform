@@ -2,7 +2,13 @@
 // read. No network.
 import { createRequire } from 'node:module';
 import { afterEach, expect, it, vi } from 'vitest';
-import { putOssObject } from './oss-sdk.ts';
+import {
+  deletePrivateOssObject,
+  getPrivateOssObject,
+  putOssObject,
+  putPrivateOssObject,
+  signPrivateOssUrl,
+} from './oss-sdk.ts';
 
 interface Transport {
   request(
@@ -80,4 +86,67 @@ it('[AC-B1-30b] an object already there counts as stored; any other refusal is p
   await expect(putOssObject(CONFIG, CREDENTIAL, OBJECT)).rejects.toMatchObject({
     code: 'PublicEndpointForbidden',
   });
+});
+
+const KEY = 'exports/couli/e-1.csv';
+
+it('[AC-B1-30e] a private object is stored as a download no cache keeps, and may be replaced', async () => {
+  const sent = answer(200);
+  await putPrivateOssObject(CONFIG, CREDENTIAL, {
+    key: KEY,
+    bytes: new Uint8Array([1, 2]),
+    contentType: 'text/csv',
+  });
+  const headers = Object.fromEntries(
+    Object.entries(sent.mock.calls[0]?.[1].headers ?? {}).map(([name, value]) => [
+      name.toLowerCase(),
+      value,
+    ]),
+  );
+  expect(headers).toMatchObject({
+    'content-type': 'text/csv',
+    'cache-control': 'private, no-store',
+    'content-disposition': 'attachment',
+  });
+  expect(headers).not.toHaveProperty('x-oss-forbid-overwrite');
+  expect(headers).not.toHaveProperty('x-oss-object-acl');
+});
+
+it('[AC-B1-30e] get gives the bytes, null for a missing object only', async () => {
+  answer(200, 'a,b');
+  await expect(getPrivateOssObject(CONFIG, CREDENTIAL, KEY)).resolves.toEqual(
+    new TextEncoder().encode('a,b'),
+  );
+  answer(404, '<Error><Code>NoSuchKey</Code><Message>m</Message></Error>');
+  await expect(getPrivateOssObject(CONFIG, CREDENTIAL, KEY)).resolves.toBeNull();
+  answer(404, '<Error><Code>NoSuchBucket</Code><Message>m</Message></Error>');
+  await expect(getPrivateOssObject(CONFIG, CREDENTIAL, KEY)).rejects.toMatchObject({
+    code: 'NoSuchBucket',
+  });
+  answer(403, '<Error><Code>AccessDenied</Code><Message>m</Message></Error>');
+  await expect(getPrivateOssObject(CONFIG, CREDENTIAL, KEY)).rejects.toMatchObject({
+    code: 'AccessDenied',
+  });
+});
+
+it('[AC-B1-30e] delete sends one DELETE and passes a refusal on', async () => {
+  const sent = answer(204);
+  await deletePrivateOssObject(CONFIG, CREDENTIAL, KEY);
+  expect(sent.mock.calls[0]?.[0]).toBe(`https://unit-media.oss-cn-shanghai.aliyuncs.com/${KEY}`);
+  expect(sent.mock.calls[0]?.[1].method).toBe('DELETE');
+  answer(403, '<Error><Code>AccessDenied</Code><Message>m</Message></Error>');
+  await expect(deletePrivateOssObject(CONFIG, CREDENTIAL, KEY)).rejects.toMatchObject({
+    code: 'AccessDenied',
+  });
+});
+
+it('[AC-B1-30e] a link is https, V4-signed for the given seconds, and needs no request', async () => {
+  const sent = answer(200);
+  const url = new URL(await signPrivateOssUrl(CONFIG, CREDENTIAL, KEY, 300));
+  expect(sent).not.toHaveBeenCalled();
+  expect(url.origin + url.pathname).toBe(`https://unit-media.oss-cn-shanghai.aliyuncs.com/${KEY}`);
+  expect(url.searchParams.get('x-oss-expires')).toBe('300');
+  expect(url.searchParams.get('x-oss-signature-version')).toBe('OSS4-HMAC-SHA256');
+  expect(url.searchParams.get('x-oss-signature')).toMatch(/^[0-9a-f]{64}$/);
+  expect(url.href).not.toContain(CREDENTIAL.accessKeySecret);
 });

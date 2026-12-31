@@ -5,14 +5,22 @@
 // so a failing store changes no row.
 //
 // Neither platform store fits: MEDIA_STORE is the public, content-addressed media bucket, and
-// EXPORT_STORE only takes `<app_id>/<export_id>.csv`. So, as those two before their OSS adapter:
-// local / test keep the objects in process memory; every other environment constructs and then
-// refuses each put (HjyIgnoreEvidenceStoreUnavailableError, a plain Error the global filter answers
-// with HTTP 500 / 50001) with a warn event, so an activation fails closed instead of pointing at a
-// screenshot that was never kept.
-// TODO(规划/11 §4.5): 截图写入 OSS 私有 bucket 的真实适配器 — blocked on OSS 适配器（B1-30）与私有 bucket 配置
+// EXPORT_STORE only takes `<app_id>/<export_id>.csv`. local / test keep the objects in process
+// memory; staging / prod write to the private bucket of PRIVATE_OSS_* under `evidence/` (B1-30e; the
+// row keeps the key without that prefix). Without the bucket, or when it fails, each put is refused
+// (HjyIgnoreEvidenceStoreUnavailableError, a plain Error the global filter answers with HTTP 500 /
+// 50001) with a warn event, so an activation fails closed instead of pointing at a screenshot that
+// was never kept.
 // Logs carry the key only, never the content.
-import type { AppEnv, RootLogger } from '../../platform/index.ts';
+import {
+  createPrivateFiles,
+  type AppEnv,
+  type OssBucketConfig,
+  type PrivateFiles,
+  type RootLogger,
+} from '../../platform/index.ts';
+
+const OBJECT_PREFIX = 'evidence/';
 
 export interface HjyIgnoreEvidencePut {
   /** Private object key, also persisted as union_pids.hjy_ignore_evidence_path. */
@@ -24,9 +32,11 @@ export interface HjyIgnoreEvidencePut {
 export interface HjyIgnoreEvidenceStoreOptions {
   readonly appEnv: AppEnv;
   readonly logger: RootLogger;
+  /** The private bucket of staging / prod (B1-30e); local / test never look at it. */
+  readonly oss?: OssBucketConfig | null | undefined;
 }
 
-/** No usable private bucket in this environment; deliberately without a business code (50001). */
+/** No usable private bucket, or it failed; deliberately without a business code (50001). */
 export class HjyIgnoreEvidenceStoreUnavailableError extends Error {
   constructor() {
     super('HJY ignore evidence store is unavailable');
@@ -51,10 +61,15 @@ function check(input: HjyIgnoreEvidencePut): void {
 /** B1-22h: activation's private storage boundary; tests replace only this external write. */
 export class HjyIgnoreEvidenceStore {
   readonly #memory: Map<string, { bytes: Uint8Array; contentType: string }> | null;
+  readonly #files: PrivateFiles | null;
   readonly #logger: RootLogger;
 
   constructor(options: HjyIgnoreEvidenceStoreOptions) {
     this.#memory = options.appEnv === 'local' || options.appEnv === 'test' ? new Map() : null;
+    this.#files =
+      this.#memory !== null || options.oss === undefined || options.oss === null
+        ? null
+        : createPrivateFiles(options.oss, options.logger);
     this.#logger = options.logger;
   }
 
@@ -63,6 +78,12 @@ export class HjyIgnoreEvidenceStore {
       check(input);
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    if (this.#files !== null) {
+      const { key, bytes, contentType } = input;
+      return this.#files.put({ key: OBJECT_PREFIX + key, bytes, contentType }).catch(() => {
+        throw new HjyIgnoreEvidenceStoreUnavailableError();
+      });
     }
     if (this.#memory === null) {
       this.#logger.warn(
