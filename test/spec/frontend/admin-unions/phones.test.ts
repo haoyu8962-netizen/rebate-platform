@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { assertToken } from '../admin-step-up-tiers/union-requests.ts';
+import { submitPhone } from '../admin-step-up-tiers/union-phones.ts';
 import { PHONES, PHONE, createServer, failure } from './fixtures.ts';
 import {
   FLOW_TIMEOUT,
   assertVerified,
-  assertWrite,
   button,
   click,
   fieldError,
@@ -15,8 +16,6 @@ import {
   openPhones,
   openRemove,
   settle,
-  stepUp,
-  verify,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -51,17 +50,17 @@ it(
     const form = await openAdd(server);
     await fill(within(form).getByLabelText(/^(?:告警)?手机号$/), PHONE);
     await fill(within(form).getByLabelText(/原因|操作说明/), '新增值班号码');
-    const modal = await stepUp(form);
     expect(server.requests('POST', PHONES)).toEqual([]);
     noFullPhone();
-    await verify(modal);
+    await submitPhone(server, form, 'POST');
+    noFullPhone();
     await waitFor(() => expect(document.body.textContent).toContain('139****2222'));
     expect(server.requests('POST', PHONES)).toHaveLength(1);
     const added = server.requests('POST', PHONES)[0]!;
     expect(added.body).toEqual({ phone: PHONE, expected_version: 3, reason: '新增值班号码' });
     expect(added.query).toEqual({});
-    assertWrite(added);
-    assertVerified(server);
+    assertToken(added, null);
+    assertVerified(server, 0);
     await waitFor(noPhoneInput);
     // Implementations may keep the now-empty form open or close it after success.
     const remaining = screen.queryByRole('dialog', { name: /新增.*手机|添加.*手机/ });
@@ -75,16 +74,15 @@ it(
     const remove = await openRemove(server, '139****2222');
     expect(remove.textContent).toContain('139****2222');
     noFullPhone();
-    const second = await stepUp(remove);
     expect(server.requests('DELETE')).toEqual([]);
-    await verify(second);
+    await submitPhone(server, remove, 'DELETE');
     await waitFor(() => expect(document.body.textContent).not.toContain('139****2222'));
     expect(server.requests('DELETE', PHONES)).toHaveLength(1);
     const deleted = server.requests('DELETE', PHONES)[0]!;
     expect(deleted.query).toEqual({ phone_id: 'hm-added', expected_version: '4' });
     expect(deleted.body).toBeUndefined();
-    assertWrite(deleted, 'test-totp-2');
-    assertVerified(server, 2);
+    assertToken(deleted, null);
+    assertVerified(server, 0);
     noFullPhone();
   },
   FLOW_TIMEOUT,
@@ -98,12 +96,11 @@ it.each(['POST', 'DELETE'] as const)(
     const form = method === 'POST' ? await openAdd(server) : await openRemove(server);
     if (method === 'POST') await fill(within(form).getByLabelText(/^(?:告警)?手机号$/), PHONE);
     const reads = server.requests('GET', PHONES).length;
-    server.once(method, PHONES, () => {
+    await submitPhone(server, form, method, () => {
       server.phones.version = 9;
       server.phones.items.push({ phone_id: 'hm-other', phone_masked: '137****3333' });
       return failure(20902, { resource: 'config_item' });
     });
-    await verify(await stepUp(form));
     await waitFor(() =>
       expect(document.body.textContent).toMatch(/他人修改|已.*修改.*刷新|冲突.*刷新/),
     );
@@ -117,12 +114,12 @@ it.each(['POST', 'DELETE'] as const)(
       screen.queryByRole('dialog', { name: title }) ??
       (method === 'POST' ? await openAdd(server) : await openRemove(server));
     if (method === 'POST') await fill(within(next).getByLabelText(/^(?:告警)?手机号$/), PHONE);
-    await verify(await stepUp(next));
+    await submitPhone(server, next, method);
     await waitFor(() => expect(server.requests(method, PHONES)).toHaveLength(2));
     const retried = server.requests(method, PHONES)[1]!;
     if (method === 'POST') expect(retried.body).toEqual({ phone: PHONE, expected_version: 9 });
     else expect(retried.query).toEqual({ phone_id: 'hm-existing', expected_version: '9' });
-    assertWrite(retried, 'test-totp-2');
+    assertToken(retried, null);
   },
   FLOW_TIMEOUT,
 );
@@ -131,13 +128,12 @@ it(
   '[AC-F1-10ga-PHONES#4] 新增返回 20001 phone_invalid，在手机号字段旁提示且不显示完整号码',
   async () => {
     const server = createServer();
-    server.once('POST', PHONES, () =>
-      failure(20001, { fields: ['phone'], reason: 'phone_invalid' }),
-    );
     await mount(server);
     const form = await openAdd(server);
     await fill(within(form).getByLabelText(/^(?:告警)?手机号$/), PHONE);
-    await verify(await stepUp(form));
+    await submitPhone(server, form, 'POST', () =>
+      failure(20001, { fields: ['phone'], reason: 'phone_invalid' }),
+    );
     const current = await screen.findByRole('dialog', { name: /新增.*手机|添加.*手机/ });
     await waitFor(() => fieldError(within(current).getByLabelText(/^(?:告警)?手机号$/)));
     noFullPhone();
@@ -155,10 +151,10 @@ it(
     await mount(server);
     const form = await openAdd(server);
     await fill(within(form).getByLabelText(/^(?:告警)?手机号$/), PHONE);
-    await verify(await stepUp(form));
+    await submitPhone(server, form, 'POST');
     await waitFor(() => expect(document.body.textContent).toContain('139****2222'));
     expect(server.requests('POST', PHONES)[0]!.body).toEqual({ phone: PHONE, expected_version: 0 });
-    await verify(await stepUp(await openRemove(server, '139****2222')));
+    await submitPhone(server, await openRemove(server, '139****2222'), 'DELETE');
     await waitFor(() => expect(document.body.textContent).not.toContain('139****2222'));
     expect(document.body.textContent).toMatch(/未配置告警手机号|暂无.*手机|暂无数据/);
     expect(server.requests('DELETE', PHONES)[0]!.query).toEqual({

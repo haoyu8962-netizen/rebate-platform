@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { askSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   ACCOUNTS,
   ACTIVE_ID,
@@ -37,9 +38,7 @@ import {
   row,
   settle,
   showPids,
-  stepUp,
   stepUpOpen,
-  verify,
 } from './helpers.ts';
 
 vi.mock('../../../../contracts/texts.admin.default.json', async (importOriginal) => {
@@ -174,13 +173,14 @@ it(
   '[AC-F1-10gb-LIST#5] 写入后的刷新读取失败时显示出错，不再显示旧列表',
   async () => {
     const server = createServer();
-    server.once('POST', retireUrl(ACTIVE_ID), () => failure(20902, { resource: 'union_pid' }));
     await mount(server);
     const form = await openRetire(PID.active);
     // The list has loaded; the refresh after the 20902 is the read that fails.
     server.once('GET', PIDS, () => failure(50000));
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1));
+    const step = await askSudo(server, form, 'POST', retireUrl(ACTIVE_ID));
+    server.once('POST', retireUrl(ACTIVE_ID), () => failure(20902, { resource: 'union_pid' }));
+    await step.confirm();
+    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2));
     await waitFor(() => expect(server.requests('GET', PIDS)).toHaveLength(2));
     await waitFor(() => expect(panel().textContent).toMatch(/失败|出错/));
     expect(hasRow(PID.active)).toBe(false);

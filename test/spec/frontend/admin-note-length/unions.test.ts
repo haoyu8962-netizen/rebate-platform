@@ -5,20 +5,12 @@
 import { cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
+import { askSudo, ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
 import { RetireDialog } from '../../../../apps/admin/src/pages/unions/RetireDialog.tsx';
 import type { StepUp, StepUpRequest } from '../../../../apps/admin/src/pages/unions/useStepUp.tsx';
-import { unionsTexts } from '../../../../apps/admin/src/texts/unions.ts';
-import { ACTIVE_ID, pids } from '../admin-union-pids/fixtures.ts';
-import {
-  buttonNamed,
-  expectAccepted,
-  flagged,
-  noteField,
-  press,
-  settle,
-  type,
-  waitFlagged,
-} from './dom.ts';
+import { ACTIVE_ID, PID, ok, pids, retireUrl } from '../admin-union-pids/fixtures.ts';
+import { dialog, mount, openRetire } from '../admin-union-pids/helpers.ts';
+import { expectAccepted, flagged, noteField, press, settle, type, waitFlagged } from './dom.ts';
 import { fits, over, padded } from './support.ts';
 
 type Ask = (request: StepUpRequest) => void;
@@ -46,20 +38,25 @@ it(
   '[AC-F1-08ed-UNIONS#1] 推广位【停用】原因 199 个汉字 + 1 个「𠮷」（前后带空白，去首尾空白后 200 码点）：输入框不按 UTF-16 截断、不报错，【验证并停用】进入动态码；201 码点：在原因旁报错、不进入动态码',
   { timeout: 60_000 },
   async () => {
-    const accepted = vi.fn<Ask>();
-    renderRetire(accepted);
+    const { server } = await mount();
+    const form = await openRetire(PID.active);
+    const path = retireUrl(ACTIVE_ID);
     const typed = padded(fits('停'));
     await type(noteField(), typed);
     expectAccepted(noteField(), typed, false);
-    await press(buttonNamed(unionsTexts.pids.retireSubmit));
-    expect(accepted, 'the step-up is asked for once').toHaveBeenCalledTimes(1);
+    const step = await askSudo(server, form, 'POST', path);
+    expect(step.first.body).toEqual({ expected_row_version: 1, reason: typed.trim() });
     expect(flagged(noteField()), 'no error after confirming').toBe(false);
+    // 旧夹具按 UTF-16 计长，单独回答这次恰好 200 码点的重发。
+    server.once('POST', path, () => ok({ ...activeRow(), status: 'retired', row_version: 2 }));
+    await step.confirm();
+    expect(server.requests('POST', path)).toHaveLength(2);
     cleanup();
 
     const refused = vi.fn<Ask>();
     renderRetire(refused);
     await type(noteField(), padded(over('停')));
-    await press(buttonNamed(unionsTexts.pids.retireSubmit));
+    await press(ordinaryButton(await dialog(/停用推广位/), /停\s*用$/));
     await waitFlagged(noteField);
     await settle();
     expect(

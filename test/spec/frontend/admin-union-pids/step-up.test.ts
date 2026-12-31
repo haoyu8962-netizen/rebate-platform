@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from '@testing-library/react';
+import { waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askSudo, noVerification } from '../admin-step-up-tiers/union-submit.ts';
 import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
 import {
   activationParts,
@@ -18,7 +19,6 @@ import {
   VERIFY,
   activateUrl,
   createServer,
-  failure,
   pidUrl,
   retireUrl,
   screenshot,
@@ -27,7 +27,6 @@ import {
   FLOW_TIMEOUT,
   LABEL,
   STEP_UP_TITLE,
-  action,
   actions,
   assertVerified,
   assertWrite,
@@ -85,33 +84,14 @@ it.each([
   '[AC-F1-10gb-STEPUP#1] $kind 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发',
   async ({ kind, method, path }) => {
     const server = createServer();
-    server.once(method, path, () => failure(10003, { tier: 'totp' }));
     await mount(server);
     const form = await prepare(kind);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests(method, path)).toHaveLength(1));
-    await settle();
-    // The shared gate may reopen at once, or the dialog offers an explicit re-verification.
-    if (!stepUpOpen()) {
-      expect(document.body.textContent).toMatch(/动态码|二次验证|重新验证/);
-      const current = screen.getAllByRole('dialog').at(-1)!;
-      await click(action(current, /^(?:重新验证|验证并|确认|提交|保存)/));
-    }
-    const second = await dialog(STEP_UP_TITLE);
+    const step = await askSudo(server, form, method, path);
     expect(server.requests(method, path)).toHaveLength(1);
-    await verify(second);
-    await waitFor(() => expect(server.requests(method, path)).toHaveLength(2));
-    const [first, again] = server.requests(method, path);
-    assertWrite(first!, 'test-totp-1');
-    assertWrite(again!, 'test-totp-2');
-    assertVerified(server, 2);
-    // @ts-expect-error the 'activate' row moved to [AC-F1-08czr#32]; the callback stays as it was
-    if (kind === 'activate') {
-      expect(again!.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
-      expect(again!.form?.get('expected_row_version')).toBe('0');
-    } else {
-      expect(again!.body).toEqual(first!.body);
-    }
+    const again = await step.confirm();
+    expect(server.requests(method, path)).toHaveLength(2);
+    expect(again.body).toEqual(step.first.body);
+    assertVerified(server, 1);
   },
   FLOW_TIMEOUT,
 );
@@ -179,11 +159,19 @@ it(
   async () => {
     const { server } = await mount();
     const form = await openRetire(PID.active);
-    const modal = await stepUp(form);
+    const reason = '更换推广位';
+    await fill(textbox(form, LABEL.reason), reason);
+    const path = retireUrl(ACTIVE_ID);
+    const { modal, first } = await askSudo(server, form, 'POST', path);
+    expect(first.body).toEqual({ expected_row_version: 1, reason });
     await click(within(modal).getByRole('button', { name: '取消' }));
     await settle();
-    await waitFor(() => expect(stepUpOpen()).toBe(false));
-    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toEqual([]);
+    await waitFor(() => expect(stepUpOpen()).toBe(false), { timeout: 1800 });
+    const resumed = await dialog(/停用推广位/);
+    expect(textbox(resumed, LABEL.reason).value).toBe(reason);
+    noVerification(server);
+    expect(server.requests('POST', path)).toEqual([first]);
+    expect(first.headers.has('X-Step-Up-Token')).toBe(false);
     expect(server.requests('POST', VERIFY)).toEqual([]);
     expect(actions(row(PID.active), /^停用/)).toHaveLength(1);
   },

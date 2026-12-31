@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askSudo, submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import { ACTIVE_ID, PID, PIDS, createServer, failure, retireUrl } from './fixtures.ts';
 import {
   CONFLICT,
@@ -14,9 +15,7 @@ import {
   openRetire,
   row,
   settle,
-  stepUp,
   textbox,
-  verify,
 } from './helpers.ts';
 
 it(
@@ -25,11 +24,9 @@ it(
     const { server } = await mount();
     const form = await openRetire(PID.active);
     await fill(textbox(form, LABEL.reason), '更换分享位');
-    const modal = await stepUp(form);
-    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toEqual([]);
-    await verify(modal);
-    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1));
-    const sent = server.requests('POST', retireUrl(ACTIVE_ID))[0]!;
+    await submitSudo(server, form, 'POST', retireUrl(ACTIVE_ID));
+    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2));
+    const sent = server.requests('POST', retireUrl(ACTIVE_ID))[1]!;
     expect(sent.body).toEqual({ expected_row_version: 1, reason: '更换分享位' });
     expect(sent.headers.get('Content-Type')).toMatch(/application\/json/);
     assertWrite(sent);
@@ -46,9 +43,9 @@ it(
   async () => {
     const { server } = await mount();
     const form = await openRetire(PID.active);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1));
-    expect(server.requests('POST', retireUrl(ACTIVE_ID))[0]!.body).toEqual({
+    await submitSudo(server, form, 'POST', retireUrl(ACTIVE_ID));
+    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2));
+    expect(server.requests('POST', retireUrl(ACTIVE_ID))[1]!.body).toEqual({
       expected_row_version: 1,
     });
   },
@@ -59,20 +56,21 @@ it(
   '[AC-F1-10gb-RET#3] 20902（行已变化）提示刷新并重新读取列表，不自动重发',
   async () => {
     const server = createServer();
+    await mount(server);
+    const form = await openRetire(PID.active);
+    expect(document.body.textContent).not.toMatch(CONFLICT);
+    const step = await askSudo(server, form, 'POST', retireUrl(ACTIVE_ID));
     server.once('POST', retireUrl(ACTIVE_ID), () => {
       const index = server.state.findIndex((item) => item.pid_id === ACTIVE_ID);
       server.state[index] = { ...server.state[index]!, status: 'retired', row_version: 2 };
       return failure(20902, { resource: 'union_pid' });
     });
-    await mount(server);
-    const form = await openRetire(PID.active);
-    expect(document.body.textContent).not.toMatch(CONFLICT);
-    await verify(await stepUp(form));
+    await step.confirm();
     await waitFor(() => expect(document.body.textContent).toMatch(CONFLICT));
     await waitFor(() => expect(server.requests('GET', PIDS)).toHaveLength(2));
     await waitFor(() => expect(actions(row(PID.active), /^停用/)).toEqual([]));
     await settle();
-    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1);
+    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );

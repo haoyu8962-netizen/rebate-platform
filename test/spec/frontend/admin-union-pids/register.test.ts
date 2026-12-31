@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askSudo, ordinaryButton, submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   JD_ACCOUNT,
   JD_NAME,
@@ -30,12 +31,9 @@ import {
   openRegister,
   row,
   settle,
-  stepUp,
   stepUpOpen,
-  submit,
   textbox,
   textboxes,
-  verify,
 } from './helpers.ts';
 
 const REGISTER = /登记|新增|添加/;
@@ -69,11 +67,9 @@ it(
     expect(offered.join('|')).not.toContain(JD_NAME);
     expect(offered.join('|')).not.toContain(PDD_NAME);
     await fill(textbox(form, LABEL.reason), '新增分享位');
-    const modal = await stepUp(form);
-    expect(server.requests('POST', PIDS)).toEqual([]);
-    await verify(modal);
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
-    const sent = server.requests('POST', PIDS)[0]!;
+    await submitSudo(server, form, 'POST', PIDS);
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
+    const sent = server.requests('POST', PIDS)[1]!;
     expect(sent.body).toEqual({
       platform: 'taobao',
       union_account_id: TAOBAO_ACCOUNT,
@@ -110,9 +106,9 @@ it(
     for (const input of textboxes(form, LABEL.site)) expect(input.value).toBe('');
     await fill(textbox(form, LABEL.pid), '4005');
     await choose(form, LABEL.scene, /share/);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
-    const { site_id: site, ...rest } = server.requests('POST', PIDS)[0]!.body as Record<
+    await submitSudo(server, form, 'POST', PIDS);
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
+    const { site_id: site, ...rest } = server.requests('POST', PIDS)[1]!.body as Record<
       string,
       unknown
     >;
@@ -138,7 +134,7 @@ it(
     await choose(form, LABEL.account, new RegExp(TAOBAO_NAME));
     await fill(textbox(form, LABEL.pid), '2006');
     await choose(form, LABEL.scene, /share/);
-    await click(submit(form));
+    await click(ordinaryButton(form, /登\s*记$/));
     await settle();
     await waitFor(() => fieldError(textbox(form, LABEL.site)));
     expect(stepUpOpen()).toBe(false);
@@ -154,12 +150,12 @@ it(
     const { server } = await mount();
     const form = await openRegister();
     await fillTaobao(form, PID.active);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
+    await submitSudo(server, form, 'POST', PIDS);
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
     const current = await dialog(REGISTER);
     await waitFor(() => fieldError(textbox(current, LABEL.pid)));
     await settle();
-    expect(server.requests('POST', PIDS)).toHaveLength(1);
+    expect(server.requests('POST', PIDS)).toHaveLength(2);
     expect(server.state.filter((item) => item.pid === PID.active)).toHaveLength(1);
   },
   FLOW_TIMEOUT,
@@ -173,16 +169,17 @@ it.each([
   '[AC-F1-10gb-REG#5] 20001 fields=$field 在对应字段旁提示，不自动重发',
   async ({ field, label }) => {
     const server = createServer();
-    server.once('POST', PIDS, () => failure(20001, { fields: [field] }));
     await mount(server);
     const form = await openRegister();
     await fillTaobao(form, '2007');
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
+    const step = await askSudo(server, form, 'POST', PIDS);
+    server.once('POST', PIDS, () => failure(20001, { fields: [field] }));
+    await step.confirm();
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
     const current = await dialog(REGISTER);
     await waitFor(() => fieldError(control(current, label)));
     await settle();
-    expect(server.requests('POST', PIDS)).toHaveLength(1);
+    expect(server.requests('POST', PIDS)).toHaveLength(2);
     expect(hasRow('2007')).toBe(false);
   },
   FLOW_TIMEOUT,

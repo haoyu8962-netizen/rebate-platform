@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askSudo, submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   JD_ACCOUNT,
   JD_NAME,
@@ -32,7 +33,6 @@ import {
   openEdit,
   row,
   settle,
-  stepUp,
   stepUpOpen,
   submit,
   textbox,
@@ -50,11 +50,9 @@ it(
     expect(textbox(form, LABEL.pid).value).toBe(PID.pendingJd);
     await fill(textbox(form, LABEL.pid), '4003');
     await fill(textbox(form, LABEL.reason), '登记时推广位填错');
-    const modal = await stepUp(form);
-    expect(server.requests('PATCH')).toEqual([]);
-    await verify(modal);
-    await waitFor(() => expect(server.requests('PATCH', pidUrl(PENDING_JD_ID))).toHaveLength(1));
-    const sent = server.requests('PATCH', pidUrl(PENDING_JD_ID))[0]!;
+    await submitSudo(server, form, 'PATCH', pidUrl(PENDING_JD_ID));
+    await waitFor(() => expect(server.requests('PATCH', pidUrl(PENDING_JD_ID))).toHaveLength(2));
+    const sent = server.requests('PATCH', pidUrl(PENDING_JD_ID))[1]!;
     expect(sent.body).toEqual({ pid: '4003', expected_row_version: 0, reason: '登记时推广位填错' });
     assertWrite(sent);
     assertVerified(server);
@@ -102,11 +100,11 @@ it(
     expect(offered.join('|')).not.toContain(TAOBAO_NAME);
     expect(offered.join('|')).not.toContain(PDD_NAME);
     for (const input of textboxes(form, LABEL.site)) expect(input.value).toBe('');
-    await verify(await stepUp(form));
+    await submitSudo(server, form, 'PATCH', pidUrl(PENDING_TAOBAO_ID));
     await waitFor(() =>
-      expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))).toHaveLength(1),
+      expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))).toHaveLength(2),
     );
-    expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))[0]!.body).toEqual({
+    expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))[1]!.body).toEqual({
       platform: 'jd',
       union_account_id: JD_ACCOUNT,
       site_id: null,
@@ -122,21 +120,22 @@ it(
   '[AC-F1-10gb-EDIT#4] 20902（行已变化）提示刷新并重新读取列表，不自动重发',
   async () => {
     const server = createServer();
+    await mount(server);
+    const form = await openEdit(PID.pendingJd);
+    expect(document.body.textContent).not.toMatch(CONFLICT);
+    await fill(textbox(form, LABEL.pid), '4003');
+    const step = await askSudo(server, form, 'PATCH', pidUrl(PENDING_JD_ID));
     server.once('PATCH', pidUrl(PENDING_JD_ID), () => {
       const index = server.state.findIndex((item) => item.pid_id === PENDING_JD_ID);
       server.state[index] = { ...server.state[index]!, pid: '4009', row_version: 1 };
       return failure(20902, { resource: 'union_pid' });
     });
-    await mount(server);
-    const form = await openEdit(PID.pendingJd);
-    expect(document.body.textContent).not.toMatch(CONFLICT);
-    await fill(textbox(form, LABEL.pid), '4003');
-    await verify(await stepUp(form));
+    await step.confirm();
     await waitFor(() => expect(document.body.textContent).toMatch(CONFLICT));
     await waitFor(() => expect(server.requests('GET', PIDS)).toHaveLength(2));
     await waitFor(() => expect(hasRow('4009')).toBe(true));
     await settle();
-    expect(server.requests('PATCH')).toHaveLength(1);
+    expect(server.requests('PATCH')).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -145,16 +144,17 @@ it(
   '[AC-F1-10gb-EDIT#5] 修改时 20001 fields=[pid]（同平台 PID 已登记）在 PID 旁提示',
   async () => {
     const server = createServer();
-    server.once('PATCH', pidUrl(PENDING_JD_ID), () => failure(20001, { fields: ['pid'] }));
     await mount(server);
     const form = await openEdit(PID.pendingJd);
     await fill(textbox(form, LABEL.pid), '4008');
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('PATCH')).toHaveLength(1));
+    const step = await askSudo(server, form, 'PATCH', pidUrl(PENDING_JD_ID));
+    server.once('PATCH', pidUrl(PENDING_JD_ID), () => failure(20001, { fields: ['pid'] }));
+    await step.confirm();
+    await waitFor(() => expect(server.requests('PATCH')).toHaveLength(2));
     const current = await dialog(EDIT);
     await waitFor(() => fieldError(textbox(current, LABEL.pid)));
     await settle();
-    expect(server.requests('PATCH')).toHaveLength(1);
+    expect(server.requests('PATCH')).toHaveLength(2);
     expect(hasRow('4008')).toBe(false);
   },
   FLOW_TIMEOUT,

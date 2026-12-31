@@ -5,6 +5,7 @@
 // /admin/v1/union-accounts. The 联盟账号 tab still does.
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   JD_ACCOUNT,
   JD_NAME,
@@ -32,9 +33,7 @@ import {
   openPids,
   openRegister,
   row,
-  stepUp,
   textbox,
-  verify,
 } from '../admin-union-pids/helpers.ts';
 import { PERMITTED, PIDS_ONLY, accountsTabShown, mountPage, quietly } from './kit.ts';
 import { SPARE_TAOBAO_NAME, accountsWithSpare, type Backend } from './server.ts';
@@ -96,11 +95,9 @@ it(
     await fill(textbox(form, LABEL.pid), '2005');
     await choose(form, LABEL.scene, /share/);
     await fill(textbox(form, LABEL.reason), '新增分享位');
-    const modal = await stepUp(form);
-    expect(server.requests('POST', PIDS)).toEqual([]);
-    await verify(modal);
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
-    const sent = server.requests('POST', PIDS)[0]!;
+    await submitSudo(server, form, 'POST', PIDS);
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
+    const sent = server.requests('POST', PIDS)[1]!;
     expect(sent.body).toEqual({
       platform: 'taobao',
       union_account_id: TAOBAO_ACCOUNT,
@@ -133,11 +130,11 @@ it(
     const offered = await choose(form, LABEL.account, new RegExp(JD_NAME));
     expect(offered.join('|')).not.toContain(TAOBAO_NAME);
     expect(offered.join('|')).not.toContain(PDD_NAME);
-    await verify(await stepUp(form));
+    await submitSudo(server, form, 'PATCH', pidUrl(PENDING_TAOBAO_ID));
     await waitFor(() =>
-      expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))).toHaveLength(1),
+      expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))).toHaveLength(2),
     );
-    expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))[0]!.body).toEqual({
+    expect(server.requests('PATCH', pidUrl(PENDING_TAOBAO_ID))[1]!.body).toEqual({
       platform: 'jd',
       union_account_id: JD_ACCOUNT,
       site_id: null,
@@ -201,9 +198,9 @@ it(
     expect(offered.join('|')).not.toContain(SPARE_TAOBAO_NAME);
     await fill(textbox(form, LABEL.pid), '4005');
     await choose(form, LABEL.scene, /share/);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(1));
-    const { site_id: site, ...rest } = server.requests('POST', PIDS)[0]!.body as Record<
+    await submitSudo(server, form, 'POST', PIDS);
+    await waitFor(() => expect(server.requests('POST', PIDS)).toHaveLength(2));
+    const { site_id: site, ...rest } = server.requests('POST', PIDS)[1]!.body as Record<
       string,
       unknown
     >;

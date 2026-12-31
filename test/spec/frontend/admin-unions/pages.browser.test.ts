@@ -1,6 +1,7 @@
 /// <reference types="@vitest/browser-playwright" />
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
+import { SHORT, holdSudo } from '../admin-step-up-tiers/union-requests.ts';
 import { page } from 'vitest/browser';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
@@ -83,16 +84,28 @@ it('[AC-F1-10ga-BROWSER#2] 真实浏览器手工录入经过动态码并更新�
   const input = form.getByLabelText(/^(?:新)?凭据$/);
   await expect.element(input).toHaveAttribute('type', 'password');
   await input.fill(SECRET);
-  await form.getByRole('button', { name: /^(?:验证并.*|确认.*|提交.*|保存.*)$/ }).click();
+  const submit = form.getByRole('button', { name: /保\s*存$/ });
+  await expect.element(submit, SHORT).toBeVisible();
+  expect(form.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
+  const held = holdSudo(server, 'PUT', CREDENTIAL);
   const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
-  await expect.element(verification).toBeVisible();
-  expect(server.requests('PUT', CREDENTIAL)).toEqual([]);
+  try {
+    await submit.click();
+    await expect.poll(() => server.requests('PUT', CREDENTIAL).length, SHORT).toBe(1);
+    held.first();
+    expect(page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ }).elements()).toEqual([]);
+  } finally {
+    held.release();
+  }
+  await expect.element(verification, SHORT).toBeVisible();
+  held.first();
   await verification.getByLabelText('动态码', { exact: true }).fill('123456');
   await verification.getByRole('button', { name: '验证并继续' }).click();
   await expect.element(page.getByRole('main')).toMatchTextContent(/2027[-/]0?4[-/]0?4/);
   await expect.element(document.body).not.toMatchTextContent(SECRET);
-  expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1);
-  expect(server.requests('PUT', CREDENTIAL)[0]!.body).toEqual({ credential: SECRET });
+  held.replayed();
+  expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2);
+  expect(server.requests('PUT', CREDENTIAL)[1]!.body).toEqual({ credential: SECRET });
 });
 
 it('[AC-F1-10ga-BROWSER#3] 独立回调路由解析地址栏参数，成功且只发送一次，侧栏不新增回调入口', async () => {

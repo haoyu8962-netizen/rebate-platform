@@ -9,6 +9,7 @@
 // union-pids and account-options and never union-accounts.
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   ACTIVE_ID,
   JD_ACCOUNT,
@@ -33,8 +34,6 @@ import {
   openRetire,
   panel,
   row,
-  stepUp,
-  verify,
 } from '../admin-union-pids/helpers.ts';
 import {
   PERMITTED,
@@ -124,8 +123,8 @@ it(
     expect(panel().textContent).not.toMatch(/失败|出错/);
     // Another operation works as usual: 【停用】 the active PID.
     const retire = await openRetire(PID.active);
-    await verify(await stepUp(retire));
-    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1));
+    await submitSudo(server, retire, 'POST', retireUrl(ACTIVE_ID));
+    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2));
     await waitFor(() => expect(actions(row(PID.active), /^停用/)).toEqual([]));
     await plannedChoices(api);
     await quietly(api);

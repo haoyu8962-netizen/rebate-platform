@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SHORT, assertToken } from '../admin-step-up-tiers/union-requests.ts';
+import { askSudo, noVerification, ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
 import {
   LIST,
   NOW,
@@ -50,14 +52,14 @@ it(
     const { open, target } = popup();
     const form = await openOAuth();
     await fill(within(form).getByLabelText(/原因|操作说明/), '到期前续期');
-    const modal = await stepUp(form);
-    expect(server.requests('POST', START)).toEqual([]);
+    const step = await askSudo(server, form, 'POST', START);
+    expect(server.requests('POST', START)).toHaveLength(1);
     expect(open.mock.calls.some((call) => call[0] === SESSION.auth_url)).toBe(false);
     vi.useFakeTimers();
-    await verify(modal);
+    await verify(step.modal);
     assertVerified(server);
-    expect(server.requests('POST', START)).toHaveLength(1);
-    const request = server.requests('POST', START)[0]!;
+    expect(server.requests('POST', START)).toHaveLength(2);
+    const request = step.replayed();
     expect(request.body).toEqual({ reason: '到期前续期' });
     assertWrite(request);
     expect(
@@ -84,6 +86,7 @@ it(
     const count = server.requests('GET', POLL).length;
     await advance(30_000);
     expect(server.requests('GET', POLL)).toHaveLength(count);
+    step.replayed();
   },
   FLOW_TIMEOUT,
 );
@@ -145,15 +148,28 @@ it(
     const { server } = await mount();
     popup();
     for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const modal = await stepUp(await openOAuth());
-      expect(server.requests('POST', START)).toHaveLength(attempt - 1);
-      assertVerified(server, attempt - 1);
-      vi.useFakeTimers();
-      await verify(modal);
+      const oauth = await openOAuth();
+      if (attempt === 1) {
+        const step = await askSudo(server, oauth, 'POST', START);
+        assertVerified(server, 0);
+        vi.useFakeTimers();
+        await verify(step.modal);
+        assertWrite(step.replayed());
+      } else {
+        server.once('POST', START, () => ok(SESSION));
+        noVerification(server, 1);
+        vi.useFakeTimers();
+        await click(ordinaryButton(oauth, /授\s*权$/));
+        await settle();
+        noVerification(server, 1);
+        expect(server.requests('POST', START)).toHaveLength(3);
+        assertToken(server.requests('POST', START)[2]!, null);
+      }
       await advance(30_000);
-      assertVerified(server, attempt);
-      expect(server.requests('POST', START)).toHaveLength(attempt);
-      assertWrite(server.requests('POST', START)[attempt - 1]!, `test-totp-${attempt}`);
+      assertVerified(server, 1);
+      expect(server.requests('POST', START)).toHaveLength(attempt + 1);
+      expect(server.requests('GET', LIST)).toHaveLength(attempt + 1);
+      noVerification(server, 1);
       expect(document.body.textContent).toMatch(/授权成功|重新授权成功|已授权|授权已完成/);
       const form = screen.queryByRole('dialog', { name: /重新授权/ });
       if (form) {
@@ -197,13 +213,24 @@ it(
     try {
       await mount(server);
       const { open } = popup();
-      const modal = await stepUp(await openOAuth());
+      const form = await openOAuth();
+      const reason = '到期前续期';
+      await fill(within(form).getByLabelText(/原因|操作说明/), reason);
+      const { modal, first } = await askSudo(server, form, 'POST', START);
+      expect(first.body).toEqual({ reason });
       await verify(modal);
-      await waitFor(() => expect(server.requests('POST', VERIFY)).toHaveLength(1));
+      await waitFor(() => expect(server.requests('POST', VERIFY)).toHaveLength(1), SHORT);
       await click(button(modal, '取消'));
       release();
       await settle();
-      expect(server.requests('POST', START)).toEqual([]);
+      await waitFor(() => noVerification(server, 1), SHORT);
+      const resumed = screen.getByRole('dialog', { name: /重新授权/ });
+      expect((within(resumed).getByLabelText(/原因|操作说明/) as HTMLInputElement).value).toBe(
+        reason,
+      );
+      expect(server.requests('POST', START)).toEqual([first]);
+      assertToken(first, null);
+      expect(server.requests('GET', POLL)).toEqual([]);
       expect(open.mock.calls.some((call) => call[0] === SESSION.auth_url)).toBe(false);
     } finally {
       release();
@@ -239,10 +266,11 @@ it(
   '[AC-F1-10ga-OAUTH#7] 发起授权返回 10403 时提示权限不足，不打开授权地址或轮询',
   async () => {
     const server = createServer();
-    server.once('POST', START, () => failure(10403, { reason: 'admin_permission_denied' }));
     await mount(server);
     const { open } = popup();
-    await verify(await stepUp(await openOAuth()));
+    const step = await askSudo(server, await openOAuth(), 'POST', START);
+    server.once('POST', START, () => failure(10403, { reason: 'admin_permission_denied' }));
+    await step.confirm();
     await waitFor(() => expect(document.body.textContent).toMatch(/无权限|没有.*权限|权限不足/));
     expect(server.requests('GET', POLL)).toEqual([]);
     expect(open.mock.calls.some((call) => call[0] === SESSION.auth_url)).toBe(false);

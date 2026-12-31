@@ -115,7 +115,7 @@ async function run(action: Operation, mode: Mode) {
       const key = first.headers.get('Idempotency-Key');
       if (action.replayKey === 'required') expect(key ?? '').toMatch(/\S/);
       else expect(key).toBeNull();
-      expect(app.verification()).toEqual([]);
+      expectNoVerification(app);
       expect(inputs('totp')).toHaveLength(0);
       expect(inputs('sms')).toHaveLength(0);
       expect(queryDialog(/二次验证/)).toBeNull();
@@ -188,6 +188,7 @@ async function run(action: Operation, mode: Mode) {
   });
   expect(app.calls.indexOf(request)).toBeGreaterThan(app.calls.indexOf(verification));
   if (initial) {
+    expect(request.url.href).toBe(initial.url.href);
     expect(request.body).toStrictEqual(initial.body);
     expect(request.headers.get('Idempotency-Key')).toBe(initial.headers.get('Idempotency-Key'));
   }
