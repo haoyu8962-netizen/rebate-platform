@@ -35,6 +35,9 @@ const SLUG = /^[a-z0-9_-]{1,57}$/;
 /** Longest delay setTimeout takes; a later boundary is reached in several steps. */
 const MAX_DELAY_MS = 2 ** 31 - 1;
 
+/** The device clock (epoch milliseconds), injected by index.ts; the page reads no other one. */
+type Now = () => number;
+
 /** Read once per page entry; only a tap on retry asks again. */
 const ONCE = {
   networkMode: 'always',
@@ -49,11 +52,11 @@ const ONCE = {
  * Campaign page (F1-18b, route CustomPage, `/custom?slug=<slug>`): a small renderer of the
  * page configuration custom:<slug> with two section types, banner and a product grid on a pool.
  */
-export function CustomPage(): ReactElement {
+export function CustomPage({ now }: { now: Now }): ReactElement {
   const api = useApi();
   // Before any router hook: outside the App there is no API client and nothing is requested.
   if (api === null) return <Message text={customTexts.openInApp} />;
-  return <CustomRoute api={api} />;
+  return <CustomRoute api={api} now={now} />;
 }
 
 function Message({ text }: { text: string }): ReactElement {
@@ -66,11 +69,11 @@ function Message({ text }: { text: string }): ReactElement {
   );
 }
 
-function CustomRoute({ api }: { api: H5ApiClient }): ReactElement {
+function CustomRoute({ api, now }: { api: H5ApiClient; now: Now }): ReactElement {
   const [params] = useSearchParams();
   const slug = params.get('slug') ?? '';
   if (!SLUG.test(slug)) return <Message text={customTexts.ended} />;
-  return <CustomContent key={slug} api={api} pageKey={`custom:${slug}`} />;
+  return <CustomContent key={slug} api={api} pageKey={`custom:${slug}`} now={now} />;
 }
 
 async function loadPage(api: H5ApiClient, pageKey: string): Promise<CustomPageData> {
@@ -120,7 +123,15 @@ function reportErrors({ version, errors }: CustomPageData): void {
   }
 }
 
-function CustomContent({ api, pageKey }: { api: H5ApiClient; pageKey: string }): ReactElement {
+function CustomContent({
+  api,
+  pageKey,
+  now,
+}: {
+  api: H5ApiClient;
+  pageKey: string;
+  now: Now;
+}): ReactElement {
   const page = useQuery({
     ...ONCE,
     queryKey: ['custom-page', pageKey],
@@ -134,7 +145,7 @@ function CustomContent({ api, pageKey }: { api: H5ApiClient; pageKey: string }):
     reportErrors(data);
   }, [data]);
 
-  if (data !== undefined) return <Sections api={api} pageKey={pageKey} data={data} />;
+  if (data !== undefined) return <Sections api={api} pageKey={pageKey} data={data} now={now} />;
   if (page.isError && !page.isFetching) {
     if (isArticleNotFound(page.error)) return <Message text={customTexts.ended} />;
     return (
@@ -157,19 +168,19 @@ function CustomContent({ api, pageKey }: { api: H5ApiClient; pageKey: string }):
   );
 }
 
-/** The device clock, moved on exactly when a section or an item starts or ends. */
-function useActiveSections(sections: readonly CustomSection[]): CustomSection[] {
-  const [now, setNow] = useState(() => Date.now());
+/** Sections shown now, read again exactly when a section or an item starts or ends. */
+function useActiveSections(sections: readonly CustomSection[], now: Now): CustomSection[] {
+  const [time, setTime] = useState(now);
   useEffect(() => {
-    const next = nextBoundary(sections, now);
+    const next = nextBoundary(sections, time);
     if (next === null) return;
-    const delay = Math.min(Math.max(next - Date.now(), 0), MAX_DELAY_MS);
-    const timer = setTimeout(() => setNow(Date.now()), delay);
+    const delay = Math.min(Math.max(next - now(), 0), MAX_DELAY_MS);
+    const timer = setTimeout(() => setTime(now()), delay);
     return () => clearTimeout(timer);
-  }, [sections, now]);
+  }, [sections, time, now]);
   // Timers may stand still in the background: read the clock again when the App is back.
-  useEffect(() => on('app.resume', () => setNow(Date.now())), []);
-  return activeSections(sections, now);
+  useEffect(() => on('app.resume', () => setTime(now())), [now]);
+  return activeSections(sections, time);
 }
 
 /** Loads one product grid; shown until the page has its cards, so a failure stays in this block. */
@@ -213,12 +224,14 @@ function Sections({
   api,
   pageKey,
   data,
+  now,
 }: {
   api: H5ApiClient;
   pageKey: string;
   data: CustomPageData;
+  now: Now;
 }): ReactElement {
-  const sections = useActiveSections(data.sections);
+  const sections = useActiveSections(data.sections, now);
   const { open, failed } = useNavOpen();
   const notLaunched = useQuery({
     ...ONCE,
