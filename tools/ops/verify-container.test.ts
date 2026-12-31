@@ -2420,6 +2420,79 @@ it(
   JUDGE_TIMEOUT * 2,
 );
 
+// --- CT-06browsermem: --browser keeps Chromium's shared memory off the /tmp tmpfs ---------------
+// Chromium reserves every shared-memory file of its temporary directory in full; on a tmpfs that
+// is memory of the container (test machine, 2026-12-31: every full run was OOM-killed at its
+// 12 GiB limit, with thousands of untouched 2 MiB regions). The browser container gets an anonymous
+// volume (the host's disk, removed with the container) and hands it to the browser tests as
+// COULI_BROWSER_TMPDIR; test/vitest.browser.config.ts makes it the browser's TMPDIR.
+
+/** The values of every `flag <value>` pair in a docker call. */
+function flagValues(call: DockerCall | undefined, flag: string): string[] {
+  const args = call?.args ?? [];
+  return args.flatMap((a, i) => (a === flag ? [args[i + 1] ?? ''] : []));
+}
+
+it(
+  '[CT-06browsermem] --browser: the test container gets an anonymous volume at /home/node and COULI_BROWSER_TMPDIR names it; /tmp and /work stay tmpfs, the root stays read-only',
+  async () => {
+    const ws = browserWorkspace('browser-tmp-volume');
+    const runsDir = join(base, 'browser-tmp-volume');
+    const res = await runStubbed(['V1-17', '--worktree', ws, '--browser'], runsDir, {
+      exit: 0,
+      files: { screenshots: { dir: true }, 'screenshots/page.png': { text: 'png' } },
+    });
+    expect(res.timedOut).toBe(false);
+    expect(res.status, res.stderr).toBe(0);
+    const call = testContainer(res.calls);
+    expect(call?.args.slice(-2)).toEqual(['couli-verify-entrypoint', 'browser']);
+    // A -v value without a colon is an anonymous volume: no host path, nothing to clean up on the
+    // host, and `docker run --rm` removes it with the container.
+    const anonymous = flagValues(call, '-v').filter((v) => !v.includes(':'));
+    expect(anonymous).toEqual(['/home/node']);
+    expect(call?.args).toContain('--rm');
+    expect(flagValues(call, '-e')).toContain('COULI_BROWSER_TMPDIR=/home/node');
+    // Everything else is as before: the hardening, and /tmp and /work on tmpfs.
+    expect(call?.args).toContain('--read-only');
+    const tmpfs = flagValues(call, '--tmpfs').map((v) => v.split(':')[0]);
+    expect(tmpfs).toEqual(expect.arrayContaining(['/tmp', '/work']));
+    expect(tmpfs).not.toContain('/home/node');
+  },
+  JUDGE_TIMEOUT,
+);
+
+it('[CT-06browsermem] only the --browser container gets the volume, and the browser config reads the same variable', () => {
+  const text = readFileSync(SCRIPT, 'utf8');
+  const runs = [
+    ...dockerRuns(text, 'docker run --rm --name "$VERIFY_NAME"'),
+    ...dockerRuns(text, 'docker run --rm --name "$1"'),
+    ...dockerRuns(text, 'docker run --rm --name "$TYPECHECK_NAME"'),
+    ...dockerRuns(text, 'docker run --rm --name "$FETCH_NAME"'),
+    ...dockerRuns(text, 'docker run -d --name "$PG_NAME"'),
+    ...dockerRuns(text, 'docker run -d --name "$REDIS_NAME"'),
+  ];
+  const withVolume = runs.filter((cmd) => cmd.includes('BROWSER_TMP_VOLUME'));
+  expect(withVolume).toHaveLength(1);
+  expect(withVolume[0]).toContain('-v "$BROWSER_TMP_VOLUME"');
+  expect(withVolume[0]).toContain('"${BROWSER_ENV[@]}"');
+  expect(withVolume[0]).toMatch(/couli-verify-entrypoint browser\b/u);
+  expect(text).toMatch(/^ {2}BROWSER_ENV\+=\(-e "COULI_BROWSER_TMPDIR=\$BROWSER_TMP_VOLUME"\)$/mu);
+  expect(text.match(/COULI_BROWSER_TMPDIR=/gu)).toHaveLength(1);
+
+  // The other end: the browser tests' config gives the directory to the browser as its TMPDIR,
+  // on top of the environment of the process, and only when the variable is set.
+  const config = readFileSync(join(repoRoot(), 'test', 'vitest.browser.config.ts'), 'utf8');
+  expect(config).toContain("process.env['COULI_BROWSER_TMPDIR']");
+  expect(config).toContain('launchOptions: { env: { ...process.env, TMPDIR: browserTmp } }');
+  expect(config).toContain('provider: playwright(launch)');
+});
+
+it('[CT-06browsermem] the variable is documented in the script header and in tools/ops/README.md', () => {
+  const header = readFileSync(SCRIPT, 'utf8').split('\nset -')[0] ?? '';
+  expect(header).toMatch(/^#.*COULI_BROWSER_TMPDIR/mu);
+  expect(readFileSync(join(OPS_DIR, 'README.md'), 'utf8')).toContain('COULI_BROWSER_TMPDIR');
+});
+
 // --- CT-06zzzzzzzn (FU-SPEC-HANDBACK-TSC + FU-RED-TYPECHECK-NEW-SPEC, D10-3356): --red type check --
 // The rule tests in test/spec/ci/red-typecheck cover the verdict; these cover the parser on its own
 // (red_typecheck_record, cut out of the script) and the container the type check runs in.
