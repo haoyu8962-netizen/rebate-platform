@@ -7,6 +7,7 @@
 import type { Schema } from '@couli/contracts-ts';
 import type { Clock } from '../../platform/index.ts';
 import { CONTENT_CACHE_TTL_MS } from '../domain/cache-policy.ts';
+import { isCustomPage } from '../domain/pages/custom-page.ts';
 import { deliveredSections } from '../domain/pages/delivered-sections.ts';
 import { effectivePage, slotOf } from '../domain/pages/schedule.ts';
 import { sectionAt } from '../domain/pages/time-window.ts';
@@ -43,12 +44,13 @@ interface ServedVersion {
   readonly sections: PageVersion['sections'];
 }
 
-/** BR-TEXT-28 / BR-TEXT-17: the label of the search page's top banner, whatever is stored. */
-const SEARCH_AD_LABEL = '推广';
+/** BR-TEXT-28 / BR-TEXT-17: the label of a banner on search and custom:*, whatever is stored. */
+const BANNER_AD_LABEL = '推广';
 
 function labelled(pageKey: string, section: Record<string, unknown>): Record<string, unknown> {
-  if (pageKey !== 'search' || section['type'] !== 'banner') return section;
-  return { ...section, ad_label: SEARCH_AD_LABEL };
+  if (section['type'] !== 'banner') return section;
+  if (pageKey !== 'search' && !isCustomPage(pageKey)) return section;
+  return { ...section, ad_label: BANNER_AD_LABEL };
 }
 
 function cacheKey(...parts: readonly (string | number)[]): string {

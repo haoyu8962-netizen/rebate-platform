@@ -8,9 +8,9 @@
 // so the transaction rolls back, a first save's new row included.
 // Saved sections are never changed; publish re-runs the save checks on the stored sections, with
 // switch external_page.union_host_block read inside the transaction (not cached, F4).
-// B1-36: me and search are checked with their page_key and the app's h5_base_url and bridge_origins,
-// read by one query inside the same transaction (BR-TEXT-28, BR-TEXT-30). A due schedule takes
-// effect without being checked again (F1-09p#19).
+// B1-36, F1-18a: me, search and custom:* are checked with their page_key and the app's h5_base_url
+// and bridge_origins, read by one query inside the same transaction (BR-TEXT-28, BR-TEXT-30). A due
+// schedule takes effect without being checked again (F1-09p#19).
 // Permission checks are the controller's guard; app and admin come from the guard's actor.
 //
 // F1-09p scheduled publish (编排者裁定 9.2): publish with publish_at writes the page's one pending
@@ -22,6 +22,7 @@
 import type { Schema } from '@couli/contracts-ts';
 import type { AuditInput, Clock } from '../../platform/index.ts';
 import { BRIDGE_ORIGINS_KEY } from '../domain/bridge-origins.ts';
+import { customPageUrl, isCustomPage } from '../domain/pages/custom-page.ts';
 import {
   type PageVersionTransition,
   canChangePageVersion,
@@ -91,17 +92,17 @@ export interface PageConfigReads {
     limit: number,
   ): Promise<{ items: PageVersionSummary[]; total: number }>;
   version(appId: string, key: string, version: number): Promise<PageVersionView | undefined>;
+  /**
+   * B1-36: the raw values of the named config_items, all from one statement; a missing row is
+   * absent. Optional only for fakes: without it me, search and custom:* have no whitelist, so a
+   * WebPage target is refused, and a custom:* page has no h5_url address (null).
+   */
+  configValues?(appId: string, keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
 }
 
 export interface PageConfigTx extends PageConfigReads {
   /** Raw value of config_items external_page.union_host_block (undefined = no row), unbuffered. */
   unionHostBlock(appId: string): Promise<unknown>;
-  /**
-   * B1-36: the raw values of the named config_items, all from one statement; a missing row is
-   * absent. Optional only for fakes that never save me or search: without it those have no
-   * whitelist, so a WebPage target is refused.
-   */
-  configValues?(appId: string, keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
   /** INSERT … ON CONFLICT DO NOTHING of a revision-0 page row. */
   ensurePage(appId: string, key: string, at: Date): Promise<void>;
   lock(appId: string, key: string): Promise<PageRow | undefined>;
@@ -151,7 +152,7 @@ export interface PageConfigStore extends PageConfigReads {
   transaction<T>(work: (tx: PageConfigTx) => Promise<T>): Promise<T>;
 }
 
-/** B1-36: a page made of operation slots only (me, search), with the values its checks read. */
+/** B1-36: a page made of operation slots only (me, search, custom:*), with the values its checks read. */
 export interface SlotPage {
   readonly key: string;
   readonly h5BaseUrl: unknown;
@@ -161,9 +162,13 @@ export interface SlotPage {
 const SLOT_PAGES: ReadonlySet<string> = new Set(['me', 'search']);
 const H5_BASE_URL_KEY = 'h5_base_url';
 
+function isSlotPage(key: string): boolean {
+  return SLOT_PAGES.has(key) || isCustomPage(key);
+}
+
 /**
  * Save / publish checks of a page's sections (home-schema shape + F1-09c), [] when valid. `page`
- * is given for me and search only (B1-36).
+ * is given for me, search and custom:* only (B1-36, F1-18a).
  */
 export type PageSectionsCheck = (
   sections: unknown,
@@ -318,10 +323,13 @@ export class PageConfigAdmin {
     return { items, page, page_size: pageSize, total };
   }
 
+  /** adminGetPageConfig: the only answer that carries h5_url, and only for custom:* (F1-18a). */
   async page(appId: string, key: string): Promise<PageView> {
     const view = await this.#store.page(appId, key);
     if (view === undefined) throw new PageNotFoundError();
-    return view;
+    if (!isCustomPage(key)) return view;
+    const values = await this.#store.configValues?.(appId, [H5_BASE_URL_KEY]);
+    return { ...view, h5_url: customPageUrl(values?.get(H5_BASE_URL_KEY), key) };
   }
 
   async versions(
@@ -578,7 +586,7 @@ export class PageConfigAdmin {
     // Missing or any value other than boolean false keeps the block on (F1-02c 裁定 8 口径).
     const block = (await tx.unionHostBlock(appId)) !== false;
     let fields: readonly string[];
-    if (SLOT_PAGES.has(key)) {
+    if (isSlotPage(key)) {
       const values = await tx.configValues?.(appId, [H5_BASE_URL_KEY, BRIDGE_ORIGINS_KEY]);
       fields = this.#check(sections, block, {
         key,
