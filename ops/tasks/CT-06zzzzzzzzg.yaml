@@ -39,4 +39,5 @@ tester: none
 accept:
   - 'pnpm test:tools'
   - 'pnpm verify:fast'
-status: todo
+status: done
+pr: 1459
