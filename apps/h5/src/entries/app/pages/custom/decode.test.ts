@@ -1,3 +1,4 @@
+import { bridge } from '@couli/contracts-ts';
 import { expect, it } from 'vitest';
 import { activeSections, decodePage, nextBoundary, versionAtLeast } from './decode.ts';
 
@@ -143,4 +144,27 @@ it('[AC-F1-18b-UNIT#8] shows sections and items inside [start_at, end_at) and fi
   expect(nextBoundary(sections, start - 1)).toBe(start);
   expect(nextBoundary(sections, start)).toBe(end);
   expect(nextBoundary(sections, end)).toBeNull();
+});
+
+it.each([
+  ['推广', '推广'],
+  [null, null],
+])('[AC-F1-18b-UNIT#9] items take the section ad_label %s, never their own', (label, expected) => {
+  const items = [item({ ad_label: '精选' }), item()];
+  const { sections, errors } = decode(banner({ ad_label: label }, items));
+  expect(errors).toEqual([]);
+  expect(sections).toMatchObject([{ items: [{ adLabel: expected }, { adLabel: expected }] }]);
+});
+
+it('[AC-F1-18b-UNIT#10] drops only the items that point to a debug_only route', () => {
+  const debugOnly = Object.entries(bridge.routes)
+    .filter(([, route]) => route.debug_only)
+    .map(([name]) => name);
+  expect(debugOnly).toContain('HomePreview');
+  expect(bridge.routes.Help.debug_only).toBe(false);
+  const params = { page_key: 'home', token: 't' };
+  const bad = debugOnly.map((route) => item({ action: { route, params } }));
+  const { sections, errors } = decode(banner({}, [...bad, item({ alt: 'kept' })]));
+  expect(sections).toMatchObject([{ items: [{ name: 'kept', action: HELP }] }]);
+  expect(errors).toEqual(bad.map(() => ({ type: 'banner', version: 1, reason: 'bad_action' })));
 });

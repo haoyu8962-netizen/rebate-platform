@@ -38,6 +38,7 @@ export interface BannerItem extends ActiveRange {
   image: string;
   /** alt, else title; null when the entry has neither. */
   name: string | null;
+  /** The section's ad_label; the contract has no such field on items. */
   adLabel: string | null;
   action: bridge.RouteTarget;
 }
@@ -137,9 +138,10 @@ export function versionAtLeast(version: unknown, minimum: unknown): boolean {
 }
 
 /**
- * BR-TEXT-30, client side: a registered in-app route that this App version has, never ExternalPage;
- * WebPage only with an https url. The page cannot read bridge_origins, and other params are left
- * to native, which checks both when the target is opened.
+ * BR-TEXT-30, client side: a registered in-app route that this App version has, never ExternalPage
+ * or a debug_only route (the server rejects those too); WebPage only with an https url. The page
+ * cannot read bridge_origins, and other params are left to native, which checks both when the
+ * target is opened.
  */
 function jumpTarget(value: unknown, env: NativeVersion): bridge.RouteTarget {
   if (value === undefined || value === null) throw new Dropped('missing_field');
@@ -155,6 +157,7 @@ function jumpTarget(value: unknown, env: NativeVersion): bridge.RouteTarget {
   const url = params?.['url'];
   if (
     name === 'ExternalPage' ||
+    route.debug_only ||
     !entry.includes('in_app') ||
     params === null ||
     (name === 'WebPage' && !(typeof url === 'string' && isHttps(url))) ||
@@ -165,7 +168,7 @@ function jumpTarget(value: unknown, env: NativeVersion): bridge.RouteTarget {
   return value as bridge.RouteTarget;
 }
 
-function bannerItem(value: unknown, sectionLabel: string | null, env: NativeVersion): BannerItem {
+function bannerItem(value: unknown, adLabel: string | null, env: NativeVersion): BannerItem {
   const json = record(value);
   if (json === null) throw new Dropped('bad_type');
   const image = json['image'];
@@ -176,7 +179,7 @@ function bannerItem(value: unknown, sectionLabel: string | null, env: NativeVers
     ...activeRange(json),
     image,
     name: text(json['alt']) ?? text(json['title']),
-    adLabel: text(json['ad_label']) ?? sectionLabel,
+    adLabel,
     action: jumpTarget(json['action'], env),
   };
 }
