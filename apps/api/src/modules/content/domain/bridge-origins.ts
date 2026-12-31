@@ -100,10 +100,10 @@ function originsOf(value: unknown): readonly unknown[] | null {
 }
 
 /**
- * The origins a stored value signs (normalized, duplicates dropped, order kept), or null when it is
- * not usable for `home` (the h5_base_url origin).
+ * The origins a stored value lists (normalized, duplicates dropped, order kept), or null when it is
+ * not a non-empty list of https origins.
  */
-export function storedBridgeOrigins(value: unknown, home: string): string[] | null {
+export function listedBridgeOrigins(value: unknown): string[] | null {
   const entries = originsOf(value);
   if (entries === null) return null;
   const origins: string[] = [];
@@ -112,7 +112,13 @@ export function storedBridgeOrigins(value: unknown, home: string): string[] | nu
     if (origin === null) return null;
     if (!origins.includes(origin)) origins.push(origin);
   }
-  return origins.includes(home) ? origins : null;
+  return origins;
+}
+
+/** The origins a stored value signs, or null when it does not list `home` (the h5_base_url origin). */
+export function storedBridgeOrigins(value: unknown, home: string): string[] | null {
+  const origins = listedBridgeOrigins(value);
+  return origins?.includes(home) ? origins : null;
 }
 
 /**
