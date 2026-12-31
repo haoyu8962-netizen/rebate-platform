@@ -82,4 +82,4 @@ accept:
   - 'pnpm verify'
   - 'test/spec/orders/taobao-order-scenes/**'
   - 'test/spec/linking/taobao-duplicate-verified/**'
-status: todo
+status: done
