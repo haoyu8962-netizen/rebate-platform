@@ -1,0 +1,35 @@
+id: F1-01z
+repo: rebate-platform
+title: 'F1-01z：App 内全部 H5 页跟随置灰开关——外壳打开时经桥读一次 features.flags 的 ui.grayscale，为 true 时整页变灰、含弹层；后台说明同步作用范围'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波），同日在对话里定下作用范围：App 内全部 H5 页（app 入口的所有路由，含以后新增的）；分享中间页等其他入口与 App 外打开不受影响。
+# 规划依据：规划 PR couli#226、docs/changes/20261229-运营后台补齐提前.md；01 F-CFG-05、05 F1-01z 行，范围随后回写。置灰没有对应的 BR 条目，所以 refs 为空。
+# 做：外壳挂载时读一次，不按路由匹配、不设范围清单；读取失败、没有该键、值不是布尔 true 都不置灰；卸载后迟到的结果作废。
+#   不订阅 app.resume 与 page.visible：回前台时多半还是旧值，三端发 page.visible 的时机也不一致。配置更新后重新打开页面按新值显示。
+# 不做：契约、服务端、三端、新配置键、后台二次验证；配置项名称「首页置灰」不改。
+# 不依赖 F1-18，专题页自动覆盖。texts/config-center.ts 与 F1-05ec 都要改，后合的一方变基接好。
+# 外壳代码计入每条路由的体积，沿用现有冻结上限，超限改写法、不调阈值。根元素滤镜在三端 WebView 里的影响没有真机验证，合并前三端各走查一遍。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。没有要改的冻结用例。
+refs: []
+refs_hash: {}
+deps: [F1-02zzzj]
+paths:
+  - 'apps/h5/src/entries/app/{app-shell.tsx,grayscale.test.tsx}'
+  - 'apps/h5/src/shared/styles/index.css'
+  - 'apps/admin/src/texts/config-center.ts'
+  - 'apps/admin/src/pages/config-center/model.test.ts'
+test_paths:
+  - 'test/spec/frontend/h5-grayscale/**' # 新目录
+modify_existing: []
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/h5-grayscale/**'
+  - 'test/spec/frontend/h5-shell/**'
+  - 'test/spec/frontend/h5-nav/**'
+  - 'test/spec/frontend/h5-account-switch/**'
+  - 'test/spec/frontend/h5-image/**'
+  - 'test/spec/frontend/h5-retry-bundle/**'
+  - 'test/spec/frontend/h5-transitions/**'
+status: todo
