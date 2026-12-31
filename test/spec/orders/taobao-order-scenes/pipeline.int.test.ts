@@ -6,7 +6,10 @@ import {
   createOrderPipeline,
   type OrderPipelineContext,
 } from '../../../../apps/api/src/modules/orders/application/pipeline-port.ts';
-import { createOrderUpdateStep } from '../../../../apps/api/src/modules/orders/application/update-step.ts';
+import {
+  createOrderUpdateStep,
+  type OrderUpdateDeps,
+} from '../../../../apps/api/src/modules/orders/application/update-step.ts';
 import { orderContentHash } from '../../../../apps/api/src/modules/orders/domain/content-hash.ts';
 import type {
   StatusMap,
@@ -35,7 +38,13 @@ const statuses: StatusMap = {
   ]),
 };
 
-async function fixture(tradeId: string, ordering = false) {
+type Rebate = OrderUpdateDeps['rebate'];
+
+async function fixture(
+  tradeId: string,
+  ordering = false,
+  recordedSubsidy?: Rebate['recordedSubsidy'],
+) {
   const db = database();
   const acc = await account(db, { platform: 'taobao' });
   await pid(db, acc, { pid: ADZONE, site_id: SITE });
@@ -82,12 +91,17 @@ async function fixture(tradeId: string, ordering = false) {
     events: { publish },
     logger,
   };
+  const onUpdated = vi.fn<Rebate['onUpdated']>(async () => undefined);
   const pipeline = createOrderPipeline({
     ...deps,
     rebate: { onImported: async () => undefined },
     updateStep: createOrderUpdateStep({
       ...deps,
-      rebate: { onUpdated: async () => undefined, onUnmappedStatus: async () => undefined },
+      rebate: {
+        onUpdated,
+        onUnmappedStatus: async () => undefined,
+        ...(recordedSubsidy === undefined ? {} : { recordedSubsidy }),
+      },
     }),
   });
 
@@ -113,6 +127,7 @@ async function fixture(tradeId: string, ordering = false) {
     owner: owner.id,
     process: (order: UnionOrder) => capture(() => pipeline.process(order, ctx)),
     saved: () => snapshot(db, acc.app_id),
+    onUpdated,
     publish,
     logger,
     queries: traced.queries,
@@ -161,6 +176,40 @@ async function expectNoChanges(
   expect(f.publish).not.toHaveBeenCalled();
 }
 
+async function expectInvalidReplays(
+  f: Awaited<ReturnType<typeof fixture>>,
+  after: Awaited<ReturnType<typeof f.saved>>,
+  invalid: UnionOrder,
+  channelInvalid: UnionOrder,
+  behind: boolean,
+) {
+  expect(f.publish.mock.calls.map(([, event]) => event.name)).not.toContain(
+    'order.attr_param_changed',
+  );
+  await expectNoChanges(f, after, invalid);
+  if (!behind) {
+    await expectNoChanges(f, after, channelInvalid, invalid, channelInvalid);
+    return;
+  }
+
+  // 落后行之间可以去重，但不能挡住首次到达库内时刻的同内容渠道行。
+  expect(await f.process(channelInvalid)).toMatchObject(updated);
+  const current = await f.saved();
+  expect(current.orders).toMatchObject([
+    {
+      order_id: after.orders[0]!.order_id,
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'INVALID',
+      platform_modified_at: after.orders[0]!.platform_modified_at,
+    },
+  ]);
+  expect(f.publish.mock.calls.map(([, event]) => event.name)).not.toContain(
+    'order.attr_param_changed',
+  );
+  await expectNoChanges(f, current, invalid, channelInvalid, invalid, channelInvalid);
+}
+
 it.each([
   ['2026-10-30 10:45:30', false, '4900000000000000008'],
   ['2026-10-30 10:45:30', true, '4900000000000000009'],
@@ -186,9 +235,7 @@ it.each([
       platform_modified_at: channelInvalid.modified_at,
     },
   ]);
-  const names = f.publish.mock.calls.map(([, event]) => event.name);
-  expect(names).not.toContain('order.attr_param_changed');
-  await expectNoChanges(f, after, invalid, channelInvalid);
+  await expectInvalidReplays(f, after, invalid, channelInvalid, time !== '2026-10-30 10:45:30');
 });
 
 it('[AC-B1-04zzzzt#25] 关闭排序，全量行晚五秒只更新一次，之后两路交替零写入', async () => {
@@ -211,7 +258,7 @@ it('[AC-B1-04zzzzt#25] 关闭排序，全量行晚五秒只更新一次，之后
   await expectNoChanges(f, after, channel, ordinary, channel, ordinary);
 });
 
-it('[AC-B1-04zzzzt#26] 关闭排序，渠道行晚五秒，较早全量行仅在失效时更新一次', async () => {
+it('[AC-B1-04zzzzt#26] 关闭排序，较早全量行与晚五秒的渠道行失效后各处理一次', async () => {
   const f = await fixture('4900000000000000014');
   const later = { modified_time: '2026-10-30 10:45:35' };
   const channel = await f.read(2, later);
@@ -234,7 +281,84 @@ it('[AC-B1-04zzzzt#26] 关闭排序，渠道行晚五秒，较早全量行仅在
       platform_modified_at: at('2026-10-30T02:45:35Z'),
     },
   ]);
-  await expectNoChanges(f, after, channelInvalid, invalid, channelInvalid, invalid);
+  await expectInvalidReplays(f, after, invalid, channelInvalid, true);
+});
+
+it('[AC-B1-04zzzzt#27] 关闭排序，早五秒、早三秒和缺时间的同内容失效行合计只写一次', async () => {
+  const f = await fixture('4900000000000000015');
+  const channel = await f.read(2);
+  expect(await f.process(channel)).toMatchObject(inserted);
+  const fields = { tk_status: num('13') };
+  const early = await f.read(1, { ...fields, modified_time: '2026-10-30 10:45:25' });
+  const later = await f.read(1, { ...fields, modified_time: '2026-10-30 10:45:27' });
+  const missing = await f.read(1, { ...fields, modified_time: undefined });
+  expect([early.modified_at, later.modified_at, missing.modified_at]).toEqual([
+    at('2026-10-30T02:45:25Z'),
+    at('2026-10-30T02:45:27Z'),
+    null,
+  ]);
+  expect(await f.process(early)).toMatchObject(updated);
+  const after = await f.saved();
+  expect(after.orders).toMatchObject([
+    {
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'INVALID',
+      platform_modified_at: channel.modified_at,
+    },
+  ]);
+  await expectNoChanges(f, after, later, missing, early, missing, later, early);
+});
+
+it('[AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴，库内时刻的渠道行推进一次版本', async () => {
+  const recordedSubsidy = vi.fn<NonNullable<Rebate['recordedSubsidy']>>().mockResolvedValue(100n);
+  const f = await fixture('4900000000000000016', false, recordedSubsidy);
+  const initial = await f.read(2, { pub_share_pre_fee_for_sdy: '1.00' });
+  const fields = { pub_share_pre_fee_for_sdy: '2.00' };
+  const early = await f.read(1, { ...fields, modified_time: '2026-10-30 10:45:25' });
+  const channel = await f.read(2, fields);
+  expect(early.modified_at).toEqual(at('2026-10-30T02:45:25Z'));
+  expect(channel.modified_at).toEqual(initial.modified_at);
+  expect(await f.process(initial)).toMatchObject(inserted);
+  const before = (await f.saved()).orders[0]!;
+  expect(before).toMatchObject({
+    user_id: f.owner,
+    relation_id: relation,
+    platform_status: 'PAID',
+    platform_modified_at: at('2026-10-30T02:45:30Z'),
+    subsidy_commission_fen: 100n,
+  });
+
+  const changed = {
+    order_id: before.order_id,
+    platform_modified_at: before.platform_modified_at,
+    est_commission_fen: before.est_commission_fen,
+    subsidy_commission_fen: 200n,
+  };
+  expect(await f.process(early)).toMatchObject(updated);
+  expect(recordedSubsidy).toHaveBeenCalledTimes(1);
+  expect((await f.saved()).orders).toMatchObject([
+    { ...changed, commission_version: before.commission_version },
+  ]);
+  expect(f.onUpdated.mock.calls.map(([, change]) => change)).toMatchObject([
+    { order_id: before.order_id, commission_moved: false },
+  ]);
+  expect(f.onUpdated.mock.calls[0]![1]).not.toHaveProperty('subsidy_only');
+
+  expect(await f.process(channel)).toMatchObject(updated);
+  expect(recordedSubsidy).toHaveBeenCalledTimes(2);
+  const after = await f.saved();
+  expect(after.orders).toMatchObject([
+    { ...changed, commission_version: before.commission_version + 1 },
+  ]);
+  expect(f.onUpdated.mock.calls.map(([, change]) => change)).toMatchObject([
+    { commission_moved: false },
+    { order_id: before.order_id, commission_moved: true, subsidy_only: true },
+  ]);
+
+  recordedSubsidy.mockResolvedValue(200n);
+  await expectNoChanges(f, after, early, channel, early, channel);
+  expect(f.onUpdated).toHaveBeenCalledTimes(2);
 });
 
 it('[AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断', async () => {
