@@ -37,6 +37,25 @@ export const homeConfigTexts = {
     cancel: '取消',
   },
   empty: '暂无已保存的版本，编辑下方内容并保存草稿即创建第一版。',
+  /** 活动专题页（page_key 为 custom:<标识>，由 H5 显示；BR-TEXT-28）。 */
+  customPage: {
+    create: '新建专题页',
+    name: '页面标识',
+    nameHint: '1–57 位小写字母、数字、下划线或短横线，会出现在页面地址里',
+    submit: '新建',
+    errors: {
+      format: '请填写 1–57 位小写字母、数字、下划线或短横线',
+      taken: '已经有这个标识的专题页，请换一个',
+    },
+    address: '专题页地址',
+    unsaved: '保存后显示地址',
+    unread: '已保存，地址没读到。请点【重新读取】，或刷新后台再打开这个专题页。',
+    noBase: '没有可用的 H5 地址，请先在配置中心设置 H5 基址',
+    usage: '用法：先发布，再到首页轮播把跳转选为「站内网页」，粘贴这个地址。',
+    takeDown: '下架专题页：清空内容后发布，页面会显示活动已结束。',
+    gray: '灰度版在专题页看不到，请直接全量发布',
+    preview: '预览按首页样式显示，以发布后打开的页面为准',
+  },
   blocks: {
     title: (n: number): string => `区块（${n}）`,
     empty: '暂无区块',
@@ -195,6 +214,8 @@ export const homeConfigTexts = {
       notice: '首页公告',
       services: '我的 · 更多服务',
       searchBanner: '搜索置顶图',
+      pageBanner: '横幅',
+      products: '商品列表',
     },
     /** 新建轮播的推广标识（BR-TEXT-17）。 */
     promotion: '推广',
@@ -215,7 +236,7 @@ export const homeConfigTexts = {
     fill: '填入',
     applied: '已填入页面内容，保存草稿后生效',
     incomplete: '还有内容没填对，请按标出的位置修改',
-    /** BR-TEXT-17；搜索置顶图由服务端固定写入，首页轮播取自区块的 ad_label。 */
+    /** BR-TEXT-17；搜索置顶图和专题页横幅由服务端固定写入，首页轮播取自区块的 ad_label。 */
     adLabel: (label: string): string => `用户看到的图片上带「${label}」标识。`,
     notice: '公告内容取自已发布的公告文章，请到【内容管理】修改。',
     addItem: '添加一条',
@@ -251,6 +272,29 @@ export const homeConfigTexts = {
       columns: '列数',
       channels: '频道',
       pool_id: '商品池',
+    },
+    /** 商品列表（专题页）；键同上，说法不同的以这里为准。 */
+    products: {
+      fields: {
+        title: '标题',
+        columns: '列数',
+        pool_id: '商品池',
+        limit: '件数',
+        tags: '标签',
+      },
+      titleHint: '不填就不显示标题',
+      column: (n: number): string => `${n} 列`,
+      pool: (name: string, id: string): string => `${name}（${id}）`,
+      poolNone: '请选择商品池',
+      poolFailed: '商品池列表没有读到，请填编号',
+      limitHint: '最多显示的件数，填 1–20 的整数',
+      limitOver: '最多显示 20 件，超出的不会显示；不改会原样保留',
+      tagsHint: '选填，只显示带有其中任一标签的商品；最多 10 个，每个最多 16 个字',
+      errors: {
+        pool: '请选择或填写商品池',
+        limit: '请填写 1–20 的整数',
+        noTags: '标签是空的，请填一个，或在 JSON 里删掉 tags',
+      },
     },
     itemRanges: { start_at: '开始时间（不填即不限）', end_at: '结束时间（不填即不限）' },
     sectionRanges: { start_at: '整个区块的开始时间', end_at: '整个区块的结束时间' },

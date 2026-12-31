@@ -1,0 +1,49 @@
+{
+  "task": "B2-06o",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "f7d28af2ffdc39764bfc98dd48d50f0feb14337e",
+  "red_tests": [],
+  "runs": [],
+  "risk_note": "Test only: the frozen property [AC-B2-06f#7] of the payout entry may take at least 90 seconds instead of 30. CI runs it 100,000 times; on a slow runner it needed 30.6 to 32.0 seconds and timed out three times with no assertion failing, once on a pull request without code. Assertion, arbitraries, runs and seed are unchanged, and nothing outside the block changes.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "Codex money review via tools/agent/codex-run.sh, static, no findings."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "ea86fdb4914eca8224ff9575daec428218de9ceb",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/payout/entry/mode.test.ts",
+      "test": "[AC-B2-06f#7] 拒绝启动的错误（消息、problems、序列化）不含私钥与支付宝公钥的取值",
+      "reason": "flake_fix",
+      "before": "it(\n  '[AC-B2-06f#7] 拒绝启动的错误（消息、problems、序列化）不含私钥与支付宝公钥的取值',\n  () => {\n    expect(leakingRefusal()).toBeNull();\n  },\n  PROPERTY_TIMEOUT_MS,\n);",
+      "after": "it(\n  '[AC-B2-06f#7] 拒绝启动的错误（消息、problems、序列化）不含私钥与支付宝公钥的取值',\n  () => {\n    expect(leakingRefusal()).toBeNull();\n  },\n  Math.max(90_000, PROPERTY_TIMEOUT_MS),\n);",
+      "note": "只把本用例的时限由 30 秒放宽到至少 90 秒；断言、生成器、次数与种子不变（负责人 2026-12-31 同意）",
+      "loops": {
+        "runs": 20,
+        "all_green": true,
+        "where": "test machine, verify-container --tests (isolated, no network), PROP_RUNS 100000, 20 seeds, four at a time"
+      }
+    }
+  ]
+}

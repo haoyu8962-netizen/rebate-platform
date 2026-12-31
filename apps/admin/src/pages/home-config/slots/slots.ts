@@ -1,8 +1,10 @@
 // The operation slots that have a form (F1-16a; BR-TEXT-26, 28–30): where each one may stand, what
 // a new one starts as and which fields its items have. Everything else stays with the JSON text.
 import { homeConfigTexts } from '../../../texts/home-config.ts';
+import { poolsTexts } from '../../../texts/pools.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
-import { HOME_KEY } from '../model.ts';
+import { normalizeTags, tagsProblem } from '../../pools/model.ts';
+import { HOME_KEY, isCustomPage } from '../model.ts';
 import {
   firstAction,
   isRecord,
@@ -21,13 +23,14 @@ export type ItemKind = 'picture' | 'icon';
 
 export interface Slot {
   readonly kind: SlotKind;
+  /** The page_key, or CUSTOM_PAGES. */
   readonly page: string;
-  readonly type: 'banner' | 'icon_grid' | 'popup' | 'notice_bar';
+  readonly type: 'banner' | 'icon_grid' | 'popup' | 'notice_bar' | 'product_grid';
   /** The one id the contract accepts in this place. */
   readonly id?: string;
   /** At most one on the page. */
   readonly single?: true;
-  /** What the items are; none for the popup and the notice bar. */
+  /** What the items are; none for the popup, the notice bar and the product list. */
   readonly items?: ItemKind;
   readonly maxItems?: number;
   /** Items must have a title of at most this length; without it a title is optional. */
@@ -50,6 +53,10 @@ const BANNER = {
 
 export const ME_KEY = 'me';
 export const SEARCH_KEY = 'search';
+/** The `page` of the slots every custom page has. */
+const CUSTOM_PAGES = 'custom:*';
+/** The server gives at most this many products at a time, and H5 shows the first batch only. */
+export const PRODUCTS_MAX = 20;
 /** Pages that can be chosen before they are saved for the first time. */
 export const SLOT_PAGES: readonly string[] = [HOME_KEY, ME_KEY, SEARCH_KEY];
 
@@ -118,22 +125,48 @@ export const SLOTS: readonly Slot[] = [
     allowExternal: false,
     start: BANNER,
   },
+  {
+    kind: 'pageBanner',
+    page: CUSTOM_PAGES,
+    type: 'banner',
+    items: 'picture',
+    allowExternal: false,
+    // autoplay_ms does nothing on these pages.
+    start: { ...BANNER, props: { height_ratio: 0.4 } },
+  },
+  {
+    kind: 'products',
+    page: CUSTOM_PAGES,
+    type: 'product_grid',
+    allowExternal: false,
+    start: {
+      type: 'product_grid',
+      version: 1,
+      props: { columns: 2 },
+      data_source: { kind: 'product_pool', limit: PRODUCTS_MAX },
+    },
+  },
 ];
+
+/** The slots of a page. */
+export function slotsOn(pageKey: string): readonly Slot[] {
+  const page = isCustomPage(pageKey) ? CUSTOM_PAGES : pageKey;
+  return SLOTS.filter((slot) => slot.page === page);
+}
 
 /** The slot whose form can edit this section; undefined: only the JSON text can. */
 export function slotOf(pageKey: string, section: unknown): Slot | undefined {
   if (!isRecord(section)) return undefined;
-  const slot = SLOTS.find(
-    (one) =>
-      one.page === pageKey &&
-      one.type === section['type'] &&
-      (one.id === undefined || one.id === section['id']),
+  const slot = slotsOn(pageKey).find(
+    (one) => one.type === section['type'] && (one.id === undefined || one.id === section['id']),
   );
   if (slot === undefined || ('props' in section && !isRecord(section['props']))) return undefined;
-  if (slot.type !== 'notice_bar') return itemsOf(section) === undefined ? undefined : slot;
-  // Hand-written notices stay with the JSON text.
   const source = section['data_source'];
-  return isRecord(source) && source['kind'] === 'api' ? slot : undefined;
+  const kind = isRecord(source) ? source['kind'] : undefined;
+  // Hand-written notices and products of a union stay with the JSON text.
+  if (slot.type === 'notice_bar') return kind === 'api' ? slot : undefined;
+  if (slot.type === 'product_grid') return kind === 'product_pool' ? slot : undefined;
+  return itemsOf(section) === undefined ? undefined : slot;
 }
 
 /** Whether one more of this slot fits; on `me` and `search` the page holds one section at all. */
@@ -160,10 +193,13 @@ export function placeOfNew(sections: readonly unknown[]): number {
   return feed === -1 ? sections.length : feed;
 }
 
-/** The promotion label users see: the server writes it on search, on home the section's own counts. */
+/**
+ * The promotion label users see: the server writes it on search and custom pages, on home the
+ * section's own counts.
+ */
 export function adLabelOf(slot: Slot, section: Json): string | undefined {
   if (slot.type !== 'banner') return undefined;
-  const label = slot.page === SEARCH_KEY ? t.promotion : section['ad_label'];
+  const label = slot.page === HOME_KEY ? section['ad_label'] : t.promotion;
   return typeof label === 'string' ? label : undefined;
 }
 
@@ -200,6 +236,8 @@ const CHECKS = {
   empty: 'open',
   // On home a target is route_target: its params are open, apart from the url of ExternalPage.
   homeParam: 'open',
+  // data_source_product_pool.limit has no maximum.
+  overLimit: 'open',
   // section_popup: lottie requires image; time_of_day.
   lottieImage: 'refused',
   windowFormat: 'refused',
@@ -211,6 +249,11 @@ const CHECKS = {
   // route_target: a named route; in_app_target: no ExternalPage, params as in routes.json.
   route: 'refused',
   param: 'refused',
+  // data_source_product_pool: pool_id and limit are required; tags, when there, are 1 to 10
+  // of 16 characters, blank ones not counted.
+  pool: 'refused',
+  limit: 'refused',
+  tags: 'refused',
   // me_item and slot_me_more_services.
   title: 'refused',
   titleLong: 'refused',
@@ -292,8 +335,39 @@ function windowCheck(value: unknown): Problem['check'] | undefined {
   return daily[0] < daily[1] ? undefined : 'windowOrder';
 }
 
+/** The tags of a product list; undefined for a shape the form does not know. */
+export function tagsOf(value: unknown): readonly string[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return undefined;
+  const tags = value as unknown[];
+  return tags.every((tag) => typeof tag === 'string') ? tags : undefined;
+}
+
+function productProblems(section: Json): Problems {
+  const problems: Record<string, Problem> = {};
+  const source = isRecord(section['data_source']) ? section['data_source'] : {};
+  const { pool_id: pool, limit } = source;
+  if (pool === undefined || pool === '')
+    problems['data_source.pool_id'] = { check: 'pool', text: t.products.errors.pool };
+  if (!Number.isSafeInteger(limit) || Number(limit) < 1)
+    problems['data_source.limit'] = { check: 'limit', text: t.products.errors.limit };
+  else if (Number(limit) > PRODUCTS_MAX)
+    problems['data_source.limit'] = { check: 'overLimit', text: t.products.errors.limit };
+  const tags = tagsOf(source['tags']);
+  const wrong = tagsProblem(tags ?? []);
+  if (source['tags'] !== undefined && tags !== undefined && normalizeTags(tags).length === 0)
+    problems['data_source.tags'] = { check: 'tags', text: t.products.errors.noTags };
+  else if (wrong !== undefined)
+    problems['data_source.tags'] = {
+      check: 'tags',
+      text: poolsTexts.settings.tagsProblem[wrong],
+    };
+  return problems;
+}
+
 function slotProblems(slot: Slot, section: Json): Problems {
   const problems: Record<string, Problem> = { ...rangeProblems(section) };
+  if (slot.type === 'product_grid') Object.assign(problems, productProblems(section));
   if (slot.type === 'popup') {
     if (propOf(section, 'image') === undefined)
       problems['props.image'] =
@@ -330,7 +404,7 @@ export function slotErrors(slot: Slot, section: Json): Errors {
 }
 
 /**
- * What keeps the form from filling in. On home and search an `open` problem that was there when the
+ * What keeps the form from filling in. Except on `me`, an `open` problem that was there when the
  * section was read and was not touched since does not block; what would be refused on saving always
  * does. `keys` as for `stillRefused`.
  */
@@ -367,9 +441,11 @@ export function positionOf(path: string, pageKey: string, sections: readonly unk
   const type = isRecord(section) ? section['type'] : undefined;
   const name = slot === undefined ? (typeof type === 'string' ? type : '') : t.kinds[slot.kind];
   const words = [t.sectionAt(Number(number) + 1, name)];
+  const fields: Readonly<Record<string, string>> =
+    slot?.type === 'product_grid' ? { ...t.fields, ...t.products.fields } : t.fields;
   rest.forEach((key, index) => {
     if (rest[index - 1] === 'items' && /^\d+$/.test(key)) words.push(t.itemAt(Number(key) + 1));
-    else if (key in t.fields) words.push(t.fields[key as keyof typeof t.fields]);
+    else if (Object.hasOwn(fields, key)) words.push(fields[key] ?? key);
   });
   return t.position(words.join(t.pathSeparator));
 }
