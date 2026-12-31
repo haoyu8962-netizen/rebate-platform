@@ -278,5 +278,6 @@ it('[AC-B1-15zg] a note is needed for a rejection, never blank, at most 200 char
     expect(reviewNoteOf(result, ' \n\u3000')).toBeUndefined();
     expect(reviewNoteOf(result, '')).toBeUndefined();
     expect(reviewNoteOf(result, null)).toBeUndefined();
+    expect(reviewNoteOf(result, '文字\u0000太多')).toBeUndefined();
   }
 });

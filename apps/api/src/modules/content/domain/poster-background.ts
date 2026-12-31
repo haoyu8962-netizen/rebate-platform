@@ -161,7 +161,8 @@ export function posterBackgroundStatus(row: {
 
 /**
  * The review note to store, trimmed; null when none was given with an approval. undefined: refused
- * (missing on a rejection, blank, above 200 characters, or not a string).
+ * (missing on a rejection, blank, above 200 characters, not a string, or holding a NUL character,
+ * which a PostgreSQL text column cannot store).
  */
 export function reviewNoteOf(
   result: PosterBackgroundResult,
@@ -169,6 +170,7 @@ export function reviewNoteOf(
 ): string | null | undefined {
   if (note === undefined) return result === 'approved' ? null : undefined;
   if (typeof note !== 'string') return undefined;
+  if (note.includes('\u0000')) return undefined;
   const trimmed = note.trim();
   const length = [...trimmed].length;
   return length >= 1 && length <= POSTER_BACKGROUND_NOTE_MAX ? trimmed : undefined;
