@@ -1,0 +1,34 @@
+id: F1-08czq
+repo: rebate-platform
+title: '后台「分佣规则」的修改人显示账号名，不再显示编号'
+type: impl
+# 接 F1-08czp（那一单写明「修改人显示账号名要改接口，另单」）。只多读一个展示字段，不碰比例、金额、版本与生效判断。
+# 契约给 AdminCommissionRuleVersion 加可选的 publisher_name；服务端只在列表与详情两个读接口里查名字（起了名字用名字，否则用登录名）。
+# 保存、发布、撤销的回应不带它：那时改动已经提交，不能因为查名字失败而报错。
+# 页面有名字就显示名字；没有这个字段或账号已不在时仍显示编号。
+# 严格档（delivery-plan 判定：分佣模块与契约）：规则测试由看不到实现的 Codex 写，独立评审。
+refs: []
+refs_hash: {}
+deps: [F1-08czp]
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/openapi.gen.ts' # 生成物
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/commission/commission-admin.module.ts'
+  - 'apps/api/src/modules/commission/http/admin/commission-rules.controller.ts'
+  - 'apps/api/src/modules/commission/http/admin/commission-rules.controller.test.ts'
+  - 'apps/admin/src/pages/commission-rules/Parts.tsx'
+  - 'apps/admin/src/pages/commission-rules/CommissionRulesPage.test.tsx'
+test_paths:
+  - 'test/spec/commission/admin-rules-publisher-name/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules-publisher/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/commission/admin-rules/**'
+  - 'test/spec/commission/admin-rules-publisher-name/**'
+  - 'test/spec/frontend/admin-commission-rules/**'
+  - 'test/spec/frontend/admin-commission-rules-publisher/**'
+status: done
+pr: 1454

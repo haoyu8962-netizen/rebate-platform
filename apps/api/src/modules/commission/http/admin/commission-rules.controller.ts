@@ -44,6 +44,15 @@ import {
 /** Nest token of the runner (fails closed when the entry has no database). */
 export const COMMISSION_RULE_RUNNER = Symbol('COMMISSION_RULE_RUNNER');
 
+/** Nest token of the publishers' names (F1-08czq). */
+export const COMMISSION_ADMIN_NAMES = Symbol('COMMISSION_ADMIN_NAMES');
+
+/** admin_id → name to show; an account that no longer exists is left out. */
+export type CommissionAdminNames = (
+  appId: string,
+  adminIds: readonly string[],
+) => Promise<ReadonlyMap<string, string>>;
+
 /** specs/permissions.yaml (04 §11.2): config.business writes; fund.view also reads. */
 const WRITE = 'config.business';
 const READ = ['config.business', 'fund.view'] as const;
@@ -232,10 +241,29 @@ function ipOf(request: CommissionRulesRequest): string | null {
 export class AdminCommissionRulesController {
   readonly #guard: AdminOperationGuard;
   readonly #rules: RulePublicationRunner;
+  readonly #names: CommissionAdminNames;
 
-  constructor(guard: AdminOperationGuard, rules: RulePublicationRunner) {
+  constructor(
+    guard: AdminOperationGuard,
+    rules: RulePublicationRunner,
+    names: CommissionAdminNames,
+  ) {
     this.#guard = guard;
     this.#rules = rules;
+    this.#names = names;
+  }
+
+  /**
+   * Adds publisher_name. Reads only: a write has committed by the time it answers, and must not be
+   * reported as failed because a name could not be read.
+   */
+  async #named<T extends VersionJson>(appId: string, versions: readonly T[]): Promise<T[]> {
+    const ids = versions.flatMap((v) => (v.publisher_id === null ? [] : [v.publisher_id]));
+    const names = ids.length === 0 ? new Map<string, string>() : await this.#names(appId, ids);
+    return versions.map((v) => ({
+      ...v,
+      publisher_name: v.publisher_id === null ? null : (names.get(v.publisher_id) ?? null),
+    }));
   }
 
   list(
@@ -252,7 +280,7 @@ export class AdminCommissionRulesController {
         pageSize,
       });
       return {
-        items: result.items.map(versionJson),
+        items: await this.#named(actor.appId, result.items.map(versionJson)),
         page,
         page_size: pageSize,
         total: result.total,
@@ -264,9 +292,11 @@ export class AdminCommissionRulesController {
     request: CommissionRulesRequest,
     id: string,
   ): Promise<Schema<'AdminCommissionRuleVersionDetailResponse'>> {
-    return this.run(request, 'detail', async (actor) =>
-      detailJson(await this.#rules.detail({ appId: actor.appId, versionId: id })),
-    );
+    return this.run(request, 'detail', async (actor) => {
+      const detail = detailJson(await this.#rules.detail({ appId: actor.appId, versionId: id }));
+      const [named] = await this.#named(actor.appId, [detail]);
+      return named!;
+    });
   }
 
   create(
@@ -428,6 +458,7 @@ export class AdminCommissionRulesController {
   const verbs = { Get, Post, Delete };
   Inject(AdminOperationGuard)(AdminCommissionRulesController, undefined, 0);
   Inject(COMMISSION_RULE_RUNNER)(AdminCommissionRulesController, undefined, 1);
+  Inject(COMMISSION_ADMIN_NAMES)(AdminCommissionRulesController, undefined, 2);
   for (const [name, method, path, operationId, args] of routes) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, name)!;
     Req()(prototype, name, 0);

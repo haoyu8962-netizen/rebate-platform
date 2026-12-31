@@ -15,6 +15,7 @@ import {
   AdminCommissionRulesController,
   refusalOf,
   versionJson,
+  type CommissionAdminNames,
   type CommissionRuleOperation,
 } from './commission-rules.controller.ts';
 
@@ -58,7 +59,11 @@ function header(over: Record<string, unknown> = {}): RuleVersionHeader {
   };
 }
 
-function fixture(failure?: unknown) {
+function fixture(
+  failure?: unknown,
+  names: CommissionAdminNames = async () => new Map(),
+  publisherId: string | null = null,
+) {
   const seen: { method: string; input: unknown }[] = [];
   const answer =
     (method: string, value: unknown) =>
@@ -67,9 +72,10 @@ function fixture(failure?: unknown) {
       if (failure !== undefined) throw failure;
       return value as never;
     };
-  const detail = { ...header(), content: { rules: [], reserves: [] } };
+  const published = header({ publisher_id: publisherId });
+  const detail = { ...published, content: { rules: [], reserves: [] } };
   const runner: RulePublicationRunner = {
-    list: answer('list', { items: [header()], total: 1 }),
+    list: answer('list', { items: [published], total: 1 }),
     detail: answer('detail', detail),
     create: answer('create', detail),
     validate: answer('validate', { ok: true }),
@@ -87,7 +93,12 @@ function fixture(failure?: unknown) {
     ip: '10.0.0.1',
     adminPrincipal: { adminId: ADMIN, appId: APP, sessionId: 's', isSuper: false },
   };
-  return { guard, seen, request, controller: new AdminCommissionRulesController(guard, runner) };
+  return {
+    guard,
+    seen,
+    request,
+    controller: new AdminCommissionRulesController(guard, runner, names),
+  };
 }
 
 const draftBody = {
@@ -152,6 +163,7 @@ it('[AC-B2-03l-UNIT#11] 响应形状：版本头 +08:00、删除回 deleted_at�
     indirect_enabled: false,
     drafter_id: ADMIN,
     publisher_id: null,
+    publisher_name: null,
     created_at: '2030-06-12T12:00:00.000+08:00',
     published_at: null,
     revoked_at: null,
@@ -268,4 +280,43 @@ it('[AC-B2-03zd-UNIT#5] 留空的草稿回 effective_from null；已发布、已
   const f = fixture();
   await f.controller.create(f.request, { ...draftBody, effective_from: null });
   expect(f.seen[0]?.input).toMatchObject({ effectiveFrom: null });
+});
+
+it('[F1-08czq-UNIT#1] 列表与详情带发布人的名字；没有发布人或账号已不在为 null', async () => {
+  const asked: unknown[] = [];
+  const names: CommissionAdminNames = async (appId, ids) => {
+    asked.push([appId, ids]);
+    return new Map([[ADMIN, '运营小林']]);
+  };
+  const known = fixture(undefined, names, ADMIN);
+  const list = await known.controller.list(known.request, {});
+  expect(list.data.items.map((item) => item.publisher_name)).toEqual(['运营小林']);
+  expect((await known.controller.detail(known.request, 'v3')).data.publisher_name).toBe('运营小林');
+  expect(asked).toEqual([
+    [APP, [ADMIN]],
+    [APP, [ADMIN]],
+  ]);
+
+  const draft = fixture(undefined, names);
+  expect((await draft.controller.list(draft.request, {})).data.items[0]?.publisher_name).toBeNull();
+  expect(asked).toHaveLength(2);
+
+  const gone = fixture(undefined, async () => new Map(), ADMIN);
+  expect((await gone.controller.detail(gone.request, 'v3')).data).toMatchObject({
+    publisher_id: ADMIN,
+    publisher_name: null,
+  });
+});
+
+it('[F1-08czq-UNIT#2] 保存、发布、撤销不查名字：名字读不到也照常成功', async () => {
+  const broken: CommissionAdminNames = () => Promise.reject(new Error('names unavailable'));
+  const f = fixture(undefined, broken, ADMIN);
+  for (const answer of [
+    await f.controller.create(f.request, draftBody),
+    await f.controller.publish(f.request, 'v3', { trial_id: 't1' }),
+    await f.controller.revoke(f.request, 'v3'),
+  ]) {
+    expect(answer.code).toBe(0);
+    expect(answer.data).not.toHaveProperty('publisher_name');
+  }
 });
