@@ -8,7 +8,7 @@ type: impl
 # (3) 后台文案：same_day 的中文名改为「当日已有提现到账」；两个参考项的配置名注明不影响开启。默认阈值与总开关默认值不改。
 refs: [BR-WDR-30]
 refs_hash:
-  BR-WDR-30: 3b07b12db30a
+  BR-WDR-30: de85e2fb29af
 deps: []
 paths:
   - 'apps/api/src/modules/payout/domain/{auto-config,auto-decision}{,.test}.ts'
