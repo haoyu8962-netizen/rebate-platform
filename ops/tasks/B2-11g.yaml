@@ -21,7 +21,7 @@ test_paths:
   - 'test/spec/payout/auto-config/{kit,enable-check.test}.ts'
   - 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
   - 'test/spec/payout/auto-decision/{kit,conditions.test,decision.test}.ts'
-  - 'test/spec/payout/auto-payout/conditions.int.test.ts'
+  - 'test/spec/payout/auto-payout/{conditions.int.test,counts.int.test,kit}.ts'
   - 'test/spec/payout/risk-flags/kit.ts'
   - 'test/properties/domain/payout/auto-decision.prop.test.ts'
   - 'test/spec/frontend/admin-withdrawals/fixtures.ts'
@@ -105,6 +105,31 @@ modify_existing:
     reason: rule_change
     br: [BR-WDR-30]
     note: 'same_day 的中文名由「当日入账当日提现」改为「当日已有提现到账」。'
+  - file: 'test/spec/payout/auto-payout/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: 'seedReviewed 加可选 paidAt（缺省仍等于 reviewedAt），供 ⑦ ⑧ 的用例避开新的 ⑥。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：夹具里的已到账单把 paid_at 放到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJECTED, FAILED}：同会员当日的 REJECTED / FAILED 自动单与人工单都不计'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：夹具里的已到账单把 paid_at 放到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：夹具里的已到账单把 paid_at 放到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 30 天提现额（只计一次）：10:00 申请、11:30 判定 → warn_values {3334, 6667, 7000}，Z、W 命中'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：夹具里的已到账单把 paid_at 放到前一日，只留本条要测的条件；断言不变。'
 impl: claude
 tester: codex
 accept:
