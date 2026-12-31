@@ -15,6 +15,8 @@
 # the optional Jingdong directory (/etc/couli-jd -> /run/couli-jd) and the optional Taobao
 # directory (/etc/couli-taobao -> /run/couli-taobao); payout mounts none of them.
 # admin alone also mounts the optional media bucket directory (/etc/couli-media -> /run/couli-media).
+# api, admin and worker also mount the optional private bucket directory (/etc/couli-private-files ->
+# /run/couli-private-files, B1-30e).
 # api alone also mounts the optional staging test-phone directory (/etc/couli-staging-test ->
 # /run/couli-staging-test, B1-02zza).
 # Every process starts through boot.mjs (node --import), which also counts container starts.
@@ -131,6 +133,16 @@ services:
       - type: bind
         source: /etc/couli-config-sign
         target: /run/couli-config-sign
+        read_only: true
+        bind:
+          create_host_path: true
+      # Private bucket (B1-30e): node /etc/couli-private-files (oss-access-key.json only; owned by
+      # uid 1000, directory 500, file 400). The variables come only from the node env file. Optional:
+      # create_host_path lets the deployment start when the node has no such directory yet.
+      # Mounted on api, admin and worker only (the entries that store, read or sign private files).
+      - type: bind
+        source: /etc/couli-private-files
+        target: /run/couli-private-files
         read_only: true
         bind:
           create_host_path: true
@@ -355,6 +367,16 @@ services:
         read_only: true
         bind:
           create_host_path: true
+      # Private bucket (B1-30e): node /etc/couli-private-files (oss-access-key.json only; owned by
+      # uid 1000, directory 500, file 400). The variables come only from the node env file. Optional:
+      # create_host_path lets the deployment start when the node has no such directory yet.
+      # Mounted on api, admin and worker only (the entries that store, read or sign private files).
+      - type: bind
+        source: /etc/couli-private-files
+        target: /run/couli-private-files
+        read_only: true
+        bind:
+          create_host_path: true
     healthcheck:
       # No port: healthy only when the process has run for 30s AND (before its first healthy
       # check) started only once (/tmp/couli-starts, written by boot.mjs; kept across a restart,
@@ -474,6 +496,16 @@ services:
       - type: bind
         source: /etc/couli-media
         target: /run/couli-media
+        read_only: true
+        bind:
+          create_host_path: true
+      # Private bucket (B1-30e): node /etc/couli-private-files (oss-access-key.json only; owned by
+      # uid 1000, directory 500, file 400). The variables come only from the node env file. Optional:
+      # create_host_path lets the deployment start when the node has no such directory yet.
+      # Mounted on api, admin and worker only (the entries that store, read or sign private files).
+      - type: bind
+        source: /etc/couli-private-files
+        target: /run/couli-private-files
         read_only: true
         bind:
           create_host_path: true

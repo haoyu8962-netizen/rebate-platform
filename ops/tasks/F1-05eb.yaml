@@ -12,7 +12,7 @@ type: impl
 # 严格档：规则测试由没有看过实现的独立 Claude 写。
 refs: [BR-TEXT-12]
 refs_hash:
-  BR-TEXT-12: 98094e9d2f49
+  BR-TEXT-12: 9c1f6b2d33de
 deps: [F1-05ea]
 paths:
   - 'apps/h5/src/entries/app/pages/invite/**'

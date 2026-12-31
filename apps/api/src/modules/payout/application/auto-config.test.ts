@@ -5,10 +5,8 @@ import { expect, it } from 'vitest';
 import {
   AUTO_PAYOUT_SAVE_DEFAULTS,
   AUTO_PAYOUT_SAVE_KEYS,
-  autoPayoutEnableAllowed,
   autoPayoutWriteRefusals,
 } from '../domain/auto-config.ts';
-import { readAutoPayoutEnableCheck } from './auto-config.ts';
 import { AUTO_PAYOUT_DEFAULTS } from './auto-payout.ts';
 import { defaultPayoutChannelConfig } from './judgement.ts';
 import { DEFAULT_WITHDRAW_LIMITS } from './withdraw-rules.ts';
@@ -77,29 +75,4 @@ it('[AC-B2-11d-UNIT#4] 金额不是整数分时按不满足处理（fail-closed�
   expect(autoPayoutWriteRefusals(new Map(), new Map([[DAILY_CAP, 1.5]]))).toStrictEqual([
     DAILY_CAP,
   ]);
-});
-
-it('[AC-B2-11g-UNIT#1] 参考项（账单、对账天数及其阈值）读取失败只算未通过，不挡开启；任一必需项读取失败仍然抛出', async () => {
-  const handle = {} as Parameters<typeof readAutoPayoutEnableCheck>[1];
-  const failingAt = (...keys: string[]) => ({
-    configValue: (_: string, key: string) =>
-      keys.some((name) => key.endsWith(name))
-        ? Promise.reject(new Error(`unreadable ${key}`))
-        : Promise.resolve({ value: true, version: 1 }),
-  });
-  const recon = { passedDays: () => Promise.reject(new Error('lock timeout')) };
-  const config = failingAt('bill_out_biz_no_supported', 'recon_required_days');
-  const check = await readAutoPayoutEnableCheck('app', handle, { config, recon });
-  expect(check.items).toStrictEqual([
-    { code: 'limits_supported', passed: true },
-    { code: 'status_codes_supported', passed: true },
-    { code: 'bill_out_biz_no_supported', passed: false },
-    { code: 'recon_days', passed: false },
-  ]);
-  expect(autoPayoutEnableAllowed(check)).toBe(true);
-
-  for (const key of ['limits_supported', 'status_codes_supported']) {
-    const broken = { config: failingAt(key), recon };
-    await expect(readAutoPayoutEnableCheck('app', handle, broken)).rejects.toThrow(key);
-  }
 });

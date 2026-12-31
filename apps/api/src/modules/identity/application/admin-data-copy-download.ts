@@ -24,6 +24,7 @@
 // Also compiled by the `test` project: erasable syntax only, `import type` for types.
 import type { DB } from '@couli/db';
 import type { Kysely, Transaction } from 'kysely';
+import { ExportLinkExpiredError } from '../../platform/index.ts';
 import type {
   AuditPort,
   Clock,
@@ -281,6 +282,10 @@ export function createAdminDataCopyDownload(
       // Nothing was committed: the file this call put is not any request's.
       for (const key of written) {
         await discard(normalized, key, 'identity_data_copy_download_file_discard_failed');
+      }
+      // It expired since the row was read; the transaction rolled back.
+      if (error instanceof ExportLinkExpiredError) {
+        return { kind: 'not_downloadable', status: 'expired' };
       }
       throw error;
     }

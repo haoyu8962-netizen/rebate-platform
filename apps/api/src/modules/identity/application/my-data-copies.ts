@@ -11,6 +11,7 @@
 // Also compiled by the `test` project: erasable syntax only, `import type` for types.
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
+import { ExportLinkExpiredError } from '../../platform/index.ts';
 import type { Clock, ExportStore } from '../../platform/index.ts';
 import { createDeletionStageReader } from '../ports/deletion-stage.ts';
 import { dataCopyLinkExpiry } from './admin-data-copy-download.ts';
@@ -99,11 +100,17 @@ export function createMyDataCopies(options: MyDataCopiesOptions): MyDataCopies {
     if (row === undefined || row.object_key === null || row.expires_at === null) {
       return { kind: 'not_found' };
     }
-    const link = await store.signedUrl({
-      key: row.object_key,
-      expiresAt: dataCopyLinkExpiry(now, row.expires_at),
-    });
-    return { kind: 'link', url: link.url, urlExpiresAt: link.expiresAt };
+    try {
+      const link = await store.signedUrl({
+        key: row.object_key,
+        expiresAt: dataCopyLinkExpiry(now, row.expires_at),
+      });
+      return { kind: 'link', url: link.url, urlExpiresAt: link.expiresAt };
+    } catch (error) {
+      // It expired since the row was read.
+      if (error instanceof ExportLinkExpiredError) return { kind: 'not_found' };
+      throw error;
+    }
   }
 
   return Object.freeze({ list, download });

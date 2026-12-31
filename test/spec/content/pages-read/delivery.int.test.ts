@@ -74,11 +74,19 @@ it.each(['home', 'custom:x', `custom:${'a'.repeat(57)}`])(
         { number: 2, sections: GRAY },
       ],
     });
+    // F1-18a (test-change): banners on custom pages are always delivered with the ad label
+    // (BR-TEXT-17); every other section and field, and the whole home page, stay as stored.
+    const delivered =
+      key === 'home'
+        ? FULL
+        : FULL.map((section) =>
+            section.type === 'banner' ? { ...section, ad_label: '推广' } : section,
+          );
     expect(await success(h.app, id, key)).toEqual({
       page_key: key,
       version: 1,
       ttl_sec: 300,
-      sections: FULL,
+      sections: delivered,
     });
   },
 );

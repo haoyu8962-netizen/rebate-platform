@@ -53,7 +53,7 @@
 - `bump-attempt <编号> test|handover`（`dispatch.sh` 按阶段调）、`bump-attempt <编号> impl`（主会话起 Opus 实现子代理前调）或 `bump-attempt <编号> review --review-type <类型>`（主会话在评审前调）在**派发前**计数并落盘，同时记一条待结算（`pending_bumps`：`kind`、`engine`、`bumped_at`）；用完了退出码 1、不写文件。
 - `settle <编号> --meta <meta.json>`（`codex-run.sh` 每次调用结束后调）：先把这次调用与一条同 `kind` / `engine`、`bumped_at` 在调用开始前不久的未消耗待结算配对（CT-06zxk，FU-OPS-COUNTER）；**配不到即这次调用没被预计数**（上限被拒后误起、编排例外轮不计次），不改计数，无产出时只记 `uncounted_calls`（`refunded: false`）。配到且没有产出就结束的调用把那一轮还回去，记进状态文件的 `uncounted_calls`（`kind`、`started_at`、`exit_code`、`reason`）；按 `kind` + `started_at` 去重，重复执行不多还。「没有产出」指：硬超时或无活动击杀（124）、模型容量错误（11）、或退出 10 且校验没跑（缺 `-o`、`turn.failed`、退出码非 0、被中止、留下进程）。拿到回答但校验不过（`validation: failed`）、位置断言失败（12）、孤儿（包装脚本没写完 `meta.json`）照计。
 - `release <编号> test|impl|handover [--engine …] --reason <原因>` 或 `release <编号> review --review-type <类型> [--engine …] --reason <原因>`（CT-06zzzp，FU-CODEX-RUN-REJECT-COUNT）：**调用前就被拒绝时退回调用方已计的那一轮**。`codex-run.sh` / `claude-run.sh` 的拒绝（退出 2）都在写 `meta.json` 之前，`settle` 不会跑，所以由包装脚本在拒绝时调它。只退同 `kind`（`review` 按评审类型归 `spec-test` 或 `code`）、同 `engine`（默认 `codex`）、`bumped_at` 落在 `settle` 同一个配对窗口内（现在往前 `BUMP_MATCH_WINDOW_MS`，往后 `BUMP_CLOCK_SKEW_MS`）的**最新一条**未消耗待结算：标 `outcome: refused`，记 `reason`、`released_at`，对应计数减 1；更早的未消耗待结算不动。已被 `settle` / `opus-run` 消耗的（`kept`、`refunded`、`superseded`）不退，退过的（`refused`）也不会再被 `settle` 配对，所以同一轮最多退一次，重复调用无害。找不到可退的、或没有状态文件时什么都不写（不建文件），退出 0，输出 `nothing to release`。参数写法与 `bump-attempt` 相同，另必须带 `--reason`；参数错误退出 2、不改文件。可选 `--call <调用标识>`（CT-06zzzu，FU-CODEX-RUN-REJECT-COUNT-REST）：包装脚本每次调用生成一个标识，退掉的待结算记下 `call`；已有同 `kind`、同 `engine`、记着同一 `call` 的 `refused` 待结算时什么都不写，退出 0，输出 `nothing to release`，不再去退更早的那条，所以同一次被拒的调用重复 release 也只退一轮。`--call` 的值为空、只有空白或缺值时按参数错误退出 2；不带 `--call` 时行为照旧。不带 kind 的 `release <编号> [--owner …]` 仍是释放领用，两者互不影响（带 `--call` 也按参数错误退出 2）。退轮与其他写入者共用逐任务状态锁（CT-06zzzy，FU-STATE-RELEASE-LOCK，D10-947；见下文「逐任务状态锁」）：整段读-改-写（含 `--call` 的幂等判断）都在锁内做，没有状态文件、`nothing to release` 这些不写的路径也先拿锁再读；锁被占时照常等，等不到就退出 1、什么都不写；落盘在闸门内核对 `token`。输出格式不变。
-- 不计轮次的调用照样计入每任务 10 次与连续无产出（见下一节）。
+- 不计轮次的调用照样计入连续无产出（模型容量错误除外，见下文「失败熔断」）。
 - `migrate <编号> [--unattributed-review spec-test|code] [--dry-run]`：把旧形状 `attempts: {impl, review}` 的状态文件换成新形状。评审轮次按 `<runs>/<编号>/` 下各次调用的 `meta.json`（`meta.<模式>.json` 与 `attempts/<n>/meta.json`）归到各自类型，没有产出的调用移进 `uncounted_calls`；实现次数减去没有产出的实现调用；其余字段（`state`、`last_error` …）不动。旧计数比留下的评审 `meta.json` 多时，必须用 `--unattributed-review` 说明多出的轮次归哪类，否则拒绝。旧形状的文件不经迁移读不进来（`get`、看板都会报错并提示这条命令）。
 
 #### 追加一轮（`state.ts grant-attempt`）
@@ -64,21 +64,21 @@
 - 记在该任务状态文件的 `attempt_grants`（`kind`、`reason`、`session`、`at`，带了裁定号的另有 `ruling`），只追加、不改不删；会话名取 `--owner`，没给取 `COULI_SESSION`，再没有记 `orchestrator`。没有这个字段的旧文件当作没有追加。
 - 追加不动 `attempts`（已用次数照实），只把 `bump-attempt` 的上限变成「常规上限 + 已追加数」。所以登记后仍照常 `bump-attempt` 再派工；用完时报错写明常规上限与已追加数。只有该计数器已经用完（已用次数 ≥ 常规上限 + 已追加数）才能登记；还有剩余时退出 2、不写文件，报错写明还剩几次。这样每条追加记录都对应用完之后多派的那一轮，方便事后报告。
 - `state.ts get` 另列 `granted_attempts`（各计数器已追加数）与 `attempt_limits`（合计上限），都是现算、不落盘；看板的评审轮次一列写「已追加 …」。`tools/agent/post-run.sh` 判断轮次是否用完时也算上追加数。
-- **失败熔断不受影响**：每任务 10 次调用、连续 3 次无产出、Opus 连续 3 次 / 累计 5 次失败照旧，追加多少轮都不放行。
+- **失败熔断不受影响**：连续 3 次无产出、Opus 连续 3 次 / 累计 5 次失败照旧，追加多少轮都不放行。
 
 ### Opus 实现的失败计数（`state.ts opus-run`）
 
-规划评审 RO2-03、Codex 评审 CR-07（2026-10-05）。Opus 实现子代理不是 Codex 调用、不留 `meta.json`，所以由主会话在每一轮结束后结算：`state.ts opus-run <编号> --run-id <运行编号> --outcome ok|no-output|timeout|capacity --risk RV0|RV1|RV2`。没有结果（无产出、超时、容量或额度错误）的一轮把派工前计上的 `attempts.impl` 还回去（记进 `uncounted_calls`，`kind: impl`；与 `settle` 同口径，只有配到一条待结算的 `impl` 预计数才还，`bump-attempt` 被拒后误起或例外轮没计数的不还、记 `refunded: false`，CT-06zxk），并算一次失败，记进状态文件的 `opus_failures`（`total`、`consecutive`、`last_reason`）；每一轮记进 `opus_runs`，同一运行编号重复结算不改任何东西；有结果的一轮把 `consecutive` 清零。连续 3 次或累计 5 次时输出 `next: handover`（RV0 / RV1：`tools/agent/dispatch.sh <编号> --handover`，Codex 实现一次）或 `next: blocked`（RV2：不换家，标 blocked，规划/11 §2.5）；否则 `next: continue`。Opus 的轮次不计入每任务 10 次 Codex 调用上限。
+规划评审 RO2-03、Codex 评审 CR-07（2026-10-05）。Opus 实现子代理不是 Codex 调用、不留 `meta.json`，所以由主会话在每一轮结束后结算：`state.ts opus-run <编号> --run-id <运行编号> --outcome ok|no-output|timeout|capacity --risk RV0|RV1|RV2`。没有结果（无产出、超时、容量或额度错误）的一轮把派工前计上的 `attempts.impl` 还回去（记进 `uncounted_calls`，`kind: impl`；与 `settle` 同口径，只有配到一条待结算的 `impl` 预计数才还，`bump-attempt` 被拒后误起或例外轮没计数的不还、记 `refunded: false`，CT-06zxk），并算一次失败，记进状态文件的 `opus_failures`（`total`、`consecutive`、`last_reason`）；每一轮记进 `opus_runs`，同一运行编号重复结算不改任何东西；有结果的一轮把 `consecutive` 清零。连续 3 次或累计 5 次时输出 `next: handover`（RV0 / RV1：`tools/agent/dispatch.sh <编号> --handover`，Codex 实现一次）或 `next: blocked`（RV2：不换家，标 blocked，规划/11 §2.5）；否则 `next: continue`。Opus 的轮次不算 Codex 调用。
 
 ### 失败熔断（`state.ts`），没有额度闸门
 
 负责人 2026-10-02：「codex 额度是无限的，请你不要设置无意义的限制」（`ops/approvals.yaml` 第 15 条）。所以没有周额度估算、档位、校准，也没有每天的调用上限；`usage.ts` 只记账。只留下面这些针对失败的保护：
 
-- 轮次上限照旧（上一节）；主会话登记的追加轮只抬高轮次上限，下面几道熔断照拦。
-- 每任务最多 10 次 Codex 调用（防失控循环）：该任务运行目录里每一次已结束的调用都算（`meta.<模式>.json` 与 `attempts/<n>/meta.json`），没有产出、还回了轮次的也算，模型容量错误也算。
+- 轮次上限照旧（上一节）；主会话登记的追加轮只抬高轮次上限，下面的熔断照拦。
+- 不限每任务的总调用次数（负责人 2026-12-31 取消原来的 10 次上限，`ops/approvals.yaml` 第 317 条；两个引擎都不限）。有产出的调用用掉派发前计上的那一轮，由轮次上限管，多做一轮就登记一次；没有产出的由下一条管。模型容量或额度错误两边都不计：`next-action.ts` 只给出退避建议，仓库里没有自动重派的循环，每次重试都由主会话发起，额度用尽时等到恢复时间再试。`breakers` 输出的 `calls` 只作参考。
 - 同一任务连续 3 次调用没有产出（超时、无活动击杀、缺 `-o`、`turn.failed` 等，即 `settle` 会还回轮次的那些）就停这个任务；模型容量错误既不延长也不打断这个计数，拿到回答但校验不过的算有产出。
-- 两道熔断按「再派一次会不会越线」判断，由 `bump-attempt` 在计数前检查：打开时退出 3、不写文件，`dispatch.sh` 输出 `{"action":"stopped","reason":"task-breaker",…}`。只停这个任务，其余任务照常；主会话把它标 `blocked` 并报告。看板列出所有打开的熔断。
-- 无产出熔断可以按批准编号放行一次（`state.ts` 的 `NO_OUTPUT_RELEASES`，目前只有 `ops/approvals.yaml` 第 297 条）：写死任务、引擎、轮次种类与打开熔断的那几次调用，10 次上限不放行；怎么用、什么算用掉见 `tools/agent/README.md`「无产出熔断的放行」。看板照旧列为打开。
+- 熔断由 `bump-attempt` 在计数前检查，按该任务运行目录里已结束的调用现算（`meta.<模式>.json` 与 `attempts/<n>/meta.json`）：打开时退出 3、不写文件，`dispatch.sh` 输出 `{"action":"stopped","reason":"task-breaker",…}`。只停这个任务，其余任务照常；主会话把它标 `blocked` 并报告。看板列出所有打开的熔断。
+- 无产出熔断可以按批准编号放行一次（`state.ts` 的 `NO_OUTPUT_RELEASES`，目前只有 `ops/approvals.yaml` 第 297 条）：写死任务、引擎、轮次种类与打开熔断的那几次调用；怎么用、什么算用掉见 `tools/agent/README.md`「无产出熔断的放行」。看板照旧列为打开。
 
 ### 在途状态按台账收口（`state.ts reconcile`，CT-06zzzq）
 
@@ -140,6 +140,7 @@ FU-STATE-HYGIENE，编排 D10-900。台账是事实来源，`couli-runs/state/` 
 - worktree 在 `/tmp`、`/private/tmp`、`$TMPDIR` 下一律拒绝（那里是 Codex 沙箱的可写根，11 §0）。
 - 可调环境变量：`COULI_VERIFY_TIMEOUT_SECS`（默认 3600、上限 3600，可调小、不能超过上限；CT-06v，集成测试已 464 文件、1200 不够；CT-06zxf / D10-372 起默认由 2400 提到 3600，遇 exit 124 先变基再跑）、`COULI_VERIFY_PREFIX`（容器、网络、数据卷的名字前缀，默认 `couli-verify`）、`PROP_SEED`、`PROP_RUNS`（本脚本不设默认，传了才透传给容器。没传时纯函数段默认 1 万次（规划/11 §4.2），集成段由 `test:int` 脚本默认 2000（D10-210、D10-499）；调用方传的值优先）。
 - 内存上限 `COULI_VERIFY_MEMORY`（CT-06zzzzu，FU-VERIFY-CONTAINER-MEMORY，D10-1219 / D10-1283 ③）：不设或为空时不加任何内存参数，与原来相同；设了就必须是「正整数 + `m` 或 `g`」（正则 `^[1-9][0-9]{0,5}[mg]$`，例如 `9g`、`12g`、`512m`），其他写法（`9`、`9G`、`0g`、`9gb`、`9.5g`、带空格等）在任何 docker 调用、建运行目录之前退出 2，信息里写明这个变量。合法时只给跑测试的容器在 `docker run` 时加 `--memory <值> --memory-swap <值>`（同值，即不用 swap）：`--red` 与 `--tests` 各组、`--browser`、`--fast`（`--related` 用的也是它）与完整 `pnpm verify`（含宿主服务模式）的那个容器；`pnpm fetch`、PostgreSQL、Redis 容器和镜像构建不加。`--dry-run` 的计划 JSON 多一个 `memory`：设了是该字符串，没设是 `null`。局域网测试机原先由 `couli-runs` 里的旁路脚本在容器起来后 `docker update` 设上限，中间有一两秒空档；改由调用方传这个变量。
+- 浏览器临时目录 `COULI_BROWSER_TMPDIR`（CT-06browsermem，2026-12-31）：跑整套浏览器用例的两个容器（`--browser`，以及完整 `pnpm verify`——它含 `test:browser`）多挂一个匿名卷（在宿主磁盘上，随容器删除）到镜像里属于运行用户的 `/home/node`，并把这个路径经 `COULI_BROWSER_TMPDIR` 交给浏览器用例；`test/vitest.browser.config.ts` 只把它设成 Chromium 自己的 `TMPDIR`，其余进程的临时文件照旧在 `/tmp` 内存盘上。原因：Playwright 以 `--disable-dev-shm-usage` 启动 Chromium，共享内存落在临时目录里的文件上，创建时就整块预留；内存盘上预留多少就占容器多少内存（写没写都算），磁盘上预留不占内存。改之前测试机上 `--browser` 每轮整套都在容器内存上限处被内核杀掉渲染进程（表现为 page crashed，没有断言失败）；CI 不在内存盘上跑，所以没有这个问题。变量不设或为空时浏览器照原样启动（CI、本机 `pnpm test:browser` 不受影响）。其他模式的容器不挂这个卷；内存上限、加固参数、用例与判定都不变。
 - 验证槽（CT-06zzzx，FU-COLIMA-VERIFY-SLOT，D10-950：Colima 虚拟机 6 核 / 8 GiB，多条线同时在容器里跑 `verify:fast`，根 `tsc -b` 被 OOM 杀掉、exit 137）。跑 `verify:fast` 的两种模式（`--fast` 与默认的完整 `pnpm verify`）在建运行目录、导快照和第一次调用 docker 之前先取槽，同一个槽目录同一时刻只有一次运行；`--red`、`--related`、`--tests`、`--browser`、`--dry-run` 不取槽、也不校验下面五个变量。
   - 槽目录：`COULI_VERIFY_SLOT_DIR`，默认 `couli-runs/verify-slot/`（即 `$COULI_RUNS/verify-slot`；不存在就建）。用 `COULI_RUNS` 分开的几条线要共用一个槽，须设同一个 `COULI_VERIFY_SLOT_DIR`。
   - 锁：槽目录下用 `mkdir` 原子创建的目录 `slot.lock`，里面的 `owner` 文件每行一个 `key=value`：`pid`（本脚本进程号）、`task`、`mode`（`verify:fast` / `verify`）、`started_at`（UTC）、`token`（每次运行唯一）。`owner` 先写临时文件 `owner.tmp.<pid>`，再用 `ln`（硬链接，不带 `-f`）放成 `owner`、删掉临时文件：读的人不会读到半个文件，已有 `owner` 时 `ln` 失败、不覆盖别人的（以前的 `mv` 会覆盖）。放好后读回 `owner`，`token` 是本次运行的才算拿到槽（CT-06zzzzy，D10-1365）；写临时文件失败、`ln` 失败或读回的不是自己的，就是没拿到：只删自己的临时文件，不删锁目录、不动别人的 `owner`，标准错误写 `lost the verify slot while taking it (now <持有者>): waiting again`，什么都不持有（释放时不动这把锁），回去照常排队，等待上限仍从最初开始算、等待报告照旧。

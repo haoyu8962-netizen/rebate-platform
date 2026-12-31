@@ -37,9 +37,8 @@ export const configItemNames: Readonly<Record<string, string>> = {
   'withdraw.auto_payout.risk_block_flags': '自动到账阻断类风险标签',
   'payout.auto_enable_check.limits_supported': '自动到账前提：转账限额已验证支持',
   'payout.auto_enable_check.status_codes_supported': '自动到账前提：失败码与查询状态已验证支持',
-  'payout.auto_enable_check.bill_out_biz_no_supported':
-    '自动到账参考（不影响开启）：账单含商户单号已验证支持',
-  'payout.auto_enable_check.recon_required_days': '自动到账参考（不影响开启）：对账连续跑通天数',
+  'payout.auto_enable_check.bill_out_biz_no_supported': '自动到账前提：账单含商户单号已验证支持',
+  'payout.auto_enable_check.recon_required_days': '自动到账前提：对账须连续跑通天数',
   'payout.single_cap_fen': '打款单笔上限',
   'payout.daily_cap_fen': '打款单日上限',
   'payout.watermark_usable_bp': '打款水位可用比例',
