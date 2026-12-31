@@ -19,6 +19,25 @@ export const LIST_URL = '/admin/v1/pages';
 export const LIST_PAGE_SIZE = 200;
 export const VERSIONS_PAGE_SIZE = 20;
 
+/** The pages of activities, shown by H5: `custom:<name>` (contract AdminPageKey). */
+const CUSTOM_PREFIX = 'custom:';
+const CUSTOM_NAME = /^[a-z0-9_-]{1,57}$/;
+
+export function customPageKey(name: string): string {
+  return `${CUSTOM_PREFIX}${name}`;
+}
+export function isCustomPage(key: string): boolean {
+  return key.startsWith(CUSTOM_PREFIX) && CUSTOM_NAME.test(key.slice(CUSTOM_PREFIX.length));
+}
+/** Why `name` cannot be a new custom page beside the pages of `keys`. */
+export function customNameProblem(
+  name: string,
+  keys: readonly string[],
+): 'format' | 'taken' | undefined {
+  if (!CUSTOM_NAME.test(name)) return 'format';
+  return keys.includes(customPageKey(name)) ? 'taken' : undefined;
+}
+
 export function pageUrl(key: string): string {
   return `${LIST_URL}/${encodeURIComponent(key)}`;
 }

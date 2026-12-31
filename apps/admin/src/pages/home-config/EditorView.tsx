@@ -22,10 +22,12 @@ import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { searchWordsTexts } from '../../texts/search.ts';
+import { CustomPageCard } from './custom-page.tsx';
 import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
   beijingTime,
+  isCustomPage,
   pageLabel,
   previewDeepLink,
   type BlockSummary,
@@ -43,6 +45,8 @@ export interface EditorViewProps {
   readonly pageKeys: readonly string[];
   readonly pageKey: string;
   readonly page: PageConfig | null;
+  /** The H5 address of a custom page as last read; undefined before its first save. */
+  readonly address: string | null | undefined;
   readonly latest: VersionSummary | null;
   readonly text: string;
   readonly textRef: Ref<GetRef<typeof Input.TextArea>>;
@@ -59,6 +63,7 @@ export interface EditorViewProps {
   readonly notice: ReactNode;
   readonly onSelectPage: (key: string) => void;
   readonly onText: (text: string) => void;
+  readonly onNewPage: () => void;
   readonly onSave: () => void;
   readonly onPublish: () => void;
   readonly onPreview: () => void;
@@ -133,6 +138,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
         }
         extra={
           <>
+            <Button disabled={locked} onClick={props.onNewPage}>
+              {t.customPage.create}
+            </Button>
             <Button disabled={props.busy} onClick={props.onCampaigns}>
               {t.actions.campaigns}
             </Button>
@@ -171,6 +179,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
       )}
       {state}
       {props.notice}
+      {isCustomPage(props.pageKey) && !props.switching ? (
+        <CustomPageCard address={props.address} />
+      ) : null}
       {props.preview === null ? null : (
         <PreviewCard preview={props.preview} dirty={props.dirty} onClose={props.onClosePreview} />
       )}
@@ -312,6 +323,9 @@ function PreviewCard({
         <Flex vertical gap={4} style={{ flex: 1, minWidth: 0 }}>
           <Typography.Text strong>{t.preview.title(preview.version)}</Typography.Text>
           <Typography.Text>{t.preview.scan(beijingMinute(preview.expire_at))}</Typography.Text>
+          {isCustomPage(preview.page_key) ? (
+            <Typography.Text type="secondary">{t.customPage.preview}</Typography.Text>
+          ) : null}
           {dirty ? <Typography.Text type="warning">{t.preview.savedOnly}</Typography.Text> : null}
           <Typography.Text
             type="secondary"

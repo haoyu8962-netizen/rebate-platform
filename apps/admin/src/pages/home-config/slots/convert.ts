@@ -26,6 +26,11 @@ export function propOf(section: Json, key: string): unknown {
   return isRecord(section['props']) ? section['props'][key] : undefined;
 }
 
+export function withSource(section: Json, key: string, value: unknown): Json {
+  const source = isRecord(section['data_source']) ? section['data_source'] : {};
+  return { ...section, data_source: withKey(source, key, value) };
+}
+
 /** The items of a static data source; undefined for any other source. */
 export function itemsOf(section: Json): readonly unknown[] | undefined {
   const source = section['data_source'];

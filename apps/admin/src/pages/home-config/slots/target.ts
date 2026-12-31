@@ -11,8 +11,8 @@ const t = homeConfigTexts.target;
 /**
  * What the form checks of one parameter; a text unless `object`. The form checks only what it can
  * edit: a parameter without a field (`jsonOnly`) has its type checked and nothing else. Its value
- * can only come from the JSON editor; on the me and search pages the server checks it against
- * contracts/routes.json at save, on the home page params are open.
+ * can only come from the JSON editor; on the me, search and custom pages the server checks it
+ * against contracts/routes.json at save, on the home page params are open.
  */
 export interface ParamRule {
   readonly required?: true;
@@ -33,7 +33,10 @@ const PLATFORM: ParamRule = { values: platform };
 const ADDRESS: ParamRule = { required: true, max: 2048, address: true };
 const ARTICLE: ParamRules = { article_id: { min: 1 } };
 
-/** Every parameter routes.json has for these routes; convert.test.ts compares the two. */
+/**
+ * Every parameter routes.json has for these routes; convert.test.ts compares the two. A custom page
+ * is no route here: installed apps do not know one, so it is opened as WebPage with its address.
+ */
 export const TARGET_ROUTES: Readonly<Record<string, ParamRules>> = {
   Search: { q: { max: 100 }, platform: PLATFORM },
   ProductDetail: {

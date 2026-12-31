@@ -9,6 +9,7 @@ import { isRecord, itemsOf, moved, stillRefused, under, withItems, type Json } f
 import { RangeFields } from './Field.tsx';
 import { ItemsField } from './ItemsField.tsx';
 import { PopupFields } from './PopupFields.tsx';
+import { ProductFields } from './ProductFields.tsx';
 import { adLabelOf, blockingErrors, slotErrors, type Slot } from './slots.ts';
 
 const t = homeConfigTexts.slots;
@@ -147,6 +148,9 @@ export function SlotDrawer({
               onChange={change}
               onBusyChange={onBusyChange}
             />
+          ) : null}
+          {slot.type === 'product_grid' ? (
+            <ProductFields section={section} errors={errors} onChange={change} />
           ) : null}
           {slot.items === undefined ? null : (
             <ItemsField
