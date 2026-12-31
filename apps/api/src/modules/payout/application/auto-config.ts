@@ -45,6 +45,15 @@ export async function readAutoPayoutEnableCheck(
   return checkAutoPayoutEnable(values, await options.recon.passedDays(appId, handle));
 }
 
+/**
+ * The days as the reference item they are (BR-WDR-30): an unreadable reconciliation counts as 0
+ * days, so it never stops the owner from enabling once the two required items pass. For a handle
+ * outside a transaction, which a failed statement would abort.
+ */
+export function referenceReconPassedDays(port: ReconPassedDaysPort): ReconPassedDaysPort {
+  return { passedDays: (appId, handle) => port.passedDays(appId, handle).catch(() => 0) };
+}
+
 /** The port until the daily reconciliation (BR-WDR-23) lands: always 0 days. */
 export function createDefaultReconPassedDays(): ReconPassedDaysPort {
   return { passedDays: () => Promise.resolve(0) };

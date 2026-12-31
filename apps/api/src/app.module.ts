@@ -303,6 +303,7 @@ import {
   autoPayoutWriteRefusals,
   createReconPassedDays,
   readAutoPayoutEnableCheck,
+  referenceReconPassedDays,
   createFeeTaxCalculator,
   type PayoutConfigPort,
   createWithdrawApply,
@@ -678,7 +679,7 @@ function contentAdminChecks(): Pick<ContentAdminOptions, 'configItemChecks' | 'k
   return {
     configItemChecks: { save },
     killSwitchChecks: (db, clock) => {
-      const recon = createReconPassedDays({ clock });
+      const recon = referenceReconPassedDays(createReconPassedDays({ clock }));
       const config = {
         configValue: (appId: string, key: string, handle: Kysely<Database>) =>
           createContentReader({ db: handle, clock }).configValue(appId, key),
