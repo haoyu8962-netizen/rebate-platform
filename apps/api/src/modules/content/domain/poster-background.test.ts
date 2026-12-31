@@ -27,6 +27,12 @@ interface PngOptions {
   readonly fill?: number;
   /** Chunks between PLTE and IDAT. */
   readonly extra?: readonly Buffer[];
+  /** IHDR bytes from the bit depth on, when they differ from what the pixel data has. */
+  readonly declared?: readonly number[];
+  /** Data of the IDAT chunks, made from the right zlib stream or its content. */
+  readonly idat?: (stream: Buffer, pixels: Buffer) => readonly Buffer[];
+  /** false: no PLTE for color type 3. */
+  readonly palette?: boolean;
 }
 
 /** A PNG of one colour whose pixel data really has the declared depth, type and interlacing. */
@@ -35,7 +41,7 @@ function png(options: PngOptions = {}): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header.set([depth, colorType, 0, 0, interlaced ? 1 : 0], 8);
+  header.set(options.declared ?? [depth, colorType, 0, 0, interlaced ? 1 : 0], 8);
   // First column, first row, column step and row step of each pass.
   const passes = interlaced
     ? [
@@ -57,12 +63,16 @@ function png(options: PngOptions = {}): Buffer {
     row[0] = 0; // filter type
     return Buffer.concat(Array<Buffer>(Math.ceil((height - y!) / dy!)).fill(row));
   });
+  const data = Buffer.concat(pixels);
+  const stream = deflateSync(data);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
-    ...(colorType === 3 ? [chunk('PLTE', Buffer.from([255, 102, 0]))] : []),
+    ...(colorType === 3 && options.palette !== false
+      ? [chunk('PLTE', Buffer.from([255, 102, 0]))]
+      : []),
     ...(options.extra ?? []),
-    chunk('IDAT', deflateSync(Buffer.concat(pixels))),
+    ...(options.idat?.(stream, data) ?? [stream]).map((part) => chunk('IDAT', part)),
     chunk('IEND'),
   ]);
 }
@@ -74,14 +84,19 @@ function segment(marker: number, data: Uint8Array): Buffer {
 }
 
 /** Markers of a JPEG with one frame header and a scan; the scan data is not a real picture. */
-function jpeg(width = 1080, height = 1920, before: readonly Buffer[] = []): Buffer {
+function jpeg(
+  width = 1080,
+  height = 1920,
+  before: readonly Buffer[] = [],
+  frameMarker = 0xc0,
+): Buffer {
   const frame = Buffer.from([8, 0, 0, 0, 0, 1, 1, 0x11, 0]);
   frame.writeUInt16BE(height, 1);
   frame.writeUInt16BE(width, 3);
   return Buffer.concat([
     Buffer.from([0xff, 0xd8]),
     ...before,
-    segment(0xc0, frame),
+    segment(frameMarker, frame),
     segment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
     Buffer.from([0x12, 0x34, 0xff, 0x00, 0x56]),
     Buffer.from([0xff, 0xd9]),
@@ -187,6 +202,8 @@ it.each<[string, PngOptions]>([
   ['2-bit palette', { depth: 2, colorType: 3 }],
   ['4-bit palette', { depth: 4, colorType: 3 }],
   ['interlaced RGB', { interlaced: true }],
+  ['interlaced 16-bit RGB', { interlaced: true, depth: 16 }],
+  ['interlaced 1-bit grey', { interlaced: true, depth: 1, colorType: 0 }],
 ])('[AC-B1-15zg] bit depth and interlacing are not restricted: %s', (_name, options) => {
   expect(inspect(png(options))).toBe('ok');
 });
@@ -209,6 +226,101 @@ it('[AC-B1-15zg] a PNG whose chunks do not lead to a whole IEND is refused', () 
   const wrongCrc = Buffer.from(PNG);
   wrongCrc[wrongCrc.length - 1]! ^= 1;
   expect(inspect(wrongCrc)).toBe('format');
+});
+
+it.each<[string, PngOptions]>([
+  ['color type 1', { declared: [8, 1, 0, 0, 0] }],
+  ['color type 5', { declared: [8, 5, 0, 0, 0] }],
+  ['color type 7', { declared: [8, 7, 0, 0, 0] }],
+  ['compression method 1', { declared: [8, 2, 1, 0, 0] }],
+  ['filter method 1', { declared: [8, 2, 0, 1, 0] }],
+  ['interlace method 2', { declared: [8, 2, 0, 0, 2] }],
+  ['4-bit RGB', { depth: 4 }],
+  ['16-bit palette', { depth: 16, colorType: 3 }],
+  ['3-bit grey', { depth: 3, colorType: 0 }],
+  ['palette type without PLTE', { colorType: 3, palette: false }],
+])('[AC-B1-15zg] a PNG with an illegal declaration is refused: %s', (_name, options) => {
+  expect(inspect(png(options))).toBe('format');
+});
+
+it('[AC-B1-15zg] a PLTE after the image data does not count', () => {
+  const plte = chunk('PLTE', Buffer.from([255, 102, 0]));
+  const bytes = png({ colorType: 3, palette: false });
+  const late = Buffer.concat([bytes.subarray(0, -12), plte, bytes.subarray(-12)]);
+  expect(inspect(late)).toBe('format');
+});
+
+it('[AC-B1-15zg] a wrong CRC in any chunk refuses a PNG', () => {
+  const bytes = png({ colorType: 3, extra: [chunk('tEXt', Buffer.from('Comment\0x'))] });
+  expect(inspect(bytes)).toBe('ok');
+  let chunks = 0;
+  for (let offset = 8; offset < bytes.length; chunks++) {
+    const crcAt = offset + 8 + bytes.readUInt32BE(offset);
+    const wrong = Buffer.from(bytes);
+    wrong[crcAt]! ^= 1;
+    expect(inspect(wrong), String(offset)).toBe('format');
+    offset = crcAt + 4;
+  }
+  expect(chunks).toBe(5);
+});
+
+const damaged = (stream: Buffer) => {
+  const bytes = Buffer.from(stream);
+  bytes[bytes.length - 1]! ^= 1; // the checksum of the zlib stream
+  return [bytes];
+};
+
+it.each<[string, NonNullable<PngOptions['idat']>]>([
+  ['a wrong zlib checksum', damaged],
+  ['no zlib stream', () => [Buffer.from('not compressed')]],
+  ['a stream cut short', (stream) => [stream.subarray(0, -10)]],
+  ['one byte too few', (_stream, pixels) => [deflateSync(pixels.subarray(1))]],
+  [
+    'one byte too many',
+    (_stream, pixels) => [deflateSync(Buffer.concat([pixels, pixels.subarray(0, 1)]))],
+  ],
+  ['an empty IDAT', () => [Buffer.alloc(0)]],
+  ['no IDAT', () => []],
+])('[AC-B1-15zg] PNG image data that is not whole is refused, CRCs right: %s', (_name, idat) => {
+  expect(inspect(png({ idat }))).toBe('format');
+  expect(inspect(png({ idat, interlaced: true }))).toBe('format');
+});
+
+it('[AC-B1-15zg] PNG image data may be split over several IDAT chunks', () => {
+  const idat = (stream: Buffer) => [
+    stream.subarray(0, 1),
+    Buffer.alloc(0),
+    stream.subarray(1, 50),
+    stream.subarray(50),
+  ];
+  expect(inspect(png({ idat }))).toBe('ok');
+});
+
+it('[AC-B1-15zg] the size is judged before the image data is inflated', () => {
+  expect(inspect(png({ width: 1079, idat: damaged }))).toBe('dimensions');
+});
+
+it.each([0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf])(
+  '[AC-B1-15zg] a JPEG whose frame marker is %i is refused, whatever its size',
+  (marker) => {
+    expect(inspect(jpeg(1080, 1920, [], marker))).toBe('format');
+    expect(inspect(jpeg(1079, 1920, [exif(6, true)], marker))).toBe('format');
+  },
+);
+
+it('[AC-B1-15zg] extended sequential and progressive JPEGs are accepted', () => {
+  for (const marker of [0xc1, 0xc2]) expect(inspect(jpeg(1080, 1920, [], marker))).toBe('ok');
+});
+
+it('[AC-B1-15zg] a JPEG without a scan is refused', () => {
+  // The scan header (10 bytes), its data (5) and the end marker (2) are the tail of the file.
+  const head = JPG.subarray(0, -17);
+  const end = Buffer.from([0xff, 0xd9]);
+  expect(inspect(Buffer.concat([head, end]))).toBe('format');
+  expect(inspect(Buffer.concat([head, end, end]))).toBe('format');
+  // The letters of a scan marker inside a comment are not a scan.
+  const comment = segment(0xfe, Buffer.from([0xff, 0xda, 0, 2]));
+  expect(inspect(Buffer.concat([head, comment, end, end]))).toBe('format');
 });
 
 it('[AC-B1-15zg] a JPEG cut short is refused; bytes after the end marker do not matter', () => {
@@ -279,5 +391,10 @@ it('[AC-B1-15zg] a note is needed for a rejection, never blank, at most 200 char
     expect(reviewNoteOf(result, '')).toBeUndefined();
     expect(reviewNoteOf(result, null)).toBeUndefined();
     expect(reviewNoteOf(result, '文字\u0000太多')).toBeUndefined();
+    expect(reviewNoteOf(result, '文字\ud800太多')).toBeUndefined();
+    expect(reviewNoteOf(result, '\udc00')).toBeUndefined();
+    // A surrogate pair is one character.
+    expect(reviewNoteOf(result, '😀'.repeat(200))).toBe('😀'.repeat(200));
+    expect(reviewNoteOf(result, '😀'.repeat(201))).toBeUndefined();
   }
 });

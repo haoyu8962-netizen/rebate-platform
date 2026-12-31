@@ -8,6 +8,7 @@
 // (MEDIA_PUBLIC_BASE_URL absent: 50001) → MediaStore.put → one transaction with the new row and its
 // audit row. A put that fails leaves no row and no audit.
 // Review and disable: one transaction each, the audit row on it; a refusal writes nothing.
+// The answer is built before the commit, so a missing media URL (50001) undoes the change as well.
 //
 // Concurrency: every write first takes the app's transaction lock (PosterBackgroundTx.lock), so
 // version numbers never collide and two approvals run one after the other. The partial unique index
@@ -271,7 +272,7 @@ export class PosterBackgroundAdmin {
     if (note === undefined) throw new PosterBackgroundFieldsError(['note']);
     if (!UUID.test(id)) throw new PosterBackgroundNotFoundError();
     try {
-      const row = await store.transaction(async (tx) => {
+      return await store.transaction(async (tx) => {
         await tx.lock(actor.appId);
         const current = await tx.row(actor.appId, id);
         if (current === undefined) throw new PosterBackgroundNotFoundError();
@@ -296,9 +297,8 @@ export class PosterBackgroundAdmin {
           },
           ip: actor.ip,
         });
-        return reviewed;
+        return this.#view(reviewed);
       });
-      return this.#view(row);
     } catch (error) {
       if (isActiveTaken(error)) throw new PosterBackgroundConflictError();
       throw error;
@@ -309,7 +309,7 @@ export class PosterBackgroundAdmin {
   async disable(actor: PosterBackgroundActor, id: string): Promise<View> {
     const { store, clock } = this.#options;
     if (!UUID.test(id)) throw new PosterBackgroundNotFoundError();
-    const row = await store.transaction(async (tx) => {
+    return store.transaction(async (tx) => {
       await tx.lock(actor.appId);
       if ((await tx.row(actor.appId, id)) === undefined) throw new PosterBackgroundNotFoundError();
       const disabled = await tx.disableActive(actor, clock.now(), id);
@@ -323,9 +323,8 @@ export class PosterBackgroundAdmin {
         after: { status: 'disabled', version: disabled.version },
         ip: actor.ip,
       });
-      return disabled;
+      return this.#view(disabled);
     });
-    return this.#view(row);
   }
 
   #view(row: PosterBackgroundRow): View {

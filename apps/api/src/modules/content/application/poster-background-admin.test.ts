@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   PosterBackgroundFieldsError,
   PosterBackgroundNotFoundError,
   PosterBackgroundRejectedError,
+  type PosterBackgroundAdminOptions,
   type PosterBackgroundRow,
   type PosterBackgroundTx,
 } from './poster-background-admin.ts';
@@ -22,18 +24,25 @@ const BASE = 'https://media.example.invalid';
 const ACTOR = { appId: 'app', adminId: 'admin-1', loginName: 'ops', ip: '127.0.0.1' };
 const idOf = (n: number) => `0199a3b4-5c6d-7000-8a0b-${String(n).padStart(12, '0')}`;
 
-/** Signature, IHDR (8-bit RGB) and IEND: all that the file check reads. */
+function chunk(type: string, data: Uint8Array = Buffer.alloc(0)): Buffer {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const ends = Buffer.alloc(8);
+  ends.writeUInt32BE(data.length);
+  ends.writeUInt32BE(crc32(body), 4);
+  return Buffer.concat([ends.subarray(0, 4), body, ends.subarray(4)]);
+}
+
+/** A black 8-bit RGB PNG. */
 function png(width = 1080, height = 1920): Uint8Array {
-  const header = Buffer.alloc(25);
-  header.writeUInt32BE(13);
-  header.write('IHDR', 4, 'latin1');
-  header.writeUInt32BE(width, 8);
-  header.writeUInt32BE(height, 12);
-  header.set([8, 2], 16);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2], 8);
   return Buffer.concat([
     Buffer.from('89504e470d0a1a0a', 'hex'),
-    header,
-    Buffer.from('0000000049454e44ae426082', 'hex'),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc(height * (1 + width * 3)))),
+    chunk('IEND'),
   ]);
 }
 const PNG = png();
@@ -98,7 +107,7 @@ function fixture(
   let next = 0;
   const put = vi.fn<MediaStore['put']>(options.put ?? (() => Promise.resolve({ url: 'unused' })));
   const lines: string[] = [];
-  const admin = new PosterBackgroundAdmin({
+  const adminOptions: PosterBackgroundAdminOptions = {
     store: {
       page: async (_appId, offset, limit) => ({
         total: rows.length,
@@ -120,8 +129,11 @@ function fixture(
     mediaPublicBaseUrl: 'base' in options ? options.base : BASE,
     logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }),
     newId: () => idOf(++next),
-  });
-  return { admin, put, steps, lines, audits: () => audits, rows: () => rows };
+  };
+  const admin = new PosterBackgroundAdmin(adminOptions);
+  /** The same rows, served without MEDIA_PUBLIC_BASE_URL. */
+  const noMedia = new PosterBackgroundAdmin({ ...adminOptions, mediaPublicBaseUrl: undefined });
+  return { admin, noMedia, put, steps, lines, audits: () => audits, rows: () => rows };
 }
 
 const versions = async (admin: PosterBackgroundAdmin) => {
@@ -307,4 +319,29 @@ it('[AC-B1-15zg] a violation of the one-in-use index is a conflict; another erro
   await expect(other.admin.review(ACTOR, idOf(1), { result: 'approved' })).rejects.toThrow(
     'duplicate key',
   );
+});
+
+it('[AC-B1-15zg] without a media URL a review or a disable fails and changes nothing', async () => {
+  const f = fixture();
+  await f.admin.upload(ACTOR, read(PNG));
+  await f.admin.upload(ACTOR, read(PNG));
+  await f.admin.review(ACTOR, idOf(1), { result: 'approved' });
+  const [rows, audits] = [f.rows(), f.audits()];
+  f.steps.length = 0;
+  for (const work of [
+    () => f.noMedia.review(ACTOR, idOf(2), { result: 'approved' }),
+    () => f.noMedia.review(ACTOR, idOf(2), { result: 'rejected', note: '文字太多' }),
+    () => f.noMedia.disable(ACTOR, idOf(1)),
+  ]) {
+    await expect(work()).rejects.toBeInstanceOf(MediaStoreUnavailableError);
+    expect(f.rows()).toEqual(rows);
+    expect(f.audits()).toEqual(audits);
+  }
+  // Each one had reached its writes.
+  expect(f.steps.filter((step) => step !== 'lock')).toEqual([
+    'disableActive',
+    'review',
+    'review',
+    'disableActive',
+  ]);
 });
