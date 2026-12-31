@@ -891,12 +891,9 @@ export interface paths {
          *     (props.image only): it is sent while inside its own range (its daily count and time
          *     window are then decided by the client, specs/client/home-sdui-vectors.json popup
          *     G14_guest_show).
-         *     `me`, `search` and `custom:<name>` follow the admission definitions of
-         *     contracts/home-schema.json (BR-TEXT-28). For `custom:<name>` they bind saving and
-         *     publishing only: sections stored before them are still served. A banner of `search` or
-         *     `custom:<name>` is always sent with `ad_label` 「推广」 (BR-TEXT-17). A page_key of the
-         *     right shape whose page does not exist, has no published version or has no version left
-         *     for this request → 30701. `ttl_sec` is
+         *     `me` and `search` follow the admission definitions of contracts/home-schema.json
+         *     (BR-TEXT-28). A page_key of the right shape whose page does not exist,
+         *     has no published version or has no version left for this request → 30701. `ttl_sec` is
          *     the server constant 300 (the example value of 03 §6.1; 编排者默认, pending a write-back
          *     to the plan). Session scopes: full only (not on the BR-ID-01 细则「受限会话」 table).
          */
@@ -6964,9 +6961,8 @@ export interface paths {
         /**
          * One configured page
          * @description Permission point `content.page`. The page's released and gray versions, newest saved
-         *     version, last change and `revision` (the CAS value of every page write). A `custom:<name>`
-         *     page also carries `h5_url`, its full address. A page_key of the right shape with no saved
-         *     version → 30701.
+         *     version, last change and `revision` (the CAS value of every page write). A page_key of the
+         *     right shape with no saved version → 30701.
          */
         get: operations["adminGetPageConfig"];
         put?: never;
@@ -7002,11 +6998,10 @@ export interface paths {
          *     Nothing is published: the draft takes effect only through POST
          *     /admin/v1/pages/{page_key}/publish. Saving runs the same checks as publishing (04 §6.6):
          *     the admission definition of the page_key in contracts/home-schema.json (`home`, `me`,
-         *     `search`, `custom:<name>`: allowed section types, counts, ids and data sources,
-         *     BR-TEXT-28; it binds saving and publishing only, content already stored is still served);
-         *     on `me`, `search` and `custom:<name>` every jump target registered in
-         *     contracts/routes.json with entry in_app, not ExternalPage, not a core entry,
-         *     WebPage only to a `bridge_origins` https origin (BR-TEXT-30), and each `icon.url` file named by its `icon.sha256`; an item's
+         *     `search`: allowed section types, counts, ids and data sources, BR-TEXT-28); on `me` and
+         *     `search` every jump target registered in contracts/routes.json with entry in_app, not
+         *     ExternalPage, not a core entry, WebPage only to a `bridge_origins` https origin
+         *     (BR-TEXT-30), and each `icon.url` file named by its `icon.sha256`; an item's
          *     `start_at`..`end_at` inside its section's range and start before end (BR-TEXT-29); jump
          *     targets (an ExternalPage url whose host is in the `union_host` category of the
          *     platform link-pattern table while switch `external_page.union_host_block` is on, BR-ATTR-29
@@ -17707,15 +17702,6 @@ export interface components {
              *     taken effect and is not shown (judged by time).
              */
             scheduled?: components["schemas"]["AdminPageConfigSchedule"] | null;
-            /**
-             * Format: uri
-             * @description Full address of an activity page, `<h5_base_url>/custom?slug=<name>` for
-             *     `custom:<name>`; null when the configured H5 base address is missing or unusable (not
-             *     https, or with a query or fragment). Returned only by GET /admin/v1/pages/{page_key}
-             *     of a `custom:<name>` page: the key is absent for `home`, `me` and `search`, and from
-             *     the list and every write (publish, gray, rollback, schedule cancel).
-             */
-            h5_url?: string | null;
         };
         /** @description A pending scheduled publish of a page (one per page at most). */
         AdminPageConfigSchedule: {

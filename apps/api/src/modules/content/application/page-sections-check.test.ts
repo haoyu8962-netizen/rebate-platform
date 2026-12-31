@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { mediaUrlOf } from '../../platform/index.ts';
 import {
@@ -6,11 +5,7 @@ import {
   sectionEnvelopeFields,
   shapeIssueFields,
 } from '../domain/pages/admin-sections.ts';
-import {
-  compileHomeSectionsSchema,
-  HOME_SCHEMA_FILE,
-  homeSectionsSchema,
-} from '../infra/home-schema.ts';
+import { homeSectionsSchema } from '../infra/home-schema.ts';
 import { createPageSectionsCheck } from './page-sections-check.ts';
 
 const check = createPageSectionsCheck(homeSectionsSchema());
@@ -219,66 +214,4 @@ it('[AC-B1-36#u33] 契约放得过的数字徽标与越界公告条，页面校�
   ]);
   expect(slotCheck(bar('10', '20'), true)).toEqual([]);
   expect(slotCheck(bar('11', null), true)).toEqual([]);
-});
-
-const topic = slotPage('custom:618');
-const grid = (id: string, data_source: object) => ({
-  id,
-  type: 'product_grid',
-  version: 1,
-  data_source,
-});
-const pool = { kind: 'product_pool', pool_id: 'pool_1', limit: 10 };
-
-it('[AC-F1-18a#u7] 专题页可存多个 banner 与多个接商品池的宫格，也可存空页', () => {
-  const sections = [banner('a'), grid('b', pool), banner('c'), grid('d', pool)];
-  expect(slotCheck(sections, true, topic)).toEqual([]);
-  expect(slotCheck([], true, topic)).toEqual([]);
-});
-
-it.each([
-  'icon_grid',
-  'product_scroll',
-  'activity_entry',
-  'notice_bar',
-  'feed_infinite',
-  'popup',
-  'mystery_card',
-])('[AC-F1-18a#u8] 专题页拒绝 %s', (type) => {
-  expect(slotCheck([{ ...banner(), type }], true, topic)).toContain('sections.0.type');
-});
-
-it('[AC-F1-18a#u9] 专题页的宫格只接商品池', () => {
-  const material = { kind: 'union_material', channels: [{ platform: 'jd', channel_id: 'c1' }] };
-  const sections = [grid('g', material)];
-  // The shape alone: the channel whitelist also refuses c1, on every page.
-  const shape = homeSectionsSchema();
-  expect(shape.issues(sections)).toEqual([]);
-  expect(shapeIssueFields(shape.issues(sections, topic.key))).toContain(
-    'sections.0.data_source.kind',
-  );
-  expect(slotCheck(sections, true, topic)).toContain('sections.0.data_source.kind');
-});
-
-it.each([
-  { route: 'ExternalPage', params: { url: 'https://a.test/' } },
-  { route: 'Wallet' },
-  { route: 'MissingSyntheticRoute' },
-  web('https://evil.test/a'),
-])('[AC-F1-18a#u10] 专题页 banner 跳 %j 被拒，指到该条目的跳转字段', (action) => {
-  const fields = slotCheck([banner('b', action)], true, topic);
-  expect(fields.some((field) => field === ACTION || field.startsWith(`${ACTION}.`))).toBe(true);
-});
-
-it('[AC-F1-18a#u11] 专题页 banner 可跳白名单来源的 WebPage', () => {
-  expect(slotCheck([banner('b', web('https://h5.test/a'))], true, topic)).toEqual([]);
-});
-
-it('[AC-F1-18a#u12] 契约缺 admission_custom 时编译失败', () => {
-  const document = JSON.parse(readFileSync(HOME_SCHEMA_FILE, 'utf8')) as {
-    $defs: Record<string, unknown>;
-  };
-  expect(() => compileHomeSectionsSchema(document)).not.toThrow();
-  delete document.$defs['admission_custom'];
-  expect(() => compileHomeSectionsSchema(document)).toThrow();
 });
