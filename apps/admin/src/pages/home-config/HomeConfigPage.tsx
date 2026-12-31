@@ -132,6 +132,8 @@ export function HomeConfigPage({
   const [page, setPage] = useState<PageConfig | null>(null);
   /** From the page detail only: the answers of the writes do not have it. */
   const [address, setAddress] = useState<string | null>();
+  /** Saved, but the read after it failed; until the next successful read of a page. */
+  const [addressUnread, setAddressUnread] = useState(false);
   const [creating, setCreating] = useState(false);
   const [latest, setLatest] = useState<VersionSummary | null>(null);
   const [text, setText] = useState('[]');
@@ -223,6 +225,7 @@ export function HomeConfigPage({
     (key: string, state: PageState, resetEditor: boolean) => {
       setPage(state.page);
       setAddress(state.page?.h5_url);
+      setAddressUnread(false);
       setLatest(summaryOf(state.latest));
       if (state.page !== null) setPageKeys((keys) => withPageKey(keys, key));
       if (resetEditor) {
@@ -485,12 +488,14 @@ export function HomeConfigPage({
       setDialog(undefined);
       void toast.success({ key: 'done', content: successText(op, result) });
       const ok = await reread(key);
-      if (!ok)
+      if (!ok) {
+        if (op.kind === 'save') setAddressUnread(true);
         setNotice({
           type: 'warning',
           text: `${successText(op, result)} ${t.errors.rereadFailed}`,
           reload: true,
         });
+      }
     } catch (cause) {
       const refuse = op.kind === 'save' || op.kind === 'preview' ? setNotice : setRefusal;
       const code = codeOf(cause);
@@ -737,6 +742,7 @@ export function HomeConfigPage({
           pageKey={pageKey}
           page={page}
           address={address}
+          addressUnread={addressUnread}
           latest={latest}
           text={text}
           textRef={textArea}

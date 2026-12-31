@@ -17,6 +17,7 @@ import { SlotDrawer } from './slots/SlotDrawer.tsx';
 import {
   adLabelOf,
   blockingErrors,
+  canAdd,
   newSection,
   positionOf,
   slotErrors,
@@ -276,7 +277,7 @@ function mountDrawer(section: Json, added = false, refused: readonly string[] = 
 const fill = () => press(button(t.slots.fill));
 const p = t.slots.products;
 
-it('[AC-F1-18c#7] 专题页只有横幅和商品列表两种表单，数量不限；接联盟物料的商品列表用 JSON 改', () => {
+it('[AC-F1-18c#7] 专题页只有横幅和商品列表两种表单，数量不限；接联盟物料的商品列表用 JSON 改', async () => {
   expect(slotsOn(PAGE_KEY).map((slot) => slot.kind)).toEqual(['pageBanner', 'products']);
   expect(slotOf(PAGE_KEY, PRODUCTS)?.kind).toBe('products');
   expect(slotOf('home', PRODUCTS)).toBeUndefined();
@@ -295,6 +296,38 @@ it('[AC-F1-18c#7] 专题页只有横幅和商品列表两种表单，数量不�
   expect(banner['props']).toEqual({ height_ratio: 0.4 });
   expect(adLabelOf(slotNamed('pageBanner'), { ...banner, ad_label: undefined })).toBe(
     t.slots.promotion,
+  );
+
+  // One of each is there already: the menu still offers both and adds a second one.
+  const sections = [BANNER, PRODUCTS];
+  for (const slot of slotsOn(PAGE_KEY)) expect(canAdd(slot, sections), slot.kind).toBe(true);
+  saved = { [PAGE_KEY]: { sections } };
+  await openPage(sections);
+  const types = () => (JSON.parse(editor().value) as Json[]).map((section) => section['type']);
+  const addFromMenu = async (kind: Slot['kind']) => {
+    await press(button(t.slots.add));
+    await press(await screen.findByRole('menuitem', { name: t.slots.kinds[kind] }));
+  };
+  await addFromMenu('pageBanner');
+  await press(button(t.slots.addItem));
+  onWrite = () => answer({ url: 'stored', sha256: 'a', bytes: 8 });
+  const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png');
+  await act(async () => {
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [png] } });
+  });
+  expect(await screen.findByText(t.popupAsset.reselect)).toBeTruthy();
+  await act(async () => {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: t.target.label }));
+  });
+  await press(await screen.findByRole('option', { name: t.target.routes['Rules']! }));
+  await fill();
+  await waitFor(() => expect(types()).toEqual(['banner', 'product_grid', 'banner']));
+  await addFromMenu('products');
+  expect(await screen.findByText(p.poolFailed)).toBeTruthy();
+  await type(screen.getByLabelText(p.fields.pool_id), 'pool-9');
+  await fill();
+  await waitFor(() =>
+    expect(types()).toEqual(['banner', 'product_grid', 'banner', 'product_grid']),
   );
 });
 
@@ -549,7 +582,7 @@ it('[AC-F1-18c#23] 标签是空列表或全是空白时在表单里拦下并说�
   expect(onFill).not.toHaveBeenCalled();
 });
 
-it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败，切走后仍在页面下拉里', async () => {
+it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败：地址卡说明已保存但没读到，重读后显示地址；切走后仍在页面下拉里', async () => {
   await openPage();
   await submitName('autumn');
   await waitFor(() => expect(editor().value).toBe('[]'));
@@ -558,9 +591,21 @@ it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败，切走后仍�
     return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
   };
   await save(1);
-  expect(await screen.findByRole('button', { name: t.actions.reload })).toBeTruthy();
+  const reload = await screen.findByRole('button', { name: t.actions.reload });
+  expect(screen.getByText(t.customPage.unread)).toBeTruthy();
+  expect(screen.queryByText(t.customPage.unsaved)).toBeNull();
+  // A failed second read changes nothing.
+  await press(reload);
+  await waitFor(() => expect(button(t.actions.reload).disabled).toBe(false));
+  expect(screen.getByText(t.customPage.unread)).toBeTruthy();
   down = false;
   expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));
+
+  saved = { ...saved, [PAGE_KEY]: { sections: [], detail: { h5_url: ADDRESS } } };
+  await press(button(t.actions.reload));
+  expect(await screen.findByText(ADDRESS)).toBeTruthy();
+  expect(screen.queryByText(t.customPage.unread)).toBeNull();
+
   await press(screen.getByRole('option', { name: pageLabel('home') }));
   await waitFor(() => expect(JSON.parse(editor().value)).toEqual(HOME));
   expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));

@@ -75,9 +75,12 @@ const ADDRESS_LENGTH = 160;
 
 export function CustomPageCard({
   address,
+  unread,
 }: {
-  /** null: the server has no usable H5 base address; undefined: the page is not saved yet. */
+  /** null: the server has no usable H5 base address; undefined: none has been read. */
   readonly address: string | null | undefined;
+  /** The page is saved, but reading it again failed. */
+  readonly unread: boolean;
 }): ReactElement {
   return (
     <Card size="small" title={t.address}>
@@ -88,6 +91,8 @@ export function CustomPageCard({
           </Typography.Text>
         ) : address === null ? (
           <Typography.Text type="warning">{t.noBase}</Typography.Text>
+        ) : unread ? (
+          <Typography.Text type="warning">{t.unread}</Typography.Text>
         ) : (
           <Typography.Text>{t.unsaved}</Typography.Text>
         )}

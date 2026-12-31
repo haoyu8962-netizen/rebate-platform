@@ -45,8 +45,10 @@ export interface EditorViewProps {
   readonly pageKeys: readonly string[];
   readonly pageKey: string;
   readonly page: PageConfig | null;
-  /** The H5 address of a custom page as last read; undefined before its first save. */
+  /** The H5 address of a custom page as last read; undefined while none has been read. */
   readonly address: string | null | undefined;
+  /** The page is saved, but reading it again failed. */
+  readonly addressUnread: boolean;
   readonly latest: VersionSummary | null;
   readonly text: string;
   readonly textRef: Ref<GetRef<typeof Input.TextArea>>;
@@ -180,7 +182,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
       {state}
       {props.notice}
       {isCustomPage(props.pageKey) && !props.switching ? (
-        <CustomPageCard address={props.address} />
+        <CustomPageCard address={props.address} unread={props.addressUnread} />
       ) : null}
       {props.preview === null ? null : (
         <PreviewCard preview={props.preview} dirty={props.dirty} onClose={props.onClosePreview} />
