@@ -1,0 +1,35 @@
+id: B2-11g
+repo: rebate-platform
+title: 'payout：自动到账的开启前提只留限额与失败码两项；「当日提现」改为当日已有提现到账'
+type: impl
+# 2026-12-30 负责人：打款以自动化为主，人工只看有风险的单，不可能每天核对支付宝账单（规划 docs/changes/20261230-提现以自动打款为主.md）。
+# (1) checkAutoPayoutEnable：四项照常读取和列出、顺序不变；passed 只由 limits_supported、status_codes_supported 决定，账单与对账天数是参考项。
+# (2) ⑥：decideAutoPayout 的输入 credited_today 改名 paid_today，含义为该会员在判定时刻所在 +08:00 自然日内已有 PAID_API / PAID_MANUAL（按 paid_at，不分渠道、自动或人工）；事实读口 WithdrawRiskFactsReader 加 paidToday。风险标签 credited_today 与它的读口 creditedToday 不变。
+# (3) 后台文案：same_day 的中文名改为「当日已有提现到账」；两个参考项的配置名注明不影响开启。默认阈值与总开关默认值不改。
+refs: [BR-WDR-30]
+refs_hash:
+  BR-WDR-30: 3b07b12db30a
+deps: []
+paths:
+  - 'apps/api/src/modules/payout/domain/{auto-config,auto-decision}{,.test}.ts'
+  - 'apps/api/src/modules/payout/application/{auto-config,auto-payout,withdraw-risk-port}{,.test}.ts'
+  - 'apps/api/src/modules/payout/infra/withdraw-risk-facts{,.test}.ts'
+  - 'apps/admin/src/texts/config-center-names.ts'
+  - 'contracts/texts.admin.default.json'
+test_paths:
+  - 'test/spec/payout/auto-payout-same-day/**' # 新目录
+  - 'test/spec/payout/auto-config/{kit,enable-check.test}.ts'
+  - 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+  - 'test/spec/payout/auto-decision/{kit,conditions.test,decision.test}.ts'
+  - 'test/spec/payout/auto-payout/conditions.int.test.ts'
+  - 'test/spec/payout/risk-flags/kit.ts'
+  - 'test/properties/domain/payout/auto-decision.prop.test.ts'
+  - 'test/spec/frontend/admin-withdrawals/fixtures.ts'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/**'
+  - 'test/properties/domain/payout/**'
+status: todo
+pr: null
