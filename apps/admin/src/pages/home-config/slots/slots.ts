@@ -3,7 +3,7 @@
 import { homeConfigTexts } from '../../../texts/home-config.ts';
 import { poolsTexts } from '../../../texts/pools.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
-import { tagsProblem } from '../../pools/model.ts';
+import { normalizeTags, tagsProblem } from '../../pools/model.ts';
 import { HOME_KEY, isCustomPage } from '../model.ts';
 import {
   firstAction,
@@ -249,7 +249,8 @@ const CHECKS = {
   // route_target: a named route; in_app_target: no ExternalPage, params as in routes.json.
   route: 'refused',
   param: 'refused',
-  // data_source_product_pool: pool_id and limit are required, tags at most 10 of 16 characters.
+  // data_source_product_pool: pool_id and limit are required; tags, when there, are 1 to 10
+  // of 16 characters, blank ones not counted.
   pool: 'refused',
   limit: 'refused',
   tags: 'refused',
@@ -352,8 +353,11 @@ function productProblems(section: Json): Problems {
     problems['data_source.limit'] = { check: 'limit', text: t.products.errors.limit };
   else if (Number(limit) > PRODUCTS_MAX)
     problems['data_source.limit'] = { check: 'overLimit', text: t.products.errors.limit };
-  const wrong = tagsProblem(tagsOf(source['tags']) ?? []);
-  if (wrong !== undefined)
+  const tags = tagsOf(source['tags']);
+  const wrong = tagsProblem(tags ?? []);
+  if (source['tags'] !== undefined && tags !== undefined && normalizeTags(tags).length === 0)
+    problems['data_source.tags'] = { check: 'tags', text: t.products.errors.noTags };
+  else if (wrong !== undefined)
     problems['data_source.tags'] = {
       check: 'tags',
       text: poolsTexts.settings.tagsProblem[wrong],

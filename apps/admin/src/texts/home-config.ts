@@ -292,6 +292,7 @@ export const homeConfigTexts = {
       errors: {
         pool: '请选择或填写商品池',
         limit: '请填写 1–20 的整数',
+        noTags: '标签是空的，请填一个，或在 JSON 里删掉 tags',
       },
     },
     itemRanges: { start_at: '开始时间（不填即不限）', end_at: '结束时间（不填即不限）' },

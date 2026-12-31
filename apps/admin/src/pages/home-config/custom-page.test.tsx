@@ -11,7 +11,6 @@ import { componentsTexts } from '../../texts/components.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { poolsTexts } from '../../texts/pools.ts';
 import { HomeConfigPage } from './HomeConfigPage.tsx';
-import { GrayModal } from './Modals.tsx';
 import { customNameProblem, pageLabel } from './model.ts';
 import { withItems, withSource, type Json } from './slots/convert.ts';
 import { SlotDrawer } from './slots/SlotDrawer.tsx';
@@ -461,21 +460,22 @@ it('[AC-F1-18c#18] 没保存过的专题页在页面下拉里，没保存就切�
   expect(await pageChoices()).not.toContain(pageLabel(PAGE_KEY));
 });
 
-it('[AC-F1-18c#19] 调整灰度比例时，专题页提示看不到，首页不提示', () => {
-  const props = {
-    page: '',
-    writing: false,
-    refusal: null,
-    version: 2,
-    percent: 10,
-    onCancel: vi.fn(),
-    onSubmit: vi.fn(),
+it('[AC-F1-18c#19] 调整灰度比例时，专题页提示看不到，首页不提示', async () => {
+  const notes = async (): Promise<number> => {
+    await press(button(t.actions.history));
+    await press(button(t.actions.adjust));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(t.gray.title(2))).toBeTruthy();
+    return within(dialog).queryAllByText(t.customPage.gray).length;
   };
-  mount(<GrayModal {...props} grayNote={t.customPage.gray} />);
-  expect(screen.getByText(t.customPage.gray)).toBeTruthy();
+  const detail = { gray_version: 2, gray_percent: 10 };
+  saved = { [PAGE_KEY]: { sections: [], detail } };
+  await openPage([]);
+  expect(await notes()).toBe(1);
   cleanup();
-  mount(<GrayModal {...props} />);
-  expect(screen.queryByText(t.customPage.gray)).toBeNull();
+  saved = { home: { sections: HOME, detail } };
+  await openPage();
+  expect(await notes()).toBe(0);
 });
 
 it('[AC-F1-18c#20] 专题页的预览二维码旁说明以发布后的页面为准，首页没有这句', async () => {
@@ -530,4 +530,38 @@ it('[AC-F1-18c#22] 已停用的商品池照原编号显示；表单不认识的�
   mountDrawer(odd);
   for (const shown of ['71', '3', '72', '73', '[74]'])
     expect(screen.getByText(shown), shown).toBeTruthy();
+});
+
+it('[AC-F1-18c#23] 标签是空列表或全是空白时在表单里拦下并说明，没动过也拦；没有这个键不拦', async () => {
+  const slot = slotNamed('products');
+  for (const tags of [[], [' ', '\u3000']]) {
+    const section = withSource(PRODUCTS, 'tags', tags);
+    expect(blockingErrors(slot, section, section, [0]), JSON.stringify(tags)).toEqual({
+      'data_source.tags': p.errors.noTags,
+    });
+  }
+  const without = withSource(PRODUCTS, 'tags', undefined);
+  expect(blockingErrors(slot, without, without, [0])).toEqual({});
+  const onFill = mountDrawer(withSource(PRODUCTS, 'tags', []));
+  await fill();
+  expect(await screen.findByText(p.errors.noTags)).toBeTruthy();
+  expect(screen.getByLabelText(p.fields.tags).getAttribute('aria-invalid')).toBe('true');
+  expect(onFill).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败，切走后仍在页面下拉里', async () => {
+  await openPage();
+  await submitName('autumn');
+  await waitFor(() => expect(editor().value).toBe('[]'));
+  onWrite = () => {
+    down = true;
+    return answer({ page_key: PAGE_KEY, version: 1, status: 'draft', sections: [] });
+  };
+  await save(1);
+  expect(await screen.findByRole('button', { name: t.actions.reload })).toBeTruthy();
+  down = false;
+  expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));
+  await press(screen.getByRole('option', { name: pageLabel('home') }));
+  await waitFor(() => expect(JSON.parse(editor().value)).toEqual(HOME));
+  expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));
 });

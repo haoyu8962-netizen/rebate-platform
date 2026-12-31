@@ -115,6 +115,9 @@ function summaryOf(version: PageVersion | null): VersionSummary | null {
   return summary;
 }
 
+const withPageKey = (keys: readonly string[], key: string): readonly string[] =>
+  keys.includes(key) ? keys : [...keys, key].sort((a, b) => a.localeCompare(b));
+
 export function HomeConfigPage({
   access,
   clock = CONSOLE_CLOCK,
@@ -221,10 +224,7 @@ export function HomeConfigPage({
       setPage(state.page);
       setAddress(state.page?.h5_url);
       setLatest(summaryOf(state.latest));
-      if (state.page !== null)
-        setPageKeys((keys) =>
-          keys.includes(key) ? keys : [...keys, key].sort((a, b) => a.localeCompare(b)),
-        );
+      if (state.page !== null) setPageKeys((keys) => withPageKey(keys, key));
       if (resetEditor) {
         const loadedText = sectionsText(state.latest?.sections ?? []);
         applyText(loadedText);
@@ -441,6 +441,8 @@ export function HomeConfigPage({
         setBaseline(op.text);
         setBasedOn(response.data.version);
         setLatest(summaryOf(response.data));
+        // The page exists now, also when reading it again fails.
+        setPageKeys((keys) => withPageKey(keys, key));
       } else if (op.kind === 'preview') {
         // A refused or unknown re-issue must not leave the previous token's QR code on screen.
         setPreview(null);
