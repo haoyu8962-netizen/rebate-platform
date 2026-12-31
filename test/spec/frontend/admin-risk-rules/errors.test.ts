@@ -98,7 +98,7 @@ it(
 );
 
 it.each(['enable', 'disable'] as const)(
-  '[AC-F1-10fa-ERROR#4] %s 收到 10003 提示失败，不弹动态码、不自动重发，状态不变',
+  '[AC-F1-10fa-ERROR#4] %s 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求',
   async (operation) => {
     const server = createServer();
     server.state[0]!.status = operation === 'enable' ? 'disabled' : 'enabled';
