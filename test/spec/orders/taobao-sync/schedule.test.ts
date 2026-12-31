@@ -116,9 +116,16 @@ it('[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经�
   const received = { ...job(win), name: 'window' };
   const result = await capture(() => handleOrderSyncWindow(received, deps));
   expect(result).toMatchObject({ ok: true });
-  expect(s.requests).toHaveLength(1);
-  expect(f.process).toHaveBeenCalledTimes(1);
-  expect(f.process.mock.calls[0]?.[0]).toMatchObject({ platform: 'taobao', raw_status: '12' });
+  expect(s.requests).toHaveLength(2);
+  expect(s.requests.map((q) => q.orderScene)).toEqual(['2', '1']);
+  for (const request of s.requests) {
+    expect(beijingMs(request.startTime)).toBe(startMs);
+    expect(beijingMs(request.endTime)).toBe(startMs + TAOBAO_CAP_MS);
+  }
+  expect(f.process).toHaveBeenCalledTimes(2);
+  for (const [order] of f.process.mock.calls) {
+    expect(order).toMatchObject({ platform: 'taobao', raw_status: '12' });
+  }
   expect(f.advance).toHaveBeenCalledExactlyOnceWith(win);
 });
 

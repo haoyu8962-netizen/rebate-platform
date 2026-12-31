@@ -48,7 +48,11 @@ it('[AC-B1-04zzzzt#1] 淘宝、治理和大淘客告警三层都声明先渠道�
 
 it('[AC-B1-04zzzzt#2] 缺省仍查 1，只有显式 1 缺渠道号才标记未报告，收集坏行时也一样', async () => {
   const relation = '817000231';
-  const rows = [rowOf(1), { ...rowOf(2), relation_id: num(relation) }];
+  const paid = { tk_status: num('12'), tk_earning_time: undefined };
+  const rows = [
+    { ...rowOf(1), ...paid },
+    { ...rowOf(2), ...paid, relation_id: num(relation) },
+  ];
   const { adapter, requests } = setup(onePage(rows));
   for (const call of [ctx, { ...ctx, rowErrors: 'collect' as const }]) {
     for (const opt of [{}, { orderScene: 1 }, { orderScene: 2 }] as const) {
