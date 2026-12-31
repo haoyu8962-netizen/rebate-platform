@@ -102,9 +102,7 @@
       "test": "[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 20001 [value] 不写；补上第 3 天（当天发现差错）后可以打开",
       "retitle_to": "[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 对账天数是参考项，可以打开",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 20001 [value] 不写；补上第 3 天（当天发现差错）后可以打开', async () => {\n  const f = await setup(h);\n  // The harness's +08:00 day, which every bill day here is counted from.\n  const china = new Date(f.clock.now().getTime() + 8 * 3_600_000).toISOString().slice(0, 10);\n  expect(china).toBe(HARNESS_TODAY);\n  await supported(f);\n  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 3, 1);\n  const days = daysBack(HARNESS_YESTERDAY, 3);\n  await seedRuns(h.db, f.appId, [\n    { billDate: HARNESS_TODAY, status: 'failed' },\n    ...succeeded(days.slice(0, 2)),\n  ]);\n  await refused(f);\n  await seedRuns(h.db, f.appId, [{ billDate: days[2]!, status: 'succeeded', diffs: 2 }]);\n  const row = await updated(await turnOn(f));\n  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n  expect(await item(h, f.appId, AUTO)).toMatchObject({ value: true, version: 1 });\n});",
       "after": "it('[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 对账天数是参考项，可以打开', async () => {\n  const f = await setup(h);\n  // The harness's +08:00 day, which every bill day here is counted from.\n  const china = new Date(f.clock.now().getTime() + 8 * 3_600_000).toISOString().slice(0, 10);\n  expect(china).toBe(HARNESS_TODAY);\n  await supported(f);\n  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 3, 1);\n  const days = daysBack(HARNESS_YESTERDAY, 3);\n  await seedRuns(h.db, f.appId, [\n    { billDate: HARNESS_TODAY, status: 'failed' },\n    ...succeeded(days.slice(0, 2)),\n  ]);\n  const row = await updated(await turnOn(f));\n  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n  expect(await item(h, f.appId, AUTO)).toMatchObject({ value: true, version: 1 });\n});",
       "mutation": [
@@ -119,9 +117,7 @@
       "test": "[AC-B2-07d#19] 后台打开自动到账：昨日 partial 打断连续天数 → 20001 [value]；重跑改为 succeeded 后连续 5 天 ≥ 5 → 可以打开",
       "retitle_to": "[AC-B2-07d#19] 后台打开自动到账：账单一项不支持、昨日 partial 打断连续天数 → 都是参考项，可以打开",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-07d#19] 后台打开自动到账：昨日 partial 打断连续天数 → 20001 [value]；重跑改为 succeeded 后连续 5 天 ≥ 5 → 可以打开', async () => {\n  const f = await setup(h);\n  await supported(f);\n  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 5, 1);\n  const days = daysBack(HARNESS_YESTERDAY, 5);\n  await seedRuns(h.db, f.appId, [\n    { billDate: days[0]!, status: 'partial' },\n    ...succeeded(days.slice(1)),\n  ]);\n  await refused(f);\n  await rerun(h.db, f.appId, days[0]!, 'succeeded');\n  const row = await updated(await turnOn(f));\n  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n});",
       "after": "it('[AC-B2-07d#19] 后台打开自动到账：账单一项不支持、昨日 partial 打断连续天数 → 都是参考项，可以打开', async () => {\n  const f = await setup(h);\n  await seedSwitch(h, f.appId, SUPPORT_KEYS[0], true, 1);\n  await seedSwitch(h, f.appId, SUPPORT_KEYS[1], true, 1);\n  await seedSwitch(h, f.appId, SUPPORT_KEYS[2], false, 1);\n  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 5, 1);\n  const days = daysBack(HARNESS_YESTERDAY, 5);\n  await seedRuns(h.db, f.appId, succeeded(days));\n  await rerun(h.db, f.appId, HARNESS_YESTERDAY, 'partial');\n  const row = await updated(await turnOn(f));\n  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n  expect(await item(h, f.appId, AUTO)).toMatchObject({ value: true, version: 1 });\n});",
       "mutation": [
@@ -136,9 +132,7 @@
       "test": "[AC-B2-07d#20] 未配置 recon_required_days：库里连续跑通 30 天也拒绝 20001 [value]；负责人定 30 天后同样的记录可以打开",
       "retitle_to": "[AC-B2-07d#20] 限额或失败码任一项没判为支持：对账连续跑通 30 天、账单支持也拒绝 20001 [value]、不写；两项都支持后可以打开，不必配置 recon_required_days",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-07d#20] 未配置 recon_required_days：库里连续跑通 30 天也拒绝 20001 [value]；负责人定 30 天后同样的记录可以打开', async () => {\n  const f = await setup(h);\n  await supported(f);\n  await seedRuns(h.db, f.appId, succeeded(daysBack(HARNESS_YESTERDAY, 30)));\n  await refused(f);\n  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 30, 1);\n  const row = await updated(await turnOn(f));\n  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n});",
       "after": "it('[AC-B2-07d#20] 限额或失败码任一项没判为支持：对账连续跑通 30 天、账单支持也拒绝 20001 [value]、不写；两项都支持后可以打开，不必配置 recon_required_days', async () => {\n  for (const missing of [SUPPORT_KEYS[0], SUPPORT_KEYS[1]]) {\n    const f = await setup(h);\n    for (const key of SUPPORT_KEYS) {\n      if (key !== missing) await seedSwitch(h, f.appId, key, true, 1);\n    }\n    await seedRuns(h.db, f.appId, succeeded(daysBack(HARNESS_YESTERDAY, 30)));\n    await refused(f);\n    await seedSwitch(h, f.appId, missing, true, 1);\n    const row = await updated(await turnOn(f));\n    expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });\n  }\n});",
       "mutation": [
@@ -153,9 +147,7 @@
       "test": "[AC-B2-11b#26] ⑥ 当日有收益入账 → same_day；没有不记",
       "retitle_to": "[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11b#26] ⑥ 当日有收益入账 → same_day；没有不记', () => {\n  const value = passing();\n  value.credited_today = true;\n  expect(failed(value)).toEqual(['same_day']);\n  value.credited_today = false;\n  expect(failed(value)).toEqual([]);\n});",
       "after": "it('[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记', () => {\n  const value = passing();\n  value.credited_today = true;\n  expect(failed(value)).toEqual(['same_day']);\n  value.credited_today = false;\n  expect(failed(value)).toEqual([]);\n});",
       "mutation": [
@@ -170,9 +162,7 @@
       "test": "[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]",
       "retitle_to": "[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]', () => {\n  const value = passing();\n  value.created_at = at('15:00:00', '2026-10-24');\n  value.credited_today = true;\n  expect(decideAutoPayout(value)).toMatchObject({\n    result: 'manual',\n    failed_conditions: ['same_day'],\n  });\n});",
       "after": "it('[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]', () => {\n  const value = passing();\n  value.created_at = at('15:00:00', '2026-10-24');\n  value.credited_today = true;\n  expect(decideAutoPayout(value)).toMatchObject({\n    result: 'manual',\n    failed_conditions: ['same_day'],\n  });\n});",
       "mutation": [
@@ -187,9 +177,7 @@
       "test": "[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day",
       "retitle_to": "[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day', async () => {\n  const f = await setup(h);\n  await f.post(1n, new Date('2026-10-19T01:00:00.000Z'), 'REBATE_CREDIT');\n  expect(await judge(f, await f.start(100n))).toEqual(decision('manual', ['same_day']));\n});",
       "after": "it('[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中', async () => {\n  const f = await setup(h);\n  await f.post(1n, new Date('2026-10-19T01:00:00.000Z'), 'REBATE_CREDIT');\n  expect(await judge(f, await f.start(100n))).toEqual(decision('auto', []));\n\n  for (const status of ['PAID_API', 'PAID_MANUAL'] as const) {\n    const paid = await setup(h);\n    const priorId = await paid.seedReviewed({\n      userId: paid.actor.userId,\n      status,\n      reviewMode: 'manual',\n      reviewedAt: at(-DAY),\n    });\n    await h.db\n      .withSchema('app')\n      .updateTable('withdrawals')\n      .set({ paid_at: at(-MINUTE) })\n      .where('id', '=', priorId)\n      .where('paid_at', 'is not', null)\n      .execute();\n    expect(await judge(paid, await paid.start(100n))).toEqual(decision('manual', ['same_day']));\n  }\n});",
       "mutation": [
@@ -204,9 +192,7 @@
       "test": "[AC-B2-11c#18] ⑥ 窗口是 created_at 所在自然日的 00:00 至 created_at：前一日 23:59:59.999 的入账、申请之后才到的入账都不算",
       "retitle_to": "[AC-B2-11c#18] ⑥ 窗口按 paid_at 取判定时刻所在自然日：前一日 23:59:59.999 到账的不算，申请之后、判定之前到账的算；其他会员的、未到账的不算",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11c#18] ⑥ 窗口是 created_at 所在自然日的 00:00 至 created_at：前一日 23:59:59.999 的入账、申请之后才到的入账都不算', async () => {\n  const f = await setup(h);\n  await f.post(1n, new Date('2026-10-18T15:59:59.999Z'), 'REBATE_CREDIT');\n  expect(await judge(f, await f.start(100n))).toEqual(decision('auto', []));\n\n  const g = await setup(h);\n  const id = await g.start(100n);\n  await g.post(1n, new Date(NOW.getTime() + MINUTE), 'REBATE_CREDIT');\n  const later = new Date(NOW.getTime() + 2 * MINUTE);\n  g.clock.set(later);\n  expect(await judge(g, id)).toEqual(decision('auto', [], {}, later));\n});",
       "after": "it('[AC-B2-11c#18] ⑥ 窗口按 paid_at 取判定时刻所在自然日：前一日 23:59:59.999 到账的不算，申请之后、判定之前到账的算；其他会员的、未到账的不算', async () => {\n  const f = await setup(h);\n  const priorId = await f.seedReviewed({\n    userId: f.actor.userId,\n    reviewMode: 'manual',\n    reviewedAt: at(-DAY),\n  });\n  await h.db\n    .withSchema('app')\n    .updateTable('withdrawals')\n    .set({ paid_at: new Date('2026-10-18T15:59:59.999Z') })\n    .where('id', '=', priorId)\n    .where('paid_at', 'is not', null)\n    .execute();\n  await f.seedReviewed({ userId: (await f.member()).actor.userId });\n  await f.seedReviewed({ userId: f.actor.userId, status: 'FAILED' });\n  expect(await judge(f, await f.start(100n))).toEqual(decision('auto', []));\n\n  const g = await setup(h);\n  const id = await g.start(100n);\n  const lateId = await g.seedReviewed({\n    userId: g.actor.userId,\n    reviewMode: 'manual',\n    reviewedAt: at(-DAY),\n  });\n  await h.db\n    .withSchema('app')\n    .updateTable('withdrawals')\n    .set({ paid_at: at(MINUTE) })\n    .where('id', '=', lateId)\n    .where('paid_at', 'is not', null)\n    .execute();\n  const later = new Date(NOW.getTime() + 2 * MINUTE);\n  g.clock.set(later);\n  expect(await judge(g, id)).toEqual(decision('manual', ['same_day'], {}, later));\n});",
       "mutation": [
@@ -220,9 +206,7 @@
       "file": "test/spec/payout/auto-payout/counts.int.test.ts",
       "test": "[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月', async () => {\n  const f = await setup(h);\n  const id = await f.start(100n);\n  await f.seedReviewed({ userId: f.actor.userId, reviewedAt: DAY_START });\n  expect(await judge(f, id)).toEqual(\n    decision('manual', ['user_daily_count', 'user_monthly_count']),\n  );\n\n  const g = await setup(h);\n  const other = await g.start(100n);\n  await g.seedReviewed({\n    userId: g.actor.userId,\n    reviewedAt: new Date(DAY_START.getTime() - 1),\n  });\n  expect(await judge(g, other)).toEqual(decision('manual', ['user_monthly_count']));\n});",
       "after": "it('[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月', async () => {\n  const f = await setup(h);\n  const id = await f.start(100n);\n  const priorId = await f.seedReviewed({ userId: f.actor.userId, reviewedAt: DAY_START });\n  await h.db\n    .withSchema('app')\n    .updateTable('withdrawals')\n    .set({ paid_at: new Date(DAY_START.getTime() - 1) })\n    .where('id', '=', priorId)\n    .where('paid_at', 'is not', null)\n    .execute();\n  expect(await judge(f, id)).toEqual(\n    decision('manual', ['user_daily_count', 'user_monthly_count']),\n  );\n\n  const g = await setup(h);\n  const other = await g.start(100n);\n  await g.seedReviewed({\n    userId: g.actor.userId,\n    reviewedAt: new Date(DAY_START.getTime() - 1),\n  });\n  expect(await judge(g, other)).toEqual(decision('manual', ['user_monthly_count']));\n});",
       "mutation": [
@@ -236,9 +220,7 @@
       "file": "test/spec/payout/auto-payout/counts.int.test.ts",
       "test": "[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJECTED, FAILED}：同会员当日的 REJECTED / FAILED 自动单与人工单都不计",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJECTED, FAILED}：同会员当日的 REJECTED / FAILED 自动单与人工单都不计', async () => {\n  const f = await setup(h);\n  const id = await f.start(100n);\n  await f.seedReviewed({ userId: f.actor.userId, status: 'REJECTED' });\n  await f.seedReviewed({ userId: f.actor.userId, status: 'FAILED' });\n  await f.seedReviewed({ userId: f.actor.userId, status: 'PAID_MANUAL', reviewMode: 'manual' });\n  expect(await judge(f, id)).toEqual(decision('auto', []));\n});",
       "after": "it('[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJECTED, FAILED}：同会员当日的 REJECTED / FAILED 自动单与人工单都不计', async () => {\n  const f = await setup(h);\n  const id = await f.start(100n);\n  await f.seedReviewed({ userId: f.actor.userId, status: 'REJECTED' });\n  await f.seedReviewed({ userId: f.actor.userId, status: 'FAILED' });\n  const priorId = await f.seedReviewed({\n    userId: f.actor.userId,\n    status: 'PAID_MANUAL',\n    reviewMode: 'manual',\n  });\n  await h.db\n    .withSchema('app')\n    .updateTable('withdrawals')\n    .set({ paid_at: new Date(DAY_START.getTime() - 1) })\n    .where('id', '=', priorId)\n    .where('paid_at', 'is not', null)\n    .execute();\n  expect(await judge(f, id)).toEqual(decision('auto', []));\n});",
       "mutation": [
@@ -252,9 +234,7 @@
       "file": "test/spec/payout/auto-payout/counts.int.test.ts",
       "test": "[AC-B2-11c#34] ⑦ 当日 APPROVED 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 1 of 3: 'APPROVED'",
       "after": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    const priorId = await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    await h.db\n      .withSchema('app')\n      .updateTable('withdrawals')\n      .set({ paid_at: new Date(DAY_START.getTime() - 1) })\n      .where('id', '=', priorId)\n      .where('paid_at', 'is not', null)\n      .execute();\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 1 of 3: 'APPROVED'",
       "mutation": [
@@ -268,9 +248,7 @@
       "file": "test/spec/payout/auto-payout/counts.int.test.ts",
       "test": "[AC-B2-11c#34] ⑦ 当日 PAYING 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 2 of 3: 'PAYING'",
       "after": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    const priorId = await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    await h.db\n      .withSchema('app')\n      .updateTable('withdrawals')\n      .set({ paid_at: new Date(DAY_START.getTime() - 1) })\n      .where('id', '=', priorId)\n      .where('paid_at', 'is not', null)\n      .execute();\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 2 of 3: 'PAYING'",
       "mutation": [
@@ -284,9 +262,7 @@
       "file": "test/spec/payout/auto-payout/counts.int.test.ts",
       "test": "[AC-B2-11c#34] ⑦ 当日 PAID_API 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 3 of 3: 'PAID_API'",
       "after": "it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(\n  '[AC-B2-11c#34] ⑦ 当日 %s 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）',\n  async (status) => {\n    const f = await setup(h);\n    const id = await f.start(100n);\n    const priorId = await f.seedReviewed({\n      userId: f.actor.userId,\n      status,\n      createdAt: new Date(DAY_START.getTime() - 3_600_000),\n      reviewedAt: DAY_START,\n    });\n    await h.db\n      .withSchema('app')\n      .updateTable('withdrawals')\n      .set({ paid_at: new Date(DAY_START.getTime() - 1) })\n      .where('id', '=', priorId)\n      .where('paid_at', 'is not', null)\n      .execute();\n    expect(await judge(f, id)).toEqual(\n      decision('manual', ['user_daily_count', 'user_monthly_count']),\n    );\n  },\n);\n// .each row 3 of 3: 'PAID_API'",
       "mutation": [
@@ -300,9 +276,7 @@
       "file": "test/spec/payout/auto-payout/conditions.int.test.ts",
       "test": "[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 30 天提现额（只计一次）：10:00 申请、11:30 判定 → warn_values {3334, 6667, 7000}，Z、W 命中",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it('[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 30 天提现额（只计一次）：10:00 申请、11:30 判定 → warn_values {3334, 6667, 7000}，Z、W 命中', async () => {\n  const f = await setup(h);\n  await f.set(key('warn.high_commission_rate_bp'), 5000);\n  await f.set(key('warn.high_commission_order_ratio_bp'), 5000);\n  await f.set(key('warn.invalid_ratio_bp'), 5000);\n  await f.set(key('warn.withdraw_received_ratio_bp'), 6500);\n  // BR-WDR-29 ④⑤ the member's self purchases by paid_at in [t − 60 d, t] (rate est × 10000 / pay).\n  // At t = created_at: the first three (high 1, invalid 2 of 3); at the decision instant the\n  // window has moved: the third is out, the fourth in (high 2, invalid 1 of 3).\n  await f.order({\n    paidAt: at(-DAY),\n    buyType: 'self',\n    rebateStatus: 'VOID',\n    estCommissionFen: 6_000n,\n    payAmountFen: 10_000n,\n  });\n  await f.order({ paidAt: at(-2 * DAY), buyType: 'self', rebateStatus: 'WAITING' });\n  await f.order({ paidAt: at(-60 * DAY), buyType: 'self', rebateStatus: 'CLAWED_BACK' });\n  await f.order({\n    paidAt: at(30 * MINUTE),\n    buyType: 'self',\n    rebateStatus: 'WAITING',\n    estCommissionFen: 9_000n,\n    payAmountFen: 10_000n,\n  });\n  // BR-WDR-29 ⑥ denominator: the member's shares on sub-orders received in [t − 60 d, t]: 1 000 at\n  // created_at (5 000 at the decision instant).\n  const received = await f.order({\n    paidAt: at(-10 * DAY),\n    receivedAt: at(-DAY),\n    buyType: 'share',\n    rebateStatus: 'WAITING',\n  });\n  await f.split(received, { version: 1, role: 'share', amountFen: 1_000n });\n  const late = await f.order({\n    paidAt: at(-10 * DAY),\n    receivedAt: at(30 * MINUTE),\n    buyType: 'share',\n    rebateStatus: 'WAITING',\n  });\n  await f.split(late, { version: 1, role: 'share', amountFen: 4_000n });\n  // BR-WDR-29 ⑥ numerator: the member's withdrawals created in [t − 30 d, t] plus this one:\n  // 200 + 400 + 100 = 700 at created_at (400 + 800 + 100 at the decision instant).\n  for (const [createdAt, amount] of [\n    [at(-30 * DAY), 200n],\n    [at(-10 * DAY), 400n],\n    [at(30 * MINUTE), 800n],\n  ] as const) {\n    await f.seedReviewed({\n      userId: f.actor.userId,\n      amount,\n      status: 'PAID_MANUAL',\n      reviewMode: 'manual',\n      createdAt,\n      reviewedAt: new Date(createdAt.getTime() + 30 * MINUTE),\n    });\n  }\n  const id = await f.start(100n);\n  const later = at(90 * MINUTE);\n  f.clock.set(later);\n  // ⌈1 × 10000 / 3⌉, ⌈2 × 10000 / 3⌉, ⌈700 × 10000 / 1000⌉ (without this one: 6000; twice: 8000).\n  expect(await judge(f, id)).toEqual(\n    decision(\n      'manual',\n      ['warn_invalid_ratio', 'warn_withdraw_received'],\n      {\n        warn_values: {\n          high_commission_order_ratio_bp: 3334,\n          invalid_ratio_bp: 6667,\n          withdraw_received_ratio_bp: 7000,\n        },\n      },\n      later,\n    ),\n  );\n});",
       "after": "it('[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 30 天提现额（只计一次）：10:00 申请、11:30 判定 → warn_values {3334, 6667, 7000}，Z、W 命中', async () => {\n  const f = await setup(h);\n  await f.set(key('warn.high_commission_rate_bp'), 5000);\n  await f.set(key('warn.high_commission_order_ratio_bp'), 5000);\n  await f.set(key('warn.invalid_ratio_bp'), 5000);\n  await f.set(key('warn.withdraw_received_ratio_bp'), 6500);\n  // BR-WDR-29 ④⑤ the member's self purchases by paid_at in [t − 60 d, t] (rate est × 10000 / pay).\n  // At t = created_at: the first three (high 1, invalid 2 of 3); at the decision instant the\n  // window has moved: the third is out, the fourth in (high 2, invalid 1 of 3).\n  await f.order({\n    paidAt: at(-DAY),\n    buyType: 'self',\n    rebateStatus: 'VOID',\n    estCommissionFen: 6_000n,\n    payAmountFen: 10_000n,\n  });\n  await f.order({ paidAt: at(-2 * DAY), buyType: 'self', rebateStatus: 'WAITING' });\n  await f.order({ paidAt: at(-60 * DAY), buyType: 'self', rebateStatus: 'CLAWED_BACK' });\n  await f.order({\n    paidAt: at(30 * MINUTE),\n    buyType: 'self',\n    rebateStatus: 'WAITING',\n    estCommissionFen: 9_000n,\n    payAmountFen: 10_000n,\n  });\n  // BR-WDR-29 ⑥ denominator: the member's shares on sub-orders received in [t − 60 d, t]: 1 000 at\n  // created_at (5 000 at the decision instant).\n  const received = await f.order({\n    paidAt: at(-10 * DAY),\n    receivedAt: at(-DAY),\n    buyType: 'share',\n    rebateStatus: 'WAITING',\n  });\n  await f.split(received, { version: 1, role: 'share', amountFen: 1_000n });\n  const late = await f.order({\n    paidAt: at(-10 * DAY),\n    receivedAt: at(30 * MINUTE),\n    buyType: 'share',\n    rebateStatus: 'WAITING',\n  });\n  await f.split(late, { version: 1, role: 'share', amountFen: 4_000n });\n  // BR-WDR-29 ⑥ numerator: the member's withdrawals created in [t − 30 d, t] plus this one:\n  // 200 + 400 + 100 = 700 at created_at (400 + 800 + 100 at the decision instant).\n  for (const [createdAt, amount] of [\n    [at(-30 * DAY), 200n],\n    [at(-10 * DAY), 400n],\n    [at(30 * MINUTE), 800n],\n  ] as const) {\n    const priorId = await f.seedReviewed({\n      userId: f.actor.userId,\n      amount,\n      status: 'PAID_MANUAL',\n      reviewMode: 'manual',\n      createdAt,\n      reviewedAt: new Date(createdAt.getTime() + 30 * MINUTE),\n    });\n    if (createdAt > NOW) {\n      await h.db\n        .withSchema('app')\n        .updateTable('withdrawals')\n        .set({ paid_at: at(-DAY) })\n        .where('id', '=', priorId)\n        .where('paid_at', 'is not', null)\n        .execute();\n    }\n  }\n  const id = await f.start(100n);\n  const later = at(90 * MINUTE);\n  f.clock.set(later);\n  // ⌈1 × 10000 / 3⌉, ⌈2 × 10000 / 3⌉, ⌈700 × 10000 / 1000⌉ (without this one: 6000; twice: 8000).\n  expect(await judge(f, id)).toEqual(\n    decision(\n      'manual',\n      ['warn_invalid_ratio', 'warn_withdraw_received'],\n      {\n        warn_values: {\n          high_commission_order_ratio_bp: 3334,\n          invalid_ratio_bp: 6667,\n          withdraw_received_ratio_bp: 7000,\n        },\n      },\n      later,\n    ),\n  );\n});",
       "mutation": [
@@ -316,9 +290,7 @@
       "file": "test/spec/frontend/admin-withdrawals/list.test.ts",
       "test": "[AC-F1-08a-LIST#4] 附加态与原因列：转人工原因与风险标签中文名取后台字典，「暂停」与「执行受阻」标记，驳回单显示审核人与驳回原因码，批次号",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it(\n  '[AC-F1-08a-LIST#4] 附加态与原因列：转人工原因与风险标签中文名取后台字典，「暂停」与「执行受阻」标记，驳回单显示审核人与驳回原因码，批次号',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    await openList(server, NO.pending);\n    const pending = squash(rowOf(NO.pending).textContent);\n    expect(pending, '转人工原因 max_amount').toContain(CONDITION_NAME.max_amount);\n    expect(pending, 'risk flag first_withdrawal').toContain(RISK_NAME.first_withdrawal!);\n    expect(pending, '「暂停」 of blocked_reason').toMatch(/暂停|NEGATIVE_BALANCE/);\n    const approved = squash(rowOf(NO.approved).textContent);\n    expect(approved, '执行受阻 of execute_blocked').toMatch(/执行受阻|watermark_below_forecast/);\n    expect(approved, 'batch').toContain(BATCH.approved.slice(0, 8));\n    const rejected = squash(rowOf(NO.rejected).textContent);\n    expect(rejected).toContain(RISK_NAME.same_device_multi_account!);\n    expect(rejected).toContain(RISK_NAME.credited_today!);\n    expect(rejected, '转人工原因 same_day').toContain(CONDITION_NAME.same_day);\n    expect(rejected, 'reviewer').toContain(REVIEWER.slice(0, 8));\n    expect(rejected, 'reject_reason_code (no dictionary row: the code)').toMatch(/RISK_SUSPECT/);\n    expect(squash(rowOf(NO.manualPaid).textContent)).toContain(RISK_NAME.payee_prev_other_user!);\n    expect(squash(rowOf(NO.autoPaid).textContent), 'batch').toContain(BATCH.autoPaid.slice(0, 8));\n    // A row never carries the payee (the list has none): nothing like it is made up.\n    for (const item of samples())\n      expect(textOf(rowOf(item.out_biz_no)), `${item.out_biz_no} no payee`).not.toContain(\n        item.payee.masked_account,\n      );\n  },\n  FLOW_TIMEOUT,\n);",
       "after": "it(\n  '[AC-F1-08a-LIST#4] 附加态与原因列：转人工原因与风险标签中文名取后台字典，「暂停」与「执行受阻」标记，驳回单显示审核人与驳回原因码，批次号',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    await openList(server, NO.pending);\n    const pending = squash(rowOf(NO.pending).textContent);\n    expect(pending, '转人工原因 max_amount').toContain(CONDITION_NAME.max_amount);\n    expect(pending, 'risk flag first_withdrawal').toContain(RISK_NAME.first_withdrawal!);\n    expect(pending, '「暂停」 of blocked_reason').toMatch(/暂停|NEGATIVE_BALANCE/);\n    const approved = squash(rowOf(NO.approved).textContent);\n    expect(approved, '执行受阻 of execute_blocked').toMatch(/执行受阻|watermark_below_forecast/);\n    expect(approved, 'batch').toContain(BATCH.approved.slice(0, 8));\n    const rejected = squash(rowOf(NO.rejected).textContent);\n    expect(rejected).toContain(RISK_NAME.same_device_multi_account!);\n    expect(rejected).toContain(RISK_NAME.credited_today!);\n    expect(rejected, '转人工原因 same_day').toContain('当日已有提现到账');\n    expect(rejected, 'reviewer').toContain(REVIEWER.slice(0, 8));\n    expect(rejected, 'reject_reason_code (no dictionary row: the code)').toMatch(/RISK_SUSPECT/);\n    expect(squash(rowOf(NO.manualPaid).textContent)).toContain(RISK_NAME.payee_prev_other_user!);\n    expect(squash(rowOf(NO.autoPaid).textContent), 'batch').toContain(BATCH.autoPaid.slice(0, 8));\n    // A row never carries the payee (the list has none): nothing like it is made up.\n    for (const item of samples())\n      expect(textOf(rowOf(item.out_biz_no)), `${item.out_biz_no} no payee`).not.toContain(\n        item.payee.masked_account,\n      );\n  },\n  FLOW_TIMEOUT,\n);",
       "mutation": [
@@ -333,9 +305,7 @@
       "test": "[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日入账当日提现」与风险标签中文名",
       "retitle_to": "[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日已有提现到账」与风险标签中文名",
       "reason": "rule_change",
-      "br": [
-        "BR-WDR-30"
-      ],
+      "br": ["BR-WDR-30"],
       "before": "it(\n  '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日入账当日提现」与风险标签中文名',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    const area = await openDetail(server, NO.rejected, ID.rejected);\n    expect(server.detailReads(ID.rejected).length).toBeGreaterThan(0);\n    const text = squash(textOf(area));\n    expect(text).toContain(STATUS_NAME.REJECTED);\n    expect(text, 'reviewer').toContain(REVIEWER.slice(0, 8));\n    expect(text, 'reviewed_at').toContain('2026-10-2015:30');\n    expect(text, 'reject_reason_code').toMatch(/RISK_SUSPECT/);\n    expect(squash(textOf(section(area, DECISION))), 'unmet condition same_day').toContain(\n      CONDITION_NAME.same_day,\n    );\n    expect(text).toContain(RISK_NAME.same_device_multi_account!);\n    expect(text).toContain(RISK_NAME.credited_today!);\n    expect(text).toContain(PAYEE.rejected.masked_account);\n    expect(text).toContain(PAYEE.rejected.masked_name);\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
       "after": "it(\n  '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日已有提现到账」与风险标签中文名',\n  async () => {\n    const server = createServer();\n    await mount(server);\n    const area = await openDetail(server, NO.rejected, ID.rejected);\n    expect(server.detailReads(ID.rejected).length).toBeGreaterThan(0);\n    const text = squash(textOf(area));\n    expect(text).toContain(STATUS_NAME.REJECTED);\n    expect(text, 'reviewer').toContain(REVIEWER.slice(0, 8));\n    expect(text, 'reviewed_at').toContain('2026-10-2015:30');\n    expect(text, 'reject_reason_code').toMatch(/RISK_SUSPECT/);\n    expect(squash(textOf(section(area, DECISION))), 'unmet condition same_day').toContain(\n      '当日已有提现到账',\n    );\n    expect(text).toContain(RISK_NAME.same_device_multi_account!);\n    expect(text).toContain(RISK_NAME.credited_today!);\n    expect(text).toContain(PAYEE.rejected.masked_account);\n    expect(text).toContain(PAYEE.rejected.masked_name);\n    expect(server.writes()).toEqual([]);\n  },\n  FLOW_TIMEOUT,\n);",
       "mutation": [
