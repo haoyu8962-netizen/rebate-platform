@@ -6,6 +6,9 @@ type: impl
 # 依据：规划/04 §11.2（查看规则清单与启停都用 config.risk）；F1-10fa 台账写明要把 config.risk 加进该菜单项，当时因冻结用例钉着旧条件没有做。
 # 做：resources/index.ts 的 risk 可见条件加 config.risk；RiskPage.tsx 只同步注释。
 # 不做：权限点、接口、服务端校验都不改；只持 risk.freeze / ban / blocklist 的账号进风控页照旧提示没有权限。
+# 启停规则时的动态码弹窗照旧，不在本单改：接口从 2026-11-23 起已不要二次验证（BR-ID-34），页面仍会先问一次动态码，这是本单之前就有的，
+# 由冻结用例 [AC-F1-10fa-CHANGE#1]、[AC-F1-10fa-CHANGE#2] 钉住；负责人 2026-12-24「其余先不动」，后台旧弹窗的收口从 F1-08czr 开始分任务做。
+# 代码评审第 1 轮（S1）指出缺一条「只持 config.risk 的账号能点启停」的用例，补在 admin-risk-menu/ 下。
 # 共用夹具 admin-shell/fixtures.ts 的 MENU 表 risk 行加 config.risk，menu.test.ts 的 [AC-F1-06e-MENU#2]、
 # [AC-F1-06e-MENU#4]（单独授予 config.risk）的期望随之变；换回旧夹具这两条变红。
 refs: [BR-ID-34]
