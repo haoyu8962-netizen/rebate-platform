@@ -1,0 +1,62 @@
+id: B2-11i
+repo: rebate-platform
+title: 'payout：判自动但执行受阻的单由系统定时重试；后台显示「等待自动打款」、不计入待审'
+type: impl
+# 2026-12-30 负责人：打款以自动化为主，人工只看有风险的单（规划 docs/changes/20261230-提现以自动打款为主.md）。规则：BR-WDR-30 细则「EXECUTE 未通过」、BR-WDR-08 细则展示映射。
+# (1) domain/auto-retry.ts：纯函数 waitingAutoPayout(row)，判一张单是不是「等系统重试」。唯一口径，展示状态与重试共用；SQL 条件与它逐例一致。
+# (2) application/auto-payout-retry.ts：createAutoPayoutRetry(options).run(now)。按 reviewed_at、id 轮流：每轮有上限，做满就记下位置，下一轮接着往后，做到末尾再从最早的开始；轮到的每张单都完整检查，不预判、不跳过、不另排序。逐单独立事务：users → 余额 → 单据的锁次序，锁内重查，依次看总开关、实时黑名单、payout.enabled、queue_paused、通道开关（含暂停），过了才调 executeBatch（操作人 system:auto_payout）。开关类没恢复不写库、不建批次。原因变了更新 execute_blocked，成功去掉。总开关已关写 auto_disabled，黑名单写 blacklist_hit。一张单失败只记日志，不影响其他单。
+# (3) worker 定时器：启动后跑一次、每 5 分钟一次、不重叠、停机等在途的一轮。
+# (4) 契约 admin_withdrawal_display_status 加 waiting_auto_payout；后台列表可筛选、待审数不含它。
+# 取代没有合并过的 B2-11h（同一件事，排队办法改简单，2026-12-31 负责人同意）。
+# 不改：判定 ①–⑬、水位规则、EXECUTE 与转账步骤、只查不重提。
+refs: [BR-WDR-30, BR-WDR-08, BR-WDR-12, BR-WDR-14]
+refs_hash:
+  BR-WDR-30: 39b3aa2843eb
+  BR-WDR-08: b6de1632a6b9
+  BR-WDR-12: dbac2b5347c5
+  BR-WDR-14: 6328f3cda2e6
+deps: []
+paths:
+  - 'apps/api/src/modules/payout/domain/auto-retry{,.test}.ts'
+  - 'apps/api/src/modules/payout/application/auto-payout-retry{,.test,.int.test}.ts'
+  - 'apps/api/src/modules/payout/application/{auto-payout,admin-withdrawals}{,.test}.ts'
+  - 'apps/api/src/modules/payout/infra/admin-withdrawals-store.ts'
+  - 'apps/api/src/modules/payout/payout.module.ts'
+  - 'apps/api/src/modules/payout/index.ts'
+  - 'apps/api/src/modules/platform/validation/route-schemas.gen.ts'
+  - 'contracts/openapi.yaml'
+  - 'contracts/enums/admin.yaml'
+  - 'contracts/texts.admin.default.json'
+  - 'contracts/oasdiff-accepted.txt'
+  - 'packages/contracts-ts/src/{enums,openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/platform/validation/signing-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/admin/src/texts/withdrawals.ts'
+  - 'apps/admin/src/pages/withdrawals/**'
+test_paths:
+  - 'test/spec/payout/auto-payout-retry/**' # 新目录
+  - 'test/spec/payout/admin-withdrawals/{display-status.test,list.int.test}.ts'
+  - 'test/spec/payout/withdraw-review-pending-count/**'
+  - 'test/spec/frontend/admin-withdrawals/**'
+modify_existing:
+  - file: 'test/spec/payout/admin-withdrawals/display-status.test.ts'
+    test: '[AC-B2-09c#16] display_status 推导覆盖 status × review_mode × hold_reason × needs_manual 的全部组合：只有 APPROVED 看 hold_reason（payer_side_after_transfer 为 pending_handle，其余与 null 为 pending_review），只有 PAID_API 看 review_mode（auto 为 paid_auto_system，manual 与 null 为 paid_auto_review），needs_manual 不改变结果；八个取值都会出现'
+    retitle_to: '[AC-B2-09c#16] display_status 推导覆盖 status × review_mode × hold_reason × execute_blocked × needs_manual 的全部组合：APPROVED 判自动且受阻原因全部可由系统重试为 waiting_auto_payout，payer_side_after_transfer 为 pending_handle，其余为 pending_review；只有 PAID_API 看 review_mode；needs_manual 不改变结果；九个取值都会出现'
+    reason: rule_change
+    br: [BR-WDR-08]
+    note: '改前：判自动、执行受阻的单都算待审；改后：系统会重试的显示 waiting_auto_payout，转人工的仍是 pending_review。'
+  - file: 'test/spec/payout/admin-withdrawals/list.int.test.ts'
+    test: '[AC-B2-09c#4] display_status 按 BR-WDR-08 细则由 status + review_mode + hold_reason 推导：PENDING_REVIEW 与 APPROVED（hold_reason 不是 payer_side_after_transfer）为 pending_review，APPROVED + payer_side_after_transfer 为 pending_handle，REJECTED 为 rejected，PAID_MANUAL 为 paid_manual，PAID_API 判 auto 为 paid_auto_system、其余为 paid_auto_review，PAYING（含 needs_manual）为 paying，FAILED 为 failed；display_status 筛选恰好返回推导为该值的单，可与 status 组合'
+    retitle_to: '[AC-B2-09c#4] display_status 按 BR-WDR-08 细则推导，判自动且受阻原因可由系统重试的 APPROVED 为 waiting_auto_payout、其余 APPROVED 为 pending_review 或 pending_handle；display_status 筛选恰好返回推导为该值的单，可与 status 组合'
+    reason: rule_change
+    br: [BR-WDR-08]
+    note: '改前：各种退回原因都算 pending_review；改后：payout_disabled、queue_paused、channel_disabled、daily_cap 且判自动的为 waiting_auto_payout，member_blocked、single_cap 仍为 pending_review。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/**'
+  - 'test/spec/frontend/admin-withdrawals/**'
+status: todo
+pr: null
