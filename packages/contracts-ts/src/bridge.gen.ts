@@ -404,6 +404,9 @@ export interface components {
             type?: "agreement" | "privacy" | "sdk_list" | "labor_agreement" | "collect_list";
             version?: number;
         };
+        RouteCustomPageParams: {
+            slug: string;
+        };
         RouteWebPageParams: {
             /** @description 只接受 bridge_origins 白名单内的 https 地址，不接受外部传入 */
             url: string;
@@ -1697,6 +1700,23 @@ export const routes = {
     "agent_guide": false,
     "agent_guide_account": null
   },
+  "CustomPage": {
+    "kind": "h5",
+    "h5_path": "/custom",
+    "auth": "none",
+    "phase": "M-公开",
+    "since": {
+      "ios": null,
+      "android": null,
+      "harmony": null
+    },
+    "debug_only": false,
+    "entry": [
+      "in_app"
+    ],
+    "agent_guide": false,
+    "agent_guide_account": null
+  },
   "WebPage": {
     "kind": "native",
     "h5_path": null,
@@ -1826,7 +1846,7 @@ export const routes = {
 } as const;
 export type RouteName = keyof typeof routes;
 /** Routes kept in release builds (debug_only routes are dropped there, TECH-11). */
-export const releaseRouteNames = ["Launch","BasicMode","Login","BindPhone","Home","Search","HotRankList","ProductDetail","ProductShare","ShareHub","Favorites","AuthSheet","JumpTip","AgentChat","AgentConsent","OrderList","OrderDetail","FindOrder","Me","Wallet","Withdraw","WithdrawRecords","Ledger","RealName","Reverify","PayoutAccount","LaborAgreement","Settings","PrivacyCenter","DeleteAccount","RiskNotice","Appeal","DataCopy","ForceUpdate","About","Messages","InviteShare","InviteBackfill","InviteLink","Rules","Help","Notice","Agreement","WebPage","ExternalPage","InvitedFriends","LevelUpgrade","LinkLanding","Earnings","AuthManage"] as const;
+export const releaseRouteNames = ["Launch","BasicMode","Login","BindPhone","Home","Search","HotRankList","ProductDetail","ProductShare","ShareHub","Favorites","AuthSheet","JumpTip","AgentChat","AgentConsent","OrderList","OrderDetail","FindOrder","Me","Wallet","Withdraw","WithdrawRecords","Ledger","RealName","Reverify","PayoutAccount","LaborAgreement","Settings","PrivacyCenter","DeleteAccount","RiskNotice","Appeal","DataCopy","ForceUpdate","About","Messages","InviteShare","InviteBackfill","InviteLink","Rules","Help","Notice","Agreement","CustomPage","WebPage","ExternalPage","InvitedFriends","LevelUpgrade","LinkLanding","Earnings","AuthManage"] as const;
 /** Routes an Agent page_guide card or earnings_summary button may open (agent_guide, 04 §10, D31); the client checks its bundled list (03 §7.4). */
 export const agentGuideRouteNames = ["OrderList","Wallet","WithdrawRecords","Messages","InviteShare","AuthManage"] as const;
 export interface RouteParams {
@@ -1874,6 +1894,7 @@ export interface RouteParams {
   Help: components['schemas']["RouteHelpParams"];
   Notice: components['schemas']["RouteNoticeParams"];
   Agreement: components['schemas']["RouteAgreementParams"];
+  CustomPage: components['schemas']["RouteCustomPageParams"];
   WebPage: components['schemas']["RouteWebPageParams"];
   ExternalPage: components['schemas']["RouteExternalPageParams"];
   InvitedFriends: components['schemas']["RouteInvitedFriendsParams"];

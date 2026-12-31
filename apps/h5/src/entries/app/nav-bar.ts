@@ -25,6 +25,8 @@ const NAV_TITLES: Readonly<Record<string, (() => string) | null>> = {
   [bridge.routes.Notice.h5_path]: null,
   // TODO(规划/11 §7.1): /agreement 页面标题键（建议 agreement.title） — blocked on content 补 texts.default.json
   [bridge.routes.Agreement.h5_path]: null,
+  // TODO(规划/11 §7.1): /custom 页面标题键（建议 custom.title） — blocked on content 补 texts.default.json
+  [bridge.routes.CustomPage.h5_path]: null,
 };
 
 /**
