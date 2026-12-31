@@ -92,7 +92,7 @@ const CATALOGUE: readonly CatalogueRow[] = [
   [
     'risk-ai',
     [
-      ['risk', any('risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal')],
+      ['risk', any('risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal', 'config.risk')],
       ['agent-traces', any('agent.trace', 'agent.report', 'feedback.view')],
     ],
   ],

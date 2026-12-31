@@ -1,10 +1,9 @@
 // 规则清单 tab of the risk page (contract CT-24f admin-risk). One read of GET
-// /admin/v1/risk-rules (not paged, not filtered, no step-up) lists every rule. Enabling or
-// disabling goes confirmation (optional reason ≤200) → totp step-up (/admin/v1/auth/step-up) →
-// one POST …/{rule_id}/enable | …/disable with X-Step-Up-Token and the listed `expected_version`;
-// every change asks for a new code. The row then shows the server's answer (an already-target
-// rule is a success too). Threshold keys only lead to the config center (/config?item=<key>);
-// this page never edits a threshold.
+// /admin/v1/risk-rules (not paged, not filtered) lists every rule. Enabling or disabling goes
+// confirmation (optional reason ≤200) → one POST …/{rule_id}/enable | …/disable with the listed
+// `expected_version`; neither asks for a step-up (BR-ID-34, tier none). The row then shows the
+// server's answer (an already-target rule is a success too). Threshold keys only lead to the
+// config center (/config?item=<key>); this page never edits a threshold.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Table, Tag, Typography, theme, type TableColumnsType } from 'antd';
@@ -12,7 +11,6 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { Link } from 'react-router';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
-import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import {
   ROW_ACTION,
   actionsColumn,
@@ -29,7 +27,6 @@ import { ConfirmModal } from './ConfirmModal.tsx';
 import {
   REASON_MAX,
   RISK_RULES_URL,
-  STEP_UP_URL,
   actionLabel,
   beijingTime,
   changeOf,
@@ -38,7 +35,6 @@ import {
   fieldsOf,
   sceneLabel,
   statusLabel,
-  targetOf,
   writeOutcomeUnknown,
   type RiskRule,
   type RiskRuleChange,
@@ -52,9 +48,7 @@ interface Pending {
   readonly rule: RiskRule;
   readonly change: RiskRuleChange;
   readonly reason: string;
-  readonly phase: 'confirm' | 'verify' | 'writing';
-  /** The last write was refused for its step-up proof (10003): verify again, then resend. */
-  readonly again: boolean;
+  readonly phase: 'confirm' | 'writing';
 }
 
 interface Notice {
@@ -64,7 +58,7 @@ interface Notice {
 
 const verbOf = (change: RiskRuleChange): string => (change === 'enable' ? t.enable : t.disable);
 
-/** GET /admin/v1/risk-rules: every rule, no query, no step-up. */
+/** GET /admin/v1/risk-rules: every rule, no query. */
 async function readRules(
   provider: ReturnType<ReturnType<typeof useDataProvider>>,
 ): Promise<RiskRule[]> {
@@ -152,7 +146,7 @@ export function RulesTab(): ReactElement {
     // One change at a time: a click during another change or a refresh opens nothing.
     if (pendingRef.current !== undefined || refreshing) return;
     setNotice(undefined);
-    setPending({ rule, change: changeOf(rule), reason: '', phase: 'confirm', again: false });
+    setPending({ rule, change: changeOf(rule), reason: '', phase: 'confirm' });
   };
 
   const cancel = () => {
@@ -161,25 +155,7 @@ export function RulesTab(): ReactElement {
     setPending(undefined);
   };
 
-  const verifyCode = async (code: string): Promise<StepUpResult> => {
-    const request: Schema<'AdminStepUpRequest'> = { tier: 'totp', code };
-    try {
-      const response = await customOf()<Schema<'AdminStepUpResponse'>['data']>({
-        url: STEP_UP_URL,
-        method: 'post',
-        payload: request,
-      });
-      return { ok: true, stepUpToken: response.data.step_up_token };
-    } catch (cause) {
-      if (cause instanceof AdminApiError)
-        return cause.retryAfterSeconds === undefined
-          ? { ok: false, code: cause.code }
-          : { ok: false, code: cause.code, retryAfterSeconds: cause.retryAfterSeconds };
-      return { ok: false, code: 0 };
-    }
-  };
-
-  const write = async (target: Pending, proof: string): Promise<void> => {
+  const write = async (target: Pending): Promise<void> => {
     const request = ++writeSequence.current;
     // Reads started before this write must not overwrite its answer.
     listSequence.current += 1;
@@ -190,7 +166,6 @@ export function RulesTab(): ReactElement {
         url: `${RISK_RULES_URL}/${encodeURIComponent(rule.rule_id)}/${change}`,
         method: 'post',
         payload: changeRequest(rule, reason),
-        meta: { stepUpToken: proof },
       });
       if (request !== writeSequence.current) return;
       const updated = response.data;
@@ -201,11 +176,6 @@ export function RulesTab(): ReactElement {
       setNotice({ type: 'success', text: t.success(verb, updated.name) });
     } catch (cause) {
       if (request !== writeSequence.current) return;
-      if (cause instanceof AdminApiError && cause.code === 10003) {
-        // The proof was not accepted: verify again (never resend the old one), then resend.
-        setPending({ ...target, phase: 'verify', again: true });
-        return;
-      }
       setPending(undefined);
       if (cause instanceof AdminApiError && cause.code === 20902) {
         setNotice({ type: 'error', text: t.errors.conflict });
@@ -239,12 +209,12 @@ export function RulesTab(): ReactElement {
     }
   };
 
-  const onVerified = (proof: string) => {
+  const submit = (reason: string) => {
     const current = pendingRef.current;
-    if (current === undefined || current.phase !== 'verify') return;
-    const writing: Pending = { ...current, phase: 'writing' };
+    if (current?.phase !== 'confirm' || rawCodePointLength(reason) > REASON_MAX) return;
+    const writing: Pending = { ...current, reason, phase: 'writing' };
     setPending(writing);
-    void write(writing, proof);
+    void write(writing);
   };
 
   const writingId = pending?.phase === 'writing' ? pending.rule.rule_id : undefined;
@@ -368,7 +338,6 @@ export function RulesTab(): ReactElement {
     );
   const padded = status !== 'ready' || rules.length === 0;
 
-  const pendingVerb = pending === undefined ? '' : verbOf(pending.change);
   return (
     <>
       {notice === undefined ? null : (
@@ -389,33 +358,9 @@ export function RulesTab(): ReactElement {
           change={pending.change}
           reason={pending.reason}
           onCancel={cancel}
-          onConfirm={(reason) => {
-            const current = pendingRef.current;
-            if (current?.phase !== 'confirm' || rawCodePointLength(reason) > REASON_MAX) return;
-            setPending({ ...current, reason, phase: 'verify' });
-          }}
+          onConfirm={submit}
         />
       ) : null}
-      <StepUpModal
-        open={pending?.phase === 'verify'}
-        tier="totp"
-        operation={pending === undefined ? '' : t.stepUpOperation(pendingVerb, pending.rule.name)}
-        details={
-          pending === undefined
-            ? []
-            : [
-                t.stepUpDetail(
-                  statusLabel(pending.rule.status),
-                  statusLabel(targetOf(pending.change)),
-                ),
-                ...(pending.again ? [t.stepUpAgain] : []),
-              ]
-        }
-        onSubmit={verifyCode}
-        onClose={cancel}
-        onVerified={onVerified}
-        confirmed={pending?.again === false}
-      />
     </>
   );
 }

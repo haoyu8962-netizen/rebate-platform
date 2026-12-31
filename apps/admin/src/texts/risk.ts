@@ -41,9 +41,6 @@ export const riskTexts = {
       cancel: '取消',
       submit: (verb: string): string => `确认${verb}`,
     },
-    stepUpOperation: (verb: string, name: string): string => `${verb}规则「${name}」`,
-    stepUpDetail: (from: string, to: string): string => `状态：${from} → ${to}`,
-    stepUpAgain: '上次的动态码已失效，请重新验证',
     success: (verb: string, name: string): string => `已${verb}规则「${name}」`,
     errors: {
       conflict: '该规则已被他人修改，请刷新后重试（已重新读取列表）',

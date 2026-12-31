@@ -12,7 +12,6 @@ export type RiskRuleStatus = RiskRule['status'];
 export type RiskRuleChange = 'enable' | 'disable';
 
 export const RISK_RULES_URL = '/admin/v1/risk-rules';
-export const STEP_UP_URL = '/admin/v1/auth/step-up';
 /** The config-center menu (resources/index.ts `config`); thresholds are edited only there. */
 export const CONFIG_CENTER_PATH = '/config';
 export const REASON_MAX = 200;

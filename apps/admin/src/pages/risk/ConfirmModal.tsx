@@ -1,6 +1,6 @@
 // Enable / disable confirmation of one risk rule: the rule, what changes, the consequence and the
-// optional reason (≤200 characters, sent with the change); the totp step-up follows. Nothing is written here; 【确认…】 hands over to the step-up dialog, and this dialog
-// is not rendered while that one is open (one dialog at a time; the reason is kept by the page).
+// optional reason (≤200 characters, sent with the change). Nothing is written here; 【确认…】 hands
+// the reason to the page, which closes this dialog and sends the change.
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
