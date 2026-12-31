@@ -24,6 +24,7 @@ it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式
   const reason = '重新核对注册资料，重试上次失败导出';
   const body = await smsOnly({
     tier: 'sudo',
+    replayKey: 'absent',
     route: '/exports',
     path,
     reply: (call) => {
@@ -38,7 +39,7 @@ it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式
       await fill(await field(box, /导出原因/), reason);
       return box;
     },
-    submit: /重\s*试|重新生成|确\s*认/,
+    submit: /^确认重试$/,
   });
   expect(body).toEqual({ reason });
 });

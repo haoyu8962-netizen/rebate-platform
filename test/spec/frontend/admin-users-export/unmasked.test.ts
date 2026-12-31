@@ -4,15 +4,8 @@
 // export. A page that offers no such choice passes the full-number cases with masked exports only.
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import {
-  EXPORTS,
-  OTP,
-  REASON,
-  REASON_MAX,
-  createServer,
-  failure,
-  type Server,
-} from './export-fixtures.ts';
+import { askSudo } from '../admin-step-up-tiers/union-submit.ts';
+import { EXPORTS, OTP, REASON, REASON_MAX, createServer, type Server } from './export-fixtures.ts';
 import {
   EXPORTER,
   EXPORTER_PII,
@@ -37,10 +30,8 @@ import {
   reasonInput,
   reasonScope,
   ruleText,
-  sendUnmasked,
   settle,
   settled,
-  stepUp,
   stepUpDialogs,
   submitOf,
   submitter,
@@ -145,11 +136,21 @@ it(
       await expectOnlyMasked(server, { risk_state: 'banned' });
       return;
     }
-    const { post, prior } = await sendUnmasked(server, REASON);
+    await fill(await reasonInput(server), REASON);
+    const prior = before();
+    const step = await askSudo(server, reasonScope(), 'POST', EXPORTS, {
+      submit: /^确认导出$/,
+      token: 'stepup-pass-1',
+    });
+    expect(server.exportPosts()).toEqual([step.first]);
+    expect(server.verifies()).toHaveLength(0);
+    const post = await step.confirm();
+    await settled(server);
+    step.replayed();
     expectUnmasked(server, post, { risk_state: 'banned' }, REASON);
     expect(passOf(post)).toBe(server.issued[0]);
     expect(server.verifies().map((one) => one.body)).toEqual([{ tier: 'totp', code: OTP }]);
-    expect(server.exportPosts()).toHaveLength(1);
+    expect(server.exportPosts()).toHaveLength(2);
     expect(
       server.tasks.map((task) => task.masked),
       'a full-number task',
@@ -179,26 +180,28 @@ it(
   '[AC-F1-07je-UNMASK#5] 完整手机号导出回 10003：重新弹动态码，验证后用新令牌、同样的 body 再发一次，之后提示已创建',
   async () => {
     const server = createServer({ exports: true, stepUp: true });
-    server.once('POST', EXPORTS, () => failure(10003, { tier: 'totp' }));
     await mount(server, EXPORTER_PII);
     if (!(await tickUnmasked(server))) {
       await expectOnlyMasked(server, {});
       return;
     }
-    const first = await sendUnmasked(server, REASON);
-    await stepUp();
+    await fill(await reasonInput(server), REASON);
+    const prior = before();
+    const step = await askSudo(server, reasonScope(), 'POST', EXPORTS, {
+      submit: /^确认导出$/,
+      token: 'stepup-pass-1',
+    });
+    expect(server.exportPosts()).toEqual([step.first]);
+    expect(server.verifies()).toHaveLength(0);
     await settled(server);
-    expect(server.exportPosts()).toHaveLength(1);
-    expect(server.verifies()).toHaveLength(1);
-    expectNoSuccess(first.prior);
-    await verify(server);
-    await waitFor(() => expect(server.exportPosts()).toHaveLength(2));
+    expectNoSuccess(prior);
+    await step.confirm();
     await settled(server);
     const posts = server.exportPosts();
-    expect(posts.map((one) => passOf(one))).toEqual([server.issued[0], server.issued[1]]);
-    for (const post of posts) expectUnmasked(server, post, {}, REASON);
+    expect(posts.map((one) => passOf(one))).toEqual([null, server.issued[0]]);
+    expectUnmasked(server, step.replayed(), {}, REASON);
     expect(server.tasks.map((task) => task.masked)).toEqual([false]);
-    await announceSuccess(first.prior);
+    await announceSuccess(prior);
   },
   FLOW_TIMEOUT,
 );

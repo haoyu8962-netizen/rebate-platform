@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { askReset, changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
 import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
 import { expectNoVerification, submitDirect } from '../admin-step-up-tiers/user-submit.ts';
 import {
@@ -13,7 +13,6 @@ import {
   binding,
   bindingPath,
   createServer,
-  failure,
   userDetail,
   type RequestLog,
   type Server,
@@ -30,15 +29,12 @@ import {
   open,
   openUser,
   passOf,
-  perform,
   reasonField,
   rowShows,
   settle,
   settled,
-  stepUp,
   stepUpDialogs,
   submitOf,
-  verify,
 } from './bindings-helpers.ts';
 
 /** The write carried one fresh step-up grant, no Idempotency-Key, no query and exactly `body`. */
@@ -63,7 +59,9 @@ it(
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/reset'] });
     const { directFetch } = await openUser(server);
-    const { write, prior } = await perform(server, 'taobao', 'reset', REASON);
+    const step = await askReset(server, REASON);
+    const { prior } = step;
+    const write = await step.finish();
     expectWrite(server, write, bindingPath('taobao', 'reset'), {
       reason: REASON,
       expected_row_version: ROW_VERSION.taobao,
@@ -75,7 +73,7 @@ it(
     await waitFor(() => expect(entriesOf('taobao'), 'a released row has no entry').toEqual([]));
     await rowShows('pdd', STATUS_SHOWN.active);
     expect(entriesOf('pdd')).toEqual(['disable']);
-    expect(server.writes()).toHaveLength(1);
+    expect(server.writes()).toEqual([step.first, write]);
     expect(directFetch).not.toHaveBeenCalled();
   },
   FLOW_TIMEOUT,
@@ -201,17 +199,15 @@ it(
   '[AC-F1-07jc-WRITE#6] 写请求回 10003：重新弹动态码，验证后用新令牌、原请求体再发一次，之后成功',
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/reset'] });
-    server.once('POST', bindingPath('taobao', 'reset'), () => failure(10003, { tier: 'totp' }));
     await openUser(server);
-    const { prior } = await perform(server, 'taobao', 'reset', REASON);
-    await stepUp();
+    const step = await askReset(server, REASON);
+    const { prior } = step;
     await settled(server);
-    expect(server.writes()).toHaveLength(1);
+    expect(server.writes()).toEqual([step.first]);
+    expect(server.verifies()).toHaveLength(0);
+    await step.finish();
     expect(server.verifies()).toHaveLength(1);
-    await verify(server);
-    await waitFor(() => expect(server.writes()).toHaveLength(2));
-    await settled(server);
-    expect(server.writes().map((one) => passOf(one))).toEqual([server.issued[0], server.issued[1]]);
+    expect(server.writes().map((one) => passOf(one))).toEqual([null, server.issued[0]]);
     const body = { reason: REASON, expected_row_version: ROW_VERSION.taobao };
     expect(server.writes().map((one) => one.body)).toEqual([body, body]);
     expect(server.writes().map((one) => one.headers.has('Idempotency-Key'))).toEqual([

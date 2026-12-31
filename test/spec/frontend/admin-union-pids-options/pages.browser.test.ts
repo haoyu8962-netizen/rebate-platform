@@ -132,7 +132,7 @@ it(
     await modal.getByLabelText(/site_?id|站点|网站/i).fill(SITE);
     await modal.getByLabelText(/PID/i).fill('2005');
     await pick(modal.getByRole('combobox', { name: /场景/ }), /share/);
-    const submit = modal.getByRole('button', { name: /登\s*记$/ });
+    const submit = modal.getByRole('button', { name: /^登记推广位$/ });
     await expect.element(submit, SHORT).toBeVisible();
     expect(modal.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
     const held = holdSudo(api.server, 'POST', PIDS);

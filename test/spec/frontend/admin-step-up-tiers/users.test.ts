@@ -57,6 +57,7 @@ function exportPhones(): Operation {
   });
   return {
     tier: 'sudo',
+    replayKey: 'absent',
     route: '/users?risk_state=normal',
     path: exports.EXPORTS,
     reply: (call) => {
@@ -71,7 +72,7 @@ function exportPhones(): Operation {
       await fill(await field(box, /原因/), exports.REASON);
       return box;
     },
-    submit: /导\s*出$/,
+    submit: /^确认导出$/,
   };
 }
 
@@ -80,13 +81,14 @@ function unfreeze(): Operation {
   return {
     ...detail(risk.userIn('frozen'), risk.RISK_PATH, result),
     tier: 'sudo',
+    replayKey: 'absent',
     method: 'PUT',
     open: async () => {
       const box = await riskForm.openDialog('unfreeze');
       await fill(riskForm.reasonField(box), risk.REASON);
       return box;
     },
-    submit: /验证|确认|解冻/,
+    submit: /^确认解冻$/,
   };
 }
 
@@ -100,12 +102,13 @@ function resetTaobao(): Operation {
   return {
     ...detail(bindings.activeUser(), path, result),
     tier: 'sudo',
+    replayKey: 'absent',
     open: async () => {
       const box = await bindingForm.open(await bindingForm.entry('taobao', 'reset'));
       await fill(bindingForm.reasonField(box), bindings.REASON);
       return box;
     },
-    submit: /验证|确认|重置/,
+    submit: /^确认重置$/,
   };
 }
 
@@ -146,6 +149,7 @@ it('[AC-F1-08czr#10] 查看完整手机号，只开短信时按本人方式提�
   const body = await smsOnly(
     {
       tier: 'sudo',
+      replayKey: 'absent',
       ...detail(users.detail(), users.REVEAL, {
         user_id: users.UID,
         field: 'phone',
@@ -156,7 +160,7 @@ it('[AC-F1-08czr#10] 查看完整手机号，只开短信时按本人方式提�
         const entry = /^(?:loading\s*)?查看(?:完整手机号)?$/;
         return reasonForm(entry, '查看完整手机号', users.REASON, main);
       },
-      submit: /查\s*看|确\s*认/,
+      submit: /^确认查看$/,
     },
     true,
   );

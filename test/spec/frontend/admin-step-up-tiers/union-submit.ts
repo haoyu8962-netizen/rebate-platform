@@ -1,9 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { expect } from 'vitest';
 import { PIDS } from '../admin-union-pids/fixtures.ts';
-import { START, VERIFY } from '../admin-unions/fixtures.ts';
+import { CREDENTIAL, START, VERIFY } from '../admin-unions/fixtures.ts';
 import { click, settle, verify } from '../admin-unions/helpers.ts';
-import { SHORT, holdSudo, type UnionServer } from './union-requests.ts';
+import {
+  SHORT,
+  holdSudo,
+  type SudoOptions,
+  type SudoServer,
+  type UnionServer,
+} from './union-requests.ts';
 
 export function ordinaryButton(form: HTMLElement, name: RegExp) {
   const buttons = within(form).queryAllByRole('button', { name });
@@ -21,20 +27,21 @@ function noPrompt() {
 }
 
 function submitName(path: string) {
-  if (path === START) return /授\s*权$/;
-  if (path === PIDS) return /登\s*记$/;
-  if (path.endsWith('/retire')) return /停\s*用$/;
-  return /保\s*存$/;
+  if (path === START) return /^开始授权$/;
+  if (path === PIDS) return /^登记推广位$/;
+  if (path.endsWith('/retire')) return /^确认停用$/;
+  if (path === CREDENTIAL) return /^保存凭据$/;
+  return /^保存修改$/;
 }
 
 export async function askSudo(
-  server: UnionServer,
+  server: SudoServer,
   form: HTMLElement,
   method: string,
   path: string,
-  previous = { submitted: 0, verified: 0 },
+  previous: SudoOptions & { submit?: RegExp } = {},
 ) {
-  const submit = ordinaryButton(form, submitName(path));
+  const submit = ordinaryButton(form, previous.submit ?? submitName(path));
   noPrompt();
   const held = holdSudo(server, method, path, previous);
   try {

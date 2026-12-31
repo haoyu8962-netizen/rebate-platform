@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { compareUserSudo } from '../admin-step-up-tiers/optional-users.ts';
 import { exportRow } from '../admin-exports-filters/exports-fixtures.ts';
 import * as users from '../admin-user-relations/relations-fixtures.ts';
 import * as exports from '../admin-users-export/export-fixtures.ts';
@@ -68,7 +69,7 @@ function compareSubmitLabel(test: FormCase) {
 }
 
 it('[AC-F1-08czm#37] 查看完整手机号免验仍须确认查看原因，取消不调取', async () => {
-  const body = await compare({
+  const body = await compareUserSudo({
     ...detail(users.detail(), users.REVEAL, {
       user_id: users.UID,
       field: 'phone',
@@ -80,6 +81,7 @@ it('[AC-F1-08czm#37] 查看完整手机号免验仍须确认查看原因，取�
       return reasonForm(entry, '查看完整手机号', users.REASON, main);
     },
     submit: /查\s*看|确\s*认/,
+    normalSubmit: /^确认查看$/,
   });
   expect(body).toEqual({ field: 'phone', reason: users.REASON });
 });
@@ -92,7 +94,7 @@ it('[AC-F1-08czm#38] 导出完整手机号免验只确认一次，取消不创�
     created_by: USER.admin_id,
     created_by_name: USER.username,
   });
-  const body = await compareSubmitLabel({
+  const body = await compareUserSudo({
     route: '/users?risk_state=normal',
     path: exports.EXPORTS,
     keyed: false,
@@ -109,6 +111,8 @@ it('[AC-F1-08czm#38] 导出完整手机号免验只确认一次，取消不创�
       return box;
     },
     submit: /导\s*出$/,
+    normalSubmit: /^确认导出$/,
+    checkLabel: true,
   });
   expect(body).toEqual({
     resource: 'users',

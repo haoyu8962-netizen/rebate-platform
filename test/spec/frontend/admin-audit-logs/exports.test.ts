@@ -15,7 +15,7 @@ import {
   ok,
   type ExportStatus,
 } from './audit-fixtures.ts';
-import { verify } from '../admin-users/helpers.ts';
+import { askSudo } from '../admin-step-up-tiers/union-submit.ts';
 import { statusText } from './audit-dictionary.ts';
 import {
   FLOW_TIMEOUT,
@@ -361,25 +361,25 @@ it(
       fireEvent.change(reason, { target: { value: '重新核对注册资料，重试上次失败导出' } });
     });
     const form = reason.closest<HTMLElement>('[role="dialog"]') ?? mainElement();
-    await click(button(form, /^(确认|继续|验证并重试|确认重试|重试|验证并继续|下一步)$/));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: '二次验证 · 动态码' })).not.toBeNull(),
-    );
-    expect(server.requests('POST', RETRY)).toHaveLength(0);
-    await verify(screen.queryByRole('dialog', { name: '二次验证 · 动态码' })!);
-    await waitFor(() => expect(server.requests('POST', RETRY)).toHaveLength(1));
+    const step = await askSudo(server, form, 'POST', RETRY, {
+      submit: /^确认重试$/,
+      token: 'audit-export-fresh-totp',
+    });
+    expect(step.modal.textContent).toContain('二次验证 · 动态码');
+    expect(server.requests('POST', RETRY)).toEqual([step.first]);
+    await step.confirm();
     await settled(server);
+    const retry = step.replayed();
+    expect(server.requests('POST', RETRY)).toHaveLength(2);
     expect(server.requests('POST', verification)).toHaveLength(1);
     expect(server.requests('POST', verification)[0]!.body).toEqual({
       tier: 'totp',
       code: '123456',
     });
-    expect(server.requests('POST', RETRY)[0]!.body).toEqual({
+    expect(retry.body).toEqual({
       reason: '重新核对注册资料，重试上次失败导出',
     });
-    expect(server.requests('POST', RETRY)[0]!.headers.get('X-Step-Up-Token')).toBe(
-      'audit-export-fresh-totp',
-    );
+    expect(retry.headers.get('X-Step-Up-Token')).toBe('audit-export-fresh-totp');
     expect(row(FAILED).textContent).toContain(statusText('pending'));
   },
   FLOW_TIMEOUT,

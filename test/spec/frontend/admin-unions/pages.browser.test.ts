@@ -84,7 +84,7 @@ it('[AC-F1-10ga-BROWSER#2] 真实浏览器手工录入经过动态码并更新�
   const input = form.getByLabelText(/^(?:新)?凭据$/);
   await expect.element(input).toHaveAttribute('type', 'password');
   await input.fill(SECRET);
-  const submit = form.getByRole('button', { name: /保\s*存$/ });
+  const submit = form.getByRole('button', { name: /^保存凭据$/ });
   await expect.element(submit, SHORT).toBeVisible();
   expect(form.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
   const held = holdSudo(server, 'PUT', CREDENTIAL);

@@ -43,7 +43,6 @@ import {
   openRetire,
   row,
   settle,
-  stepUp,
   stepUpOpen,
   textbox,
   verify,
@@ -139,17 +138,21 @@ it(
   async () => {
     const { server } = await mount();
     const retire = await openRetire(PID.active);
-    await verify(await stepUp(retire));
-    await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(1));
+    const step = await askSudo(server, retire, 'POST', retireUrl(ACTIVE_ID));
+    const retired = await step.confirm();
+    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toEqual([step.first, retired]);
     await waitFor(() => expect(actions(row(PID.active), /^停用/)).toEqual([]));
     const form = await openActivate(PID.pendingTaobao);
     await fillTime(textbox(form, LABEL.confirmedAt), '2026-10-22 09:30:00');
     await chooseFile(form, screenshot('hjy.png', 'image/png', 2048));
     allowActivation(server, PENDING_TAOBAO_ID);
     await submitActivation(server, form, activateUrl(PENDING_TAOBAO_ID), { verified: 1 });
-    assertWrite(server.requests('POST', retireUrl(ACTIVE_ID))[0]!, 'test-totp-1');
+    assertWrite(server.requests('POST', retireUrl(ACTIVE_ID))[1]!, 'test-totp-1');
     assertVerified(server, 1);
     await waitFor(() => expect(actions(row(PID.pendingTaobao), /^停用/)).toHaveLength(1));
+    expect(server.requests('POST', activateUrl(PENDING_TAOBAO_ID))).toHaveLength(1);
+    expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2);
+    noVerification(server, 1);
   },
   FLOW_TIMEOUT,
 );

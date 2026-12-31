@@ -54,10 +54,10 @@ it('[AC-F1-08czr#30] 联盟重新授权，只开短信时自动发一次码再�
       await press('重新授权');
       const box = await dialog('重新授权：测试 OAuth 账号');
       await fill(await field(box, /原因/), reason);
-      ordinaryButton(box, /授\s*权$/);
+      ordinaryButton(box, /^开始授权$/);
       return box;
     },
-    submit: /授\s*权$/,
+    submit: /^开始授权$/,
   });
   expect(body).toEqual({ reason });
 });
@@ -93,10 +93,10 @@ it('[AC-F1-08czr#31] 推广位登记，只开短信时自动发一次码再提�
       await fill(textbox(box, LABEL.pid), value.pid);
       await choose(box, LABEL.scene, /share/);
       await fill(textbox(box, LABEL.reason), reason);
-      ordinaryButton(box, /登\s*记$/);
+      ordinaryButton(box, /^登记推广位$/);
       return box;
     },
-    submit: /登\s*记$/,
+    submit: /^登记推广位$/,
   });
   expect(body).toEqual({ ...value, reason });
 });

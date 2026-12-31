@@ -159,7 +159,7 @@ it(
         server.once('POST', START, () => ok(SESSION));
         noVerification(server, 1);
         vi.useFakeTimers();
-        await click(ordinaryButton(oauth, /授\s*权$/));
+        await click(ordinaryButton(oauth, /^开始授权$/));
         await settle();
         noVerification(server, 1);
         expect(server.requests('POST', START)).toHaveLength(3);

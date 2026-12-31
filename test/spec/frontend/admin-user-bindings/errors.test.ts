@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { askReset, changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
 import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
 import {
   COOLDOWN_UNTIL,
@@ -26,7 +26,6 @@ import {
   freshText,
   openUser,
   passOf,
-  perform,
   readAgain,
   rowShows,
   settled,
@@ -84,6 +83,8 @@ it(
   '[AC-F1-07jc-ERROR#2] 30154：提示当前状态不能做此操作并刷新详情，该行显示最新状态（已解除）、入口随之消失',
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/reset'] });
+    await openUser(server);
+    const step = await askReset(server, REASON);
     server.once('POST', bindingPath('taobao', 'reset'), () => {
       server.changeElsewhere('taobao', {
         status: 'released',
@@ -92,11 +93,14 @@ it(
       });
       return failure(30154);
     });
-    await openUser(server);
-    const { write, prior } = await perform(server, 'taobao', 'reset', REASON);
+    const { prior } = step;
+    const write = await step.finish();
     await announce(prior, HINT.notAllowed);
     await readAgain(server, write);
-    expectNoSuccess(server, freshText(prior));
+    const text = freshText(prior);
+    for (const pattern of [HINT.reset, HINT.disable, HINT.enable])
+      expect(text, 'no success notice').not.toMatch(pattern);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
     await rowShows('taobao', STATUS_SHOWN.released);
     await waitFor(() => expect(entriesOf('taobao')).toEqual([]));
   },
@@ -124,14 +128,19 @@ it(
   '[AC-F1-07jc-ERROR#4] 20001 [user_id]：提示用户不存在，不显示成功',
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/reset'] });
+    await openUser(server);
+    const step = await askReset(server, REASON);
     server.once('POST', bindingPath('taobao', 'reset'), () =>
       failure(20001, { fields: ['user_id'] }),
     );
-    await openUser(server);
-    const { prior } = await perform(server, 'taobao', 'reset', REASON);
+    const { prior } = step;
+    await step.finish();
     await announce(prior, HINT.user);
     await settled(server);
-    expectNoSuccess(server, freshText(prior));
+    const text = freshText(prior);
+    for (const pattern of [HINT.reset, HINT.disable, HINT.enable])
+      expect(text, 'no success notice').not.toMatch(pattern);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );

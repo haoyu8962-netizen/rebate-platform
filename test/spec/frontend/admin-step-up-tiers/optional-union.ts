@@ -42,20 +42,46 @@ export async function compareSudo(
   const waived = await run(action, true);
   unmount();
 
+  const normal = await submitWithSudo({
+    route: '/unions',
+    method: action.method,
+    path: action.path,
+    submit: action.submit,
+    reply: (call) => {
+      if (call.method === 'GET') return read(call);
+      if (call.method === action.method && call.path === action.path) return ok(action.result);
+      return undefined;
+    },
+    open: async () => {
+      if (action.path.startsWith(PIDS)) await tab(/^推广位$/);
+      await press(action.entry);
+      const box = await dialog(action.title);
+      await action.fillForm?.(box);
+      return box;
+    },
+  });
+  expect(normal).toStrictEqual(waived);
+  return waived;
+}
+
+export async function submitWithSudo(action: {
+  route: string;
+  method: string;
+  path: string;
+  submit: RegExp;
+  reply: Reply;
+  open: () => Promise<HTMLElement>;
+}) {
   const pending = Promise.withResolvers<void>();
-  const app = await mount('/unions', (call) => {
+  const app = await mount(action.route, (call) => {
     if (call.path === PERMISSIONS) return ok(operator(false));
-    if (call.method === 'GET') return read(call);
-    if (call.method !== action.method || call.path !== action.path) return undefined;
-    if (!call.token) return pending.promise.then(() => challenge('sudo'));
-    return ok(action.result);
+    if (call.method === action.method && call.path === action.path && !call.token)
+      return pending.promise.then(() => challenge('sudo'));
+    return action.reply(call);
   });
   const writes = () =>
     app.calls.filter((call) => call.method !== 'GET' && !call.path.startsWith(VERIFY));
-  if (action.path.startsWith(PIDS)) await tab(/^推广位$/);
-  await press(action.entry);
-  const box = await dialog(action.title);
-  await action.fillForm?.(box);
+  const box = await action.open();
   expectNoVerification(app);
   expect(writes()).toEqual([]);
   const { method, path } = action;
@@ -82,6 +108,5 @@ export async function compareSudo(
   expect(sent.body).toStrictEqual(initial.body);
   for (const call of writes()) expect(call.headers.has('Idempotency-Key')).toBe(false);
   const query = Object.fromEntries(sent.url.searchParams);
-  expect({ body: sent.body, query }).toStrictEqual(waived);
-  return waived;
+  return { body: sent.body, query };
 }

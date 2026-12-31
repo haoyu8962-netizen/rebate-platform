@@ -56,7 +56,7 @@ it(
     const refused = vi.fn<Ask>();
     renderRetire(refused);
     await type(noteField(), padded(over('停')));
-    await press(ordinaryButton(await dialog(/停用推广位/), /停\s*用$/));
+    await press(ordinaryButton(await dialog(/停用推广位/), /^确认停用$/));
     await waitFlagged(noteField);
     await settle();
     expect(

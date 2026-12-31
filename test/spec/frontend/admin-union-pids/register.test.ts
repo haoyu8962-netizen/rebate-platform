@@ -134,7 +134,7 @@ it(
     await choose(form, LABEL.account, new RegExp(TAOBAO_NAME));
     await fill(textbox(form, LABEL.pid), '2006');
     await choose(form, LABEL.scene, /share/);
-    await click(ordinaryButton(form, /登\s*记$/));
+    await click(ordinaryButton(form, /^登记推广位$/));
     await settle();
     await waitFor(() => fieldError(textbox(form, LABEL.site)));
     expect(stepUpOpen()).toBe(false);

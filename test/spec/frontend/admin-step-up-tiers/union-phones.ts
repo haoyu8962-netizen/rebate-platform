@@ -26,7 +26,7 @@ export async function submitPhone(
   reply: (request: RequestLog) => Response = (request) => updatePhones(server, request),
   twice = false,
 ) {
-  const name = method === 'POST' ? /(?:添\s*加|新\s*增)$/ : /(?:删\s*除|移\s*除)$/;
+  const name = method === 'POST' ? /^添加号码$/ : /^删除号码$/;
   const submit = ordinaryButton(form, name);
   const writes = () => server.log.filter((r) => r.method !== 'GET');
   const count = writes().length;

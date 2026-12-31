@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { askReset, changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
 import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
 import { expectNoVerification } from '../admin-step-up-tiers/user-submit.ts';
 import {
@@ -25,6 +25,7 @@ import {
   before,
   click,
   closeConfirmations,
+  confirmation,
   dismissStepUp,
   entry,
   fill,
@@ -32,7 +33,6 @@ import {
   open,
   openUser,
   passOf,
-  perform,
   reasonField,
   reasonHint,
   rowShows,
@@ -186,16 +186,19 @@ it(
     await open(await entry('taobao', 'reset'));
     await closedWithoutWrite(server);
 
-    const layer = await open(await entry('taobao', 'reset'));
-    await fill(reasonField(layer), REASON);
-    await click(submitOf(layer));
+    const cancelled = await askReset(server, REASON);
     await dismissStepUp();
     await settled(server);
-    expect(server.requests('POST'), 'no write after cancelling the step-up').toEqual([]);
+    expect(server.writes()).toEqual([cancelled.first]);
+    expect(server.verifies()).toEqual([]);
+    expect(reasonField(await confirmation()).value).toBe(REASON);
     await rowShows('taobao', STATUS_SHOWN.active);
     await closeConfirmations();
 
-    const { write } = await perform(server, 'taobao', 'reset', REASON);
+    const retry = await askReset(server, REASON, 1);
+    expect(retry.first.body).toStrictEqual(cancelled.first.body);
+    const write = await retry.finish();
+    expect(server.writes()).toEqual([cancelled.first, retry.first, write]);
     expect(server.verifies()).toHaveLength(1);
     expect(passOf(write)).toBe(server.issued[0]);
     await rowShows('taobao', STATUS_SHOWN.released);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { askUnfreeze, changeRisk } from '../admin-step-up-tiers/user-risk.ts';
 import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
 import {
   DETAIL,
@@ -34,8 +34,8 @@ import {
   nameOf,
   openUser,
   passOf,
-  perform,
   readAgain,
+  reasonField,
   reasonHint,
   settled,
   timeHint,
@@ -153,20 +153,22 @@ it(
   '[AC-F1-07jd-ERROR#3] 20902 之后重拉详情失败：提示未能刷新，不显示成功、不自动重发',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
+    await openUser(server);
+    const step = await askUnfreeze(server, REASON);
     server.once('PUT', RISK_PATH, () => {
       server.changeElsewhere({ reason: '另一位运营已复核' });
       // The read after the conflict fails (registered here: the opening read must succeed).
       server.once('GET', DETAIL, () => Promise.reject(new TypeError('offline')));
       return failure(20902, { resource: 'user_risk_state' });
     });
-    await openUser(server);
-    const { write, prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const { prior } = step;
+    const write = await step.finish();
     await readAgain(server, write);
     await waitFor(() =>
       expect(freshText(prior), 'a could-not-refresh notice').toMatch(HINT.refreshFailed),
     );
     expectNoSuccess(prior);
-    expect(server.writes(), 'no automatic resend').toHaveLength(1);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -175,12 +177,14 @@ it(
   '[AC-F1-07jd-ERROR#4] 44004：提示当前状态不能做此操作并重拉详情；用户已转申诉中时标题行显示申诉中、不再有可用按钮',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
+    await openUser(server);
+    const step = await askUnfreeze(server, REASON);
     server.once('PUT', RISK_PATH, () => {
       server.changeElsewhere({ state: 'appealing' });
       return failure(44004);
     });
-    await openUser(server);
-    const { write, prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const { prior } = step;
+    const write = await step.finish();
     await announce(prior, HINT.notAllowed);
     await readAgain(server, write);
     expectNoSuccess(prior);
@@ -188,7 +192,7 @@ it(
     await waitFor(() =>
       expect(usable(main(), ANY_ENTRY).map(nameOf), 'no usable risk entry').toEqual([]),
     );
-    expect(server.writes(), 'no automatic resend').toHaveLength(1);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -197,14 +201,18 @@ it(
   '[AC-F1-07jd-ERROR#5] 20001 [reason]：在原因旁说明规则（对话框仍在、已填内容保留），不显示成功、状态不变',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
-    server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['reason'] }));
     await openUser(server);
-    const { prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const step = await askUnfreeze(server, REASON);
+    server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['reason'] }));
+    const { prior } = step;
+    await step.finish();
     await waitFor(() => expect(confirmations(), 'the dialog is still open').toHaveLength(1));
     await waitFor(() =>
       expect(reasonHint(prior, false), 'a hint beside the reason').toMatch(HINT.reason),
     );
     expectNoSuccess(prior);
+    expect(reasonField(confirmations()[0]!).value).toBe(REASON);
+    expect(server.writes()).toHaveLength(2);
     await closeConfirmations();
     await unchanged(server, 'frozen', ROW.frozen, ['unfreeze', 'ban'], ['freeze']);
   },
