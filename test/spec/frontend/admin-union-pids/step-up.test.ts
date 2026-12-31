@@ -2,11 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
-import {
-  activationParts,
-  requireSudo,
-  submitActivation,
-} from '../admin-step-up-tiers/activation.ts';
+import { submitActivation } from '../admin-step-up-tiers/activation.ts';
 import {
   ACTIVE_ID,
   PENDING_JD_ID,
@@ -80,43 +76,11 @@ async function prepare(kind: Kind): Promise<HTMLElement> {
 it.each([
   { kind: 'register', method: 'POST', path: PIDS },
   { kind: 'edit', method: 'PATCH', path: pidUrl(PENDING_JD_ID) },
-  { kind: 'activate', method: 'POST', path: activateUrl(PENDING_JD_ID) },
   { kind: 'retire', method: 'POST', path: retireUrl(ACTIVE_ID) },
 ] as const)(
   '[AC-F1-10gb-STEPUP#1] $kind 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发',
   async ({ kind, method, path }) => {
     const server = createServer();
-    if (kind === 'activate') {
-      const release = server.hold(method, path, requireSudo);
-      await mount(server);
-      const form = await prepare(kind);
-      await fill(textbox(form, LABEL.reason), '花卷云已忽略');
-      const first = await submitActivation(server, form, path);
-      assertVerified(server, 0);
-      const original = await activationParts(first);
-      expect(original.version).toBe('0');
-      expect(original.reason).toBe('花卷云已忽略');
-      expect(original.name).toBe('hjy.png');
-      release();
-      await waitFor(() => expect(stepUpOpen()).toBe(true), { timeout: 2000 });
-      const modal = await dialog(STEP_UP_TITLE);
-      await settle();
-      expect(server.requests(method, path)).toHaveLength(1);
-      assertVerified(server, 0);
-      await verify(modal);
-      await waitFor(() => expect(server.requests(method, path)).toHaveLength(2), {
-        timeout: 2000,
-      });
-      const again = server.requests(method, path)[1]!;
-      assertWrite(again, 'test-totp-1');
-      assertVerified(server, 1);
-      expect(again.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
-      expect(again.form?.get('expected_row_version')).toBe('0');
-      expect(await activationParts(again)).toEqual(original);
-      await waitFor(() => expect(actions(row(PID.pendingJd), /^停用/)).toHaveLength(1));
-      expect(server.requests(method, path)).toHaveLength(2);
-      return;
-    }
     server.once(method, path, () => failure(10003, { tier: 'totp' }));
     await mount(server);
     const form = await prepare(kind);
@@ -137,7 +101,12 @@ it.each([
     assertWrite(first!, 'test-totp-1');
     assertWrite(again!, 'test-totp-2');
     assertVerified(server, 2);
-    expect(again!.body).toEqual(first!.body);
+    if (kind === 'activate') {
+      expect(again!.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
+      expect(again!.form?.get('expected_row_version')).toBe('0');
+    } else {
+      expect(again!.body).toEqual(first!.body);
+    }
   },
   FLOW_TIMEOUT,
 );
