@@ -58,5 +58,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/payout/**'
   - 'test/spec/frontend/admin-withdrawals/**'
-status: todo
-pr: null
+status: done
+pr: 1470

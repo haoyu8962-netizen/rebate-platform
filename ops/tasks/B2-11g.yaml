@@ -114,5 +114,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/payout/**'
   - 'test/properties/domain/payout/**'
-status: todo
-pr: null
+status: done
+pr: 1468

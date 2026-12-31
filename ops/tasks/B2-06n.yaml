@@ -44,5 +44,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/payout/**'
-status: todo
-pr: null
+status: done
+pr: 1469
