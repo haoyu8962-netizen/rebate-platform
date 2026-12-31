@@ -12,7 +12,7 @@ type: impl
 # 证据边界：按官方文档写，没有实测；真实支付宝不在本任务里调用。
 refs: [BR-WDR-18, BR-WDR-13, BR-WDR-22]
 refs_hash:
-  BR-WDR-18: ed5b4dd8b5f4
+  BR-WDR-18: 27488c2bbdd9
   BR-WDR-13: fb71b383dbfb
   BR-WDR-22: 3fc7a8bd4852
 deps: []
