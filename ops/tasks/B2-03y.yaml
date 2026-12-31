@@ -6,7 +6,7 @@ type: impl
 # 规则测试要钉：withdraw.auto_payout.* 各键的 default_value 等于 BR-WDR-30 默认值表（max_amount_fen 30000、platform_daily_max_fen 200000、次数 1 / 2 / 1 / 1、⑧ 四项 10000 / 10000 / 10000 / 0 等），max_amount_fen 的 min / max 为 0 / 1000000；未登记默认的键给 null。
 refs: [BR-WDR-30]
 refs_hash:
-  BR-WDR-30: 3b07b12db30a
+  BR-WDR-30: 39b3aa2843eb
 deps: [CT-24zzr]
 paths:
   - 'apps/api/src/modules/content/domain/config-registry.ts'
