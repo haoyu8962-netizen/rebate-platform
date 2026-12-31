@@ -7,6 +7,8 @@
 // MEDIA_STORE under its digest, one audit row on the primary handle; no page is touched.
 // Operations picture upload POST /admin/v1/image-assets/{purpose} (B1-36b): the same store and audit
 // handle; no page is touched.
+// Poster backgrounds /admin/v1/poster-backgrounds* (B1-15zg): upload to MEDIA_STORE, list, review,
+// disable; app.poster_backgrounds with its audit rows on the primary handle.
 // Agreement versions /admin/v1/agreements* (F1-02p): list, one version, publish (totp step-up).
 // Dictionary editing /admin/v1/dict-items* (F1-02t): list, save-and-publish, history, rollback;
 // its keys are the union of contracts/texts.default.json and texts.admin.default.json (F1-02zd).
@@ -111,6 +113,12 @@ import { PopupAssetUploader } from './application/popup-asset-uploader.ts';
 import { AdminPopupAssetsController } from './http/admin/popup-assets.controller.ts';
 import { ImageAssetUploader } from './application/image-asset-uploader.ts';
 import { AdminImageAssetsController } from './http/admin/image-assets.controller.ts';
+import {
+  PosterBackgroundAdmin,
+  type PosterBackgroundStore,
+} from './application/poster-background-admin.ts';
+import { AdminPosterBackgroundsController } from './http/admin/poster-backgrounds.controller.ts';
+import { createKyselyPosterBackgroundStore } from './infra/kysely-poster-background-store.ts';
 import { homeSectionsSchema } from './infra/home-schema.ts';
 import { createKyselyPageConfigStore } from './infra/kysely-page-config-store.ts';
 import { DictItemAdmin, type DictItemStore } from './application/dict-item-admin.ts';
@@ -253,6 +261,14 @@ const NO_DATABASE_APP_VERSIONS: AppVersionAdminStore = {
   transaction: refuseAppVersions,
 };
 
+const refusePosterBackgrounds = (): Promise<never> =>
+  Promise.reject(new Error('content: poster backgrounds need the database'));
+
+const NO_DATABASE_POSTER_BACKGROUNDS: PosterBackgroundStore = {
+  page: refusePosterBackgrounds,
+  transaction: refusePosterBackgrounds,
+};
+
 const NO_DATABASE_AUDIT: AuditPort = {
   append: () => Promise.reject(new Error('content: picture uploads need the database')),
 };
@@ -297,6 +313,7 @@ export class ContentAdminModule {
         AdminPagesController,
         AdminPopupAssetsController,
         AdminImageAssetsController,
+        AdminPosterBackgroundsController,
         AdminAgreementsController,
         AdminDictItemsController,
         AdminDictController,
@@ -428,6 +445,28 @@ export class ContentAdminModule {
               mediaPublicBaseUrl: config.mediaPublicBaseUrl,
               logger: logger.child({ module: 'content' }),
               monotonicMs,
+            }),
+        },
+        {
+          provide: PosterBackgroundAdmin,
+          inject: [APP_CONFIG, CLOCK, MEDIA_STORE, ROOT_LOGGER, { token: DB, optional: true }],
+          useFactory: (
+            config: AppConfig,
+            clock: Clock,
+            media: MediaStore,
+            logger: Logger,
+            db?: Kysely<Database>,
+          ): PosterBackgroundAdmin =>
+            new PosterBackgroundAdmin({
+              store:
+                db === undefined
+                  ? NO_DATABASE_POSTER_BACKGROUNDS
+                  : createKyselyPosterBackgroundStore(db, (trx) => options.auditWriter(trx, clock)),
+              media,
+              clock,
+              mediaPublicBaseUrl: config.mediaPublicBaseUrl,
+              logger: logger.child({ module: 'content' }),
+              newId: newUuidV7,
             }),
         },
         {
