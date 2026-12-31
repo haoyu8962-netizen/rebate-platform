@@ -29,6 +29,15 @@
 }
 
 /*
+ * Grey-out switch (F-CFG-05), set by the app shell only. It must stay on the root element: modals
+ * are portalled to the body, and a filter on any other element would become the containing block
+ * of the fixed layers inside it.
+ */
+:root[data-grayscale='true'] {
+  filter: grayscale(1);
+}
+
+/*
  * Built-in placeholder platform icons (components/platform) are external SVGs whose currentColor
  * resolves to black inside the image, so they vanish on the dark source badge. Lighten only those
  * in dark mode, following the same two sources as the tokens: the system preference unless the
