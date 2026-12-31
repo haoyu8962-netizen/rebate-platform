@@ -118,7 +118,10 @@ export interface AutoPayoutInput {
   risk_state: 'normal' | 'frozen' | 'banned' | 'appealing';
   /** ⑤(b) the member's frozen_fen (this withdrawal included). */
   frozen_fen: bigint;
-  /** ⑥ credited_today. */
+  /**
+   * ⑥ a withdrawal of the member arrived on the decision's +08:00 day (paid_at; PAID_API or
+   * PAID_MANUAL, 负责人 2026-12-30). Not the risk label of the same name, which is about income.
+   */
   credited_today: boolean;
   counts: AutoPayoutCounts;
   /** ⑧ actual values. */
@@ -258,7 +261,7 @@ export function decideAutoPayout(input: AutoPayoutInput): AutoPayoutDecision {
   ) {
     failed.push('frozen_balance');
   }
-  // ⑥ (a) credited today.
+  // ⑥ a withdrawal arrived today.
   if (input.credited_today) failed.push('same_day');
   // ⑦
   const counts = input.counts;

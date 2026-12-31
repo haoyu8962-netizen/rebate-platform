@@ -149,7 +149,7 @@ it(
 );
 
 it(
-  '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日入账当日提现」与风险标签中文名',
+  '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日已有提现到账」与风险标签中文名',
   async () => {
     const server = createServer();
     await mount(server);
@@ -161,7 +161,7 @@ it(
     expect(text, 'reviewed_at').toContain('2026-10-2015:30');
     expect(text, 'reject_reason_code').toMatch(/RISK_SUSPECT/);
     expect(squash(textOf(section(area, DECISION))), 'unmet condition same_day').toContain(
-      CONDITION_NAME.same_day,
+      '当日已有提现到账',
     );
     expect(text).toContain(RISK_NAME.same_device_multi_account!);
     expect(text).toContain(RISK_NAME.credited_today!);

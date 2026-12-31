@@ -142,23 +142,65 @@ it('[AC-B2-11c#16] ⑤(b) 该会员 frozen_fen > 本单 amount_fen（另有未�
   expect((await f.row(first)).auto_decision).toBeNull();
 });
 
-it('[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day', async () => {
+it('[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中', async () => {
   const f = await setup(h);
   await f.post(1n, new Date('2026-10-19T01:00:00.000Z'), 'REBATE_CREDIT');
-  expect(await judge(f, await f.start(100n))).toEqual(decision('manual', ['same_day']));
+  expect(await judge(f, await f.start(100n))).toEqual(decision('auto', []));
+
+  for (const status of ['PAID_API', 'PAID_MANUAL'] as const) {
+    const paid = await setup(h);
+    const priorId = await paid.seedReviewed({
+      userId: paid.actor.userId,
+      status,
+      reviewMode: 'manual',
+      reviewedAt: at(-DAY),
+    });
+    await h.db
+      .withSchema('app')
+      .updateTable('withdrawals')
+      .set({ paid_at: at(-MINUTE) })
+      .where('id', '=', priorId)
+      .where('paid_at', 'is not', null)
+      .execute();
+    expect(await judge(paid, await paid.start(100n))).toEqual(decision('manual', ['same_day']));
+  }
 });
 
-it('[AC-B2-11c#18] ⑥ 窗口是 created_at 所在自然日的 00:00 至 created_at：前一日 23:59:59.999 的入账、申请之后才到的入账都不算', async () => {
+it('[AC-B2-11c#18] ⑥ 窗口按 paid_at 取判定时刻所在自然日：前一日 23:59:59.999 到账的不算，申请之后、判定之前到账的算；其他会员的、未到账的不算', async () => {
   const f = await setup(h);
-  await f.post(1n, new Date('2026-10-18T15:59:59.999Z'), 'REBATE_CREDIT');
+  const priorId = await f.seedReviewed({
+    userId: f.actor.userId,
+    reviewMode: 'manual',
+    reviewedAt: at(-DAY),
+  });
+  await h.db
+    .withSchema('app')
+    .updateTable('withdrawals')
+    .set({ paid_at: new Date('2026-10-18T15:59:59.999Z') })
+    .where('id', '=', priorId)
+    .where('paid_at', 'is not', null)
+    .execute();
+  await f.seedReviewed({ userId: (await f.member()).actor.userId });
+  await f.seedReviewed({ userId: f.actor.userId, status: 'FAILED' });
   expect(await judge(f, await f.start(100n))).toEqual(decision('auto', []));
 
   const g = await setup(h);
   const id = await g.start(100n);
-  await g.post(1n, new Date(NOW.getTime() + MINUTE), 'REBATE_CREDIT');
+  const lateId = await g.seedReviewed({
+    userId: g.actor.userId,
+    reviewMode: 'manual',
+    reviewedAt: at(-DAY),
+  });
+  await h.db
+    .withSchema('app')
+    .updateTable('withdrawals')
+    .set({ paid_at: at(MINUTE) })
+    .where('id', '=', lateId)
+    .where('paid_at', 'is not', null)
+    .execute();
   const later = new Date(NOW.getTime() + 2 * MINUTE);
   g.clock.set(later);
-  expect(await judge(g, id)).toEqual(decision('auto', [], {}, later));
+  expect(await judge(g, id)).toEqual(decision('manual', ['same_day'], {}, later));
 });
 
 it('[AC-B2-11c#19] ⑧ W 非 0 时启用：确认收货佣金为 0（分母 0）→ warn_withdraw_received；Y、Z 非 0 但没有订单（分母 0）不命中；三项实际值写入 warn_values', async () => {
@@ -219,7 +261,7 @@ it('[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 3
     [at(-10 * DAY), 400n],
     [at(30 * MINUTE), 800n],
   ] as const) {
-    await f.seedReviewed({
+    const priorId = await f.seedReviewed({
       userId: f.actor.userId,
       amount,
       status: 'PAID_MANUAL',
@@ -227,6 +269,15 @@ it('[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 3
       createdAt,
       reviewedAt: new Date(createdAt.getTime() + 30 * MINUTE),
     });
+    if (createdAt > NOW) {
+      await h.db
+        .withSchema('app')
+        .updateTable('withdrawals')
+        .set({ paid_at: at(-DAY) })
+        .where('id', '=', priorId)
+        .where('paid_at', 'is not', null)
+        .execute();
+    }
   }
   const id = await f.start(100n);
   const later = at(90 * MINUTE);
