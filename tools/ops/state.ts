@@ -73,7 +73,7 @@
 //   call ended without output: hard timeout or inactivity kill (exit 124), model capacity error
 //   (exit 11), or exit 10 before an answer could be validated (no `-o` file, no
 //   `turn.completed` / `turn.failed`, Codex exit non-zero, aborted, processes left behind). Such
-//   a call still counts towards the per-task Codex call cap and the no-output breaker (below).
+//   a call still counts towards the no-output breaker (below), a capacity error aside.
 //   An answer that failed validation (exit 10, validation "failed") and a position assertion
 //   failure (exit 12) stay counted.
 // - settle only gives back a round that was in fact counted for that call (CT-06zxk,
@@ -121,8 +121,8 @@
 //   ruling; a malformed one is refused, and older records keep theirs. A grant is refused
 //   (exit 2, nothing written) while rounds are left, so that every record stands for one round
 //   dispatched past the limit. The limit of `bump-attempt` is then ATTEMPT_LIMITS[kind] plus the
-//   grants of that kind; `attempts` keeps the real count. A grant opens no breaker: the cap of 10 calls, 3 calls without output in a row and
-//   the Opus failures refuse as before. `get` shows the records and, computed from them,
+//   grants of that kind; `attempts` keeps the real count. A grant opens no breaker: 3 calls
+//   without output in a row and the Opus failures refuse as before. `get` shows the records and, computed from them,
 //   `granted_attempts` and `attempt_limits` by kind (not stored).
 //
 // Opus failure breaker (RO2-03; default split of 2026-10-05, ops/approvals.yaml id 19): the
@@ -132,14 +132,13 @@
 // go to a Codex handover (dispatch.sh --handover), RV2 is blocked (no handover for funds and
 // attribution, 规划/11 §2.5, §0 rule 3). A run with a result resets the run of failures.
 //
-// Failure breakers (规划/11 §2.5; owner 2026-10-02: the Codex quota is unlimited, only failures
-// stop a task, ops/approvals.yaml id 15). `bump-attempt` refuses with exit 3 when either is open:
-// - at most 10 Codex calls per task (a runaway-loop breaker): every finished call counts, also
-//   one that ended without output and gave its round back;
-// - 3 calls of the task in a row that ended without output stop the task. A capacity error
-//   neither extends nor ends such a run.
-// Both are computed from the task's finished calls in <runs>/<id>/ (meta.<mode>.json and
-// attempts/<n>/meta.json); there is no daily cap and no quota tier.
+// Failure breaker (规划/11 §2.5; owner 2026-10-02: the Codex quota is unlimited, only failures
+// stop a task, ops/approvals.yaml id 15). `bump-attempt` refuses with exit 3 when it is open:
+// 3 calls of the task in a row that ended without output stop the task. A capacity error neither
+// extends nor ends such a run. It is computed from the task's finished calls in <runs>/<id>/
+// (meta.<mode>.json and attempts/<n>/meta.json). There is no cap on the number of calls, per task
+// (10 until 2026-12-31, ops/approvals.yaml id 317) or per day, and no quota tier: calls with
+// output are limited by the rounds.
 //
 // One release of the no-output breaker (owner 2026-12-23, ops/approvals.yaml id 297;
 // CT-06zzzzzzzzc): NO_OUTPUT_RELEASES names the task, the engine, the counter and the calls that
@@ -154,13 +153,13 @@
 // call is missing (another call is just archiving it, or it is lost or damaged), and a check that
 // fails (a record or the state file cannot be read, no lock) refuses with exit 3, because
 // codex-run.sh takes other failures for a warning. `--dry-run` checks and writes nothing. The
-// limits, the cap of 10 calls and what counts as a call without output are unchanged.
+// limits and what counts as a call without output are unchanged.
 //
 // Engines (owner decision 2026-10-21, ops/approvals.yaml id 36): a call of tools/agent/
 // claude-run.sh (a fresh, independent Claude context standing in for Codex) records
 // `engine: "claude-independent"` in its meta.json; a meta.json without `engine` is a Codex call.
 // The rounds are the task's, whoever runs them: a rule-test attempt or a review round of either
-// engine uses the same counter and the same limits (3 / 2 / 3). The two failure breakers are
+// engine uses the same counter and the same limits (3 / 2 / 3). The failure breaker is
 // computed per engine (`taskCalls(id, engine)`, `bump-attempt --engine`): Codex calls that hit a
 // usage limit or failed say nothing about the Claude calls, and the other way round.
 // The engine a caller names to bump-attempt is its own claim; the runners therefore check their
@@ -1431,12 +1430,10 @@ export function runCallMetas(runDir: string): CallMeta[] {
   return [...metas.values()].sort((a, b) => a.started_at.localeCompare(b.started_at));
 }
 
-/** 规划/11 §2.5: runaway-loop breaker, every finished Codex call of the task counts. */
-export const MAX_CALLS_PER_TASK = 10;
 /** 规划/11 §2.5: this many calls of a task in a row without output stop the task. */
 export const MAX_CONSECUTIVE_NO_OUTPUT = 3;
 
-export type BreakerReason = { breaker: 'task_calls' | 'no_output'; message: string };
+export type BreakerReason = { breaker: 'no_output'; message: string };
 
 export type NoOutputRelease = {
   /** Id in ops/approvals.yaml. */
@@ -1539,7 +1536,7 @@ function roundsSince(bumps: PendingBump[], release: NoOutputRelease): PendingBum
 
 export type TaskCalls = {
   task: string;
-  /** Finished Codex calls of the task, with or without output. */
+  /** Finished calls of the task and engine, with or without output; information only. */
   calls: number;
   /** Trailing calls without output; capacity errors are skipped. */
   consecutive_no_output: number;
@@ -1550,9 +1547,8 @@ export type TaskCalls = {
 };
 
 /**
- * The failure breakers of one task and engine, from its finished calls in <runs>/<id>/. They
- * close as soon as the next call would cross a limit: at 10 calls, at 3 consecutive calls without
- * output. Each engine has its own (ops/approvals.yaml id 36); the default is Codex. Only a check
+ * The failure breaker of one task and engine, from its finished calls in <runs>/<id>/: open after
+ * 3 consecutive calls without output. Each engine has its own (ops/approvals.yaml id 36); the default is Codex. Only a check
  * for a given call can use a release (NO_OUTPUT_RELEASES); without one the breaker stays open and
  * its message names the release still unused.
  */
@@ -1570,12 +1566,6 @@ export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCa
     consecutive += 1;
   }
   const reasons: BreakerReason[] = [];
-  if (metas.length >= MAX_CALLS_PER_TASK) {
-    reasons.push({
-      breaker: 'task_calls',
-      message: `${id}: 已累计调用 ${independent || 'Codex'} ${metas.length} 次，达到每任务上限 ${MAX_CALLS_PER_TASK} 次（防失控循环，规划/11 §2.5）；停止该任务并报告：拆小任务或标 blocked`,
-    });
-  }
   const named = releaseEntry(id, engine);
   let releasedBy: number | undefined;
   if (
