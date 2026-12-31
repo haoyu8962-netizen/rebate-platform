@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
+import { expectNoVerification } from '../admin-step-up-tiers/user-submit.ts';
 import {
   PLATFORM_LABEL,
   REASON,
@@ -39,7 +42,6 @@ import {
   squash,
   stepUpDialogs,
   submitOf,
-  verify,
 } from './bindings-helpers.ts';
 
 /** Opens the confirmation of `action` on `platform` and returns its text (spaces removed). */
@@ -136,12 +138,13 @@ it(
         expect(server.writes(), 'a disabled submit sends nothing').toHaveLength(writtenBefore);
       } else {
         const sent = server.writes().length;
+        replyBinding(server, 'taobao', 'disable');
         await click(submit);
         await settle();
-        const written = stepUpDialogs().length > 0;
+        expectNoVerification(server);
+        const written = server.writes().length > sent;
         if (written) {
-          await verify(server);
-          await waitFor(() => expect(server.writes().length).toBe(sent + 1));
+          expect(server.writes()).toHaveLength(sent + 1);
           await settled(server);
         }
         // Stopped before sending: a hint beside the reason or a new notice; refused with 20001
@@ -161,13 +164,15 @@ it(
       await closeConfirmations();
     }
     // Exactly 200 characters go through; surrounding blanks are trimmed before sending.
-    const limit = await perform(server, 'taobao', 'disable', '理'.repeat(REASON_MAX));
+    replyBinding(server, 'taobao', 'disable');
+    const limit = await changeRebate(server, 'taobao', 'disable', '理'.repeat(REASON_MAX));
     expect(limit.write.body).toEqual({
       reason: '理'.repeat(REASON_MAX),
       expected_row_version: ROW_VERSION.taobao,
     });
     await closeConfirmations();
-    const trimmed = await perform(server, 'pdd', 'disable', `  ${REASON} \n`);
+    replyBinding(server, 'pdd', 'disable');
+    const trimmed = await changeRebate(server, 'pdd', 'disable', `  ${REASON} \n`);
     expect(trimmed.write.body).toEqual({ reason: REASON, expected_row_version: ROW_VERSION.pdd });
   },
   FLOW_TIMEOUT,

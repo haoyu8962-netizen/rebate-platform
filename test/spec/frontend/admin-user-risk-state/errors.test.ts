@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
 import {
   DETAIL,
   LATER,
@@ -66,7 +68,7 @@ it(
       return failure(20902, { resource: 'user_risk_state' });
     });
     await openUser(server);
-    const { write, prior } = await perform(server, 'freeze', FREEZE);
+    const { write, prior } = await changeRisk(server, 'freeze', FREEZE);
     expectBody(
       write,
       {
@@ -84,7 +86,8 @@ it(
     await headerShows('normal');
     await closeConfirmations();
 
-    const retry = await perform(server, 'freeze', FREEZE);
+    replyRisk(server);
+    const retry = await changeRisk(server, 'freeze', FREEZE);
     expectBody(
       retry.write,
       {
@@ -95,7 +98,7 @@ it(
       },
       'none',
     );
-    expect(passOf(retry.write)).toBe(server.issued[1]);
+    expect(passOf(retry.write)).toBeNull();
     expect(server.answerOf(retry.write)).toBe(0);
     await announceSuccess(retry.prior, 'freeze');
     await headerShows('frozen');
@@ -115,7 +118,8 @@ it(
       reason_category: 'other',
       reason: '另一位运营已处理',
     });
-    const { write, prior } = await perform(server, 'ban', BAN);
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'ban', BAN);
     expectBody(write, {
       action: 'ban',
       reason_category: 'malicious_rights',
@@ -130,7 +134,8 @@ it(
     await expectEntries(['unfreeze', 'ban'], ['freeze']);
     await closeConfirmations();
 
-    const retry = await perform(server, 'ban', BAN);
+    replyRisk(server);
+    const retry = await changeRisk(server, 'ban', BAN);
     expectBody(retry.write, {
       action: 'ban',
       reason_category: 'malicious_rights',
@@ -212,7 +217,7 @@ it(
     const server = createServer(userIn('normal'), { writes: ['freeze'] });
     server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['frozen_until'] }));
     await openUser(server);
-    const { write, prior } = await perform(server, 'freeze', { ...FREEZE, period: LATER });
+    const { write, prior } = await changeRisk(server, 'freeze', { ...FREEZE, period: LATER });
     expectBody(
       write,
       {
@@ -240,7 +245,7 @@ it(
     const server = createServer(userIn('normal'), { writes: ['ban'] });
     server.once('PUT', RISK_PATH, () => failure(10403, { reason: 'admin_permission_denied' }));
     await openUser(server);
-    const { prior } = await perform(server, 'ban', BAN);
+    const { prior } = await changeRisk(server, 'ban', BAN);
     await announce(prior, HINT.forbidden);
     await settled(server);
     expectNoSuccess(prior);
@@ -257,7 +262,7 @@ it(
     const server = createServer(userIn('banned'), { writes: ['unban'] });
     server.once('PUT', RISK_PATH, () => Promise.reject(new TypeError('offline')));
     await openUser(server);
-    const { prior } = await perform(server, 'unban', { reason: REASON });
+    const { prior } = await changeRisk(server, 'unban', { reason: REASON });
     await announce(prior, HINT.failed);
     await settled(server);
     expectNoSuccess(prior);

@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
+import { expectNoVerification, submitDirect } from '../admin-step-up-tiers/user-submit.ts';
 import {
   CATEGORIES,
   EARLIER,
+  LATER,
   REASON,
   REASON_MAX,
+  RISK_PATH,
   ROW,
   createServer,
   hasZone,
@@ -195,7 +200,8 @@ it(
     await headerShows('normal');
     await closeConfirmations();
     // Surrounding blanks are trimmed before sending.
-    const trimmed = await perform(server, 'freeze', {
+    replyRisk(server);
+    const trimmed = await changeRisk(server, 'freeze', {
       category: 'abnormal_trade',
       period: 'none',
       reason: `  ${REASON} \n`,
@@ -235,12 +241,13 @@ it(
         expect(stepUpDialogs()).toEqual([]);
         expect(server.writes()).toHaveLength(sent);
       } else {
+        replyRisk(server);
         await click(submit);
         await settle();
-        const written = stepUpDialogs().length > 0;
+        expectNoVerification(server);
+        const written = server.writes().length > sent;
         if (written) {
-          await verify(server);
-          await waitFor(() => expect(server.writes().length).toBe(sent + 1));
+          expect(server.writes()).toHaveLength(sent + 1);
           await settled(server);
           expect(server.answerOf(server.writes().at(-1)!), 'no category is refused').toBe(20001);
         }
@@ -256,6 +263,16 @@ it(
       await headerShows('normal');
       await closeConfirmations();
     }
+    // 缺项在前端被拦下时，补齐类别再确认也应直接提交。
+    replyRisk(server);
+    const { write } = await changeRisk(server, 'ban', { category: 'other', reason: REASON });
+    expectBody(write, {
+      action: 'ban',
+      reason_category: 'other',
+      reason: REASON,
+      expected_row_version: null,
+    });
+    expect(server.answerOf(write)).toBe(0);
   },
   FLOW_TIMEOUT,
 );
@@ -287,12 +304,13 @@ it(
       expect(stepUpDialogs()).toEqual([]);
       expect(server.writes()).toHaveLength(sent);
     } else {
+      replyRisk(server);
       await click(submit);
       await settle();
-      const written = stepUpDialogs().length > 0;
+      expectNoVerification(server);
+      const written = server.writes().length > sent;
       if (written) {
-        await verify(server);
-        await waitFor(() => expect(server.writes().length).toBe(sent + 1));
+        expect(server.writes()).toHaveLength(sent + 1);
         await settled(server);
         const write = server.writes().at(-1)!;
         const body = write.body as Record<string, unknown>;
@@ -307,6 +325,24 @@ it(
     expect(server.risk()).toMatchObject({ state: 'normal', row_version: null });
     expectNoSuccess(prior);
     await headerShows('normal');
+
+    // 把过去的时间改为有效期限后，确认即提交，不再弹验证。
+    await choosePeriod(LATER);
+    replyRisk(server);
+    const start = server.log.length;
+    const submitAgain = submitOf(await confirmation());
+    const write = await submitDirect(server, start, submitAgain, 'PUT', RISK_PATH);
+    expectBody(
+      write,
+      {
+        action: 'freeze',
+        reason_category: 'abnormal_trade',
+        reason: REASON,
+        expected_row_version: null,
+      },
+      LATER,
+    );
+    expect(server.answerOf(write)).toBe(0);
   },
   FLOW_TIMEOUT,
 );

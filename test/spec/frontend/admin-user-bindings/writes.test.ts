@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { act, fireEvent, waitFor } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
+import { expectNoVerification, submitDirect } from '../admin-step-up-tiers/user-submit.ts';
 import {
   OTP,
   REASON,
@@ -83,8 +86,10 @@ it(
   async () => {
     const server = createServer(activeUser(), { writes: ['pdd/disable'] });
     await openUser(server);
-    const { write, prior } = await perform(server, 'pdd', 'disable', REASON);
-    expectWrite(server, write, bindingPath('pdd', 'disable'), {
+    replyBinding(server, 'pdd', 'disable');
+    const { write, prior } = await changeRebate(server, 'pdd', 'disable', REASON);
+    expect(write.path).toBe(bindingPath('pdd', 'disable'));
+    expect(write.body).toEqual({
       reason: REASON,
       expected_row_version: ROW_VERSION.pdd,
     });
@@ -105,8 +110,10 @@ it(
       { writes: ['pdd/enable', 'taobao/enable'] },
     );
     await openUser(server);
-    const pdd = await perform(server, 'pdd', 'enable', REASON);
-    expectWrite(server, pdd.write, bindingPath('pdd', 'enable'), {
+    replyBinding(server, 'pdd', 'enable');
+    const pdd = await changeRebate(server, 'pdd', 'enable', REASON);
+    expect(pdd.write.path).toBe(bindingPath('pdd', 'enable'));
+    expect(pdd.write.body).toEqual({
       reason: REASON,
       expected_row_version: ROW_VERSION.pdd,
     });
@@ -115,8 +122,10 @@ it(
     await waitFor(() => expect(entriesOf('pdd')).toEqual(['disable']));
     await closeConfirmations();
 
-    const taobao = await perform(server, 'taobao', 'enable', REASON);
-    expectWrite(server, taobao.write, bindingPath('taobao', 'enable'), {
+    replyBinding(server, 'taobao', 'enable');
+    const taobao = await changeRebate(server, 'taobao', 'enable', REASON);
+    expect(taobao.write.path).toBe(bindingPath('taobao', 'enable'));
+    expect(taobao.write.body).toEqual({
       reason: REASON,
       expected_row_version: ROW_VERSION.taobao,
     });
@@ -133,18 +142,16 @@ it(
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/disable', 'taobao/enable'] });
     await openUser(server);
-    const first = await perform(server, 'taobao', 'disable', REASON);
+    replyBinding(server, 'taobao', 'disable');
+    const first = await changeRebate(server, 'taobao', 'disable', REASON);
     await rowShows('taobao', STATUS_SHOWN.blocked);
     await closeConfirmations();
-    // perform() waits for a second step-up dialog and checks that nothing left before it.
-    const second = await perform(server, 'taobao', 'enable', REASON);
-    expect(server.verifies()).toHaveLength(2);
-    expect(passOf(first.write)).toBe(server.issued[0]);
-    expect(passOf(second.write)).toBe(server.issued[1]);
-    expect(passOf(second.write)).not.toBe(passOf(first.write));
-    expect(server.log.indexOf(second.write)).toBeGreaterThan(
-      server.log.indexOf(server.verifies()[1]!),
-    );
+    replyBinding(server, 'taobao', 'enable');
+    const second = await changeRebate(server, 'taobao', 'enable', REASON);
+    expect(server.verifies()).toEqual([]);
+    expect(passOf(first.write)).toBeNull();
+    expect(passOf(second.write)).toBeNull();
+    expect(server.writes()).toEqual([first.write, second.write]);
     expect(second.write.body).toEqual({
       reason: REASON,
       expected_row_version: ROW_VERSION.taobao + 1,
@@ -160,18 +167,16 @@ it(
   async () => {
     const server = createServer(activeUser(), { writes: ['taobao/disable'] });
     await openUser(server);
-    const release = server.hold('POST', bindingPath('taobao', 'disable'));
+    const gate = Promise.withResolvers<void>();
+    replyBinding(server, 'taobao', 'disable', gate.promise);
     try {
       const layer = await open(await entry('taobao', 'disable'));
       await fill(reasonField(layer), REASON);
       const submit = submitOf(layer);
-      await act(async () => {
-        fireEvent.click(submit);
-        fireEvent.click(submit);
+      await submitDirect(server, 0, submit, 'POST', bindingPath('taobao', 'disable'), {
+        twice: true,
+        held: true,
       });
-      await stepUp();
-      await verify(server, true);
-      await waitFor(() => expect(server.writes()).toHaveLength(1));
       await settle();
       if (submit.isConnected) {
         await click(submit);
@@ -181,11 +186,12 @@ it(
       expect(stepUpDialogs(), 'no second step-up while the write is in flight').toEqual([]);
       expect(server.writes()).toHaveLength(1);
     } finally {
-      release();
+      gate.resolve();
     }
     await settled(server);
     expect(server.writes()).toHaveLength(1);
-    expect(server.verifies()).toHaveLength(1);
+    expectNoVerification(server);
+    expect(server.verifies()).toHaveLength(0);
     await rowShows('taobao', STATUS_SHOWN.blocked);
   },
   FLOW_TIMEOUT,

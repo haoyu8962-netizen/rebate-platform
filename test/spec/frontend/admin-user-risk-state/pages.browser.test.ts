@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
 import {
   BASE_URL,
   OTP,
@@ -246,9 +247,11 @@ it('[AC-F1-07jd-BROWSER#2] 超管看无风控行的正常用户：【封禁】�
   await dialog.getByRole('textbox', { name: /原因/ }).fill(REASON);
   expect(server.requests('PUT'), 'nothing sent before the submit').toEqual([]);
   await screenshot('admin-user-risk-ban', marker);
+  replyRisk(server);
   await page.elementLocator(submitIn(dialog.element())).click();
 
-  await verifyStep(server);
+  await expect.poll(() => server.writes().length, { timeout: 1500 }).toBe(1);
+  expect(page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ }).elements()).toEqual([]);
   await expect.element(main.getByRole('button', { name: /^解\s*封$/ }), FIRST).toBeVisible();
   await expect.element(page.elementLocator(marker), FIRST).toHaveAttribute('data-pending', '0');
   // The row's buttons hold 解封 only, so 已封禁 can only come from its state tag.
@@ -265,7 +268,8 @@ it('[AC-F1-07jd-BROWSER#2] 超管看无风控行的正常用户：【封禁】�
     reason: REASON,
     expected_row_version: null,
   });
-  expect(write.headers.get('X-Step-Up-Token')).toBe(server.issued[0]);
+  expect(server.verifies()).toEqual([]);
+  expect(write.headers.has('X-Step-Up-Token')).toBe(false);
   expect(write.headers.has('Idempotency-Key')).toBe(false);
   expect(server.strays()).toEqual([]);
 });

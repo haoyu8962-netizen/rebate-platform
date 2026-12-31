@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { changeRebate } from '../admin-step-up-tiers/user-bindings.ts';
+import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
 import {
   COOLDOWN_UNTIL,
   REASON,
@@ -56,7 +58,7 @@ it(
       return failure(20902, { resource: 'union_binding' });
     });
     await openUser(server);
-    const { write, prior } = await perform(server, 'taobao', 'disable', REASON);
+    const { write, prior } = await changeRebate(server, 'taobao', 'disable', REASON);
     expect(write.body).toEqual({ reason: REASON, expected_row_version: ROW_VERSION.taobao });
     await announce(prior, HINT.changed);
     await readAgain(server, write);
@@ -64,12 +66,13 @@ it(
     await rowShows('taobao', STATUS_SHOWN.active);
     await closeConfirmations();
 
-    const retry = await perform(server, 'taobao', 'disable', REASON);
+    replyBinding(server, 'taobao', 'disable');
+    const retry = await changeRebate(server, 'taobao', 'disable', REASON);
     expect(retry.write.body).toEqual({
       reason: REASON,
       expected_row_version: ROW_VERSION.taobao + 1,
     });
-    expect(passOf(retry.write)).toBe(server.issued[1]);
+    expect(passOf(retry.write)).toBeNull();
     expect(server.answerOf(retry.write)).toBe(0);
     await announce(retry.prior, HINT.disable);
     await rowShows('taobao', STATUS_SHOWN.blocked);
@@ -108,7 +111,7 @@ it(
       failure(20001, { fields: ['platform'] }),
     );
     await openUser(server);
-    const { prior } = await perform(server, 'pdd', 'disable', REASON);
+    const { prior } = await changeRebate(server, 'pdd', 'disable', REASON);
     await announce(prior, HINT.platform);
     await settled(server);
     expectNoSuccess(server, freshText(prior));
@@ -141,7 +144,7 @@ it(
       failure(10403, { reason: 'admin_permission_denied' }),
     );
     await openUser(server);
-    const { prior } = await perform(server, 'taobao', 'disable', REASON);
+    const { prior } = await changeRebate(server, 'taobao', 'disable', REASON);
     await announce(prior, HINT.forbidden);
     await settled(server);
     expectNoSuccess(server, freshText(prior));
@@ -158,7 +161,7 @@ it(
       Promise.reject(new TypeError('offline')),
     );
     await openUser(server);
-    const { prior } = await perform(server, 'taobao', 'disable', REASON);
+    const { prior } = await changeRebate(server, 'taobao', 'disable', REASON);
     await announce(prior, HINT.failed);
     await settled(server);
     expectNoSuccess(server, freshText(prior));
