@@ -1,0 +1,42 @@
+id: CT-06browsermem
+repo: rebate-platform
+title: '测试机浏览器整套（verify-container.sh --browser）每轮都在容器内存上限处被杀：把 Chromium 的共享内存从 /tmp 内存盘挪到磁盘上的卷'
+type: guard-change
+# 2026-12-31 入账。工具改动（tools/ops/**）加一处测试配置（test/vitest.browser.config.ts），不改任何用例、断言、判定、内存上限与加固参数。
+# 现象：同一提交连跑 6 轮（couli-runs/F1-01z/browser/1–6）全部退出 1，没有断言失败，都是
+#   「The chromium page crashed while running tests」或「Browser connection was closed while running tests」，崩溃时在跑的文件每轮不同；
+#   主干提交 222a04648 上再跑 4 轮（couli-runs/CT-06browsermem/browser/1–4）同样 4 轮全崩。
+# 原因（测试机实测，2026-12-31）：
+#   ① 内核日志：每轮都是容器的内存 cgroup 到上限（lan-run 给 --browser 的 12 GiB）后杀掉 chrome-headless 渲染进程（CONSTRAINT_MEMCG）；
+#      被杀时 anon 约 3 GiB、shmem 约 9 GiB。不是 /dev/shm 只有 64 MB 的问题：/dev/shm 全程占用 0（Playwright 带 --disable-dev-shm-usage 启动）。
+#   ② 逐秒采样：/work 内存盘稳定在约 845 MiB；涨的是 /tmp 内存盘，十几秒内从几百 MiB 冲到 7 GiB 以上，du 看不到文件（建完即删的匿名文件）。
+#   ③ 这些文件由渲染进程持有：单个渲染进程同时有 500～2400 个 2 MiB 的共享内存文件，抽查 277 个整个文件全是零（预留了没写过）。
+#      内存盘上预留（fallocate）就实占内存；磁盘文件系统上预留不占内存。CI 的浏览器用例直接在运行机上跑，/tmp 不在计入上限的内存盘上，
+#      最近 80 次 CI 运行里含浏览器用例的作业 39 次成功、0 次失败（其余取消或跳过）。
+#   这 2 MiB 一块的共享内存具体是 Chromium 的哪个机制没有查清（没有拿到调用栈）；修法不依赖这一点。
+# 做：verify-container.sh 里跑整套浏览器用例的两个容器（--browser，以及含 test:browser 的完整 pnpm verify）多挂一个匿名卷（宿主磁盘，随容器删除）到 /home/node，
+#   经 COULI_BROWSER_TMPDIR 交给浏览器用例；完整 pnpm verify 那一处与 --browser 同一份定义，只有假 docker 的工具测试，没有在测试机上真跑；
+#   test/vitest.browser.config.ts 在该变量非空时把它作为 Chromium 的 TMPDIR（launchOptions.env，叠在当前进程环境上），不设时与原来完全相同。
+#   镜像定义（Dockerfile、entrypoint.sh）不动，镜像不重建。工具测试补三条，另有两条逐项钉住容器挂载清单的旧断言各加这一项；README 与脚本头注释补说明。
+# 不做：不调内存上限（那在 couli-runs 的 lan-run.sh 里，不在本仓库）；不改并发数；不动其他模式的容器（--red 只跑本任务新增的浏览器用例，量小，照旧）。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/ops/verify-container.sh'
+  - 'tools/ops/verify-container.test.ts'
+  - 'tools/ops/verify-container.services.test.ts'
+  - 'tools/ops/README.md'
+  - 'test/vitest.browser.config.ts'
+protected_paths:
+  - 'tools/ops/verify-container.sh'
+  - 'tools/ops/verify-container.test.ts'
+  - 'tools/ops/verify-container.services.test.ts'
+  - 'tools/ops/README.md'
+  - 'test/vitest.browser.config.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm test:tools'
+  - 'pnpm verify:fast'
+status: todo

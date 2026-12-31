@@ -1,0 +1,35 @@
+{
+  "task": "CT-06browsermem",
+  "risk_note": "CT-06browsermem (guard-change). Only tools/ops/verify-container.sh, its two tool tests, tools/ops/README.md and test/vitest.browser.config.ts change. The two containers that run the whole browser suite (--browser, and the full pnpm verify) get one anonymous volume at /home/node, removed with the container, and COULI_BROWSER_TMPDIR names it; the browser config passes it to Chromium as TMPDIR when the variable is set and behaves exactly as before when it is not. No test case, assertion, pass condition, memory limit, hardening flag, image or entrypoint changes; no funds or attribution code is touched. Ledger tester: none, no new rule test; spec_commit is the main commit the branch starts from. Really run, on the test machine, real container and real browser, 12 GiB limit, two renderer pages: before the change five rounds (four on main 222a04648, one on the branch point f634b1a75) all exit 1 with no assertion failure, stopped after 44 to 64 of 69 files, container memory at the limit each time, /tmp tmpfs sampled at 6.6 to 8.1 GiB, 1 or 2 kernel cgroup kills of the renderer per round; after the change six consecutive rounds on the same commit 0fa0d6ef603c49e4519171d29124ebef2fc99fca all exit 0, 69 of 69 files and 225 tests each, 76 to 81 s, memory peak 4517 to 5512 MiB, /tmp at most 14 MiB, no kill (couli-runs/CT-06browsermem/browser/8 to 13; one more green round on the first fix commit 52cece54a, browser/5). Tool tests in the container (--tests, 35 files, 692 tests) on 0fa0d6ef6: 5 failures, all in tools/ops/spec.test.ts (4) and tools/ops/task.test.ts (1), which report that the planning repository is not found in the container; the same 5 fail on the unchanged branch point f634b1a75 in the same mode, so they do not come from this change and were not pursued. Only covered by stubs or by reading the code: the full pnpm verify container gets the same volume and variable (asserted with a fake docker), it was not run for real; that CI is unaffected rests on the config doing nothing when the variable is unset and on CI history (39 successes, 0 failures of the job with the browser tests in the last 80 runs), the full verification is the required CI checks of this PR. Not verified: the second test machine (WSL2); a machine with a small docker data disk (each round reserves a few GiB there while it runs); --red browser runs, which are unchanged; which Chromium mechanism creates the 2 MiB shared memory files (the fix does not depend on it). The commit that adds this file changes nothing else, so the six rounds and the review are on its parent 0fa0d6ef6.",
+  "spec_commit": "f634b1a7573581df911d61eb683e9a882d329fd8",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (money form because the task is RV2, default effort medium, read only, no test run by the reviewer). The trusted root was a separate clone of main 67e1ac555 with this task's ledger copied in; base f634b1a75, reviewed head 0fa0d6ef603c49e4519171d29124ebef2fc99fca. Round 1, full review: pass, no S0 / S1 / S2 finding, nothing out of scope, all seven checklist items na. The reviewer notes that it ran neither the container nor the browser tests and that the memory effect is for the test machine to show."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "6db7bac204d90df9d38dffc0c814609eec15fff2",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
