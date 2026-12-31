@@ -3,15 +3,17 @@
 // `<MEDIA_PUBLIC_BASE_URL>/<sha256>.<svg|png|json|jpg>` (json and jpg: the home popup's Lottie
 // animation and its fallback picture, F1-09r / BR-TEXT-26), so readers derive the URL with mediaUrlOf without
 // touching the store, and writing the same digest twice is a no-op returning the same URL.
-// local / test: in-process memory stand-in. staging / prod: until the OSS adapter lands (B1-30),
-// construction succeeds and every put fails per request (MediaStoreUnavailableError, a plain Error
+// local / test: in-process memory stand-in. staging / prod: the media bucket of MEDIA_OSS_* (B1-30b,
+// OssMediaStore); without it construction succeeds and every put fails per request (MediaStoreUnavailableError, a plain Error
 // the global filter maps to HTTP 500 / 50001), like the SMS sender default. Logs carry the digest
 // only, never the content.
 // Erasable syntax only (also compiled by the `test` project).
 import { createHash } from 'node:crypto';
 import type { AppEnv } from '../config/index.ts';
-import { MEDIA_DEFAULT_LOCAL_BASE_URL } from '../config/media.ts';
+import { MEDIA_DEFAULT_LOCAL_BASE_URL, type MediaOssConfig } from '../config/media.ts';
 import type { RootLogger } from '../logging/index.ts';
+import { MediaCredentialError, readMediaOssCredential } from './oss-credential.ts';
+import { putOssObject } from './oss-sdk.ts';
 
 export type MediaContentType = 'image/svg+xml' | 'image/png' | 'application/json' | 'image/jpeg';
 export type MediaFormat = 'svg' | 'png' | 'json' | 'jpg';
@@ -125,7 +127,7 @@ export class MemoryMediaStore implements MediaStore {
   }
 }
 
-/** staging / prod before the OSS adapter (B1-30): constructs, then every put fails per request. */
+/** staging / prod without MEDIA_OSS_* or the base URL: constructs, then every put fails per request. */
 class UnavailableMediaStore implements MediaStore {
   readonly #logger: RootLogger;
 
@@ -147,16 +149,70 @@ class UnavailableMediaStore implements MediaStore {
   }
 }
 
-/** Local/test use memory; staging/prod construct successfully and fail on every put. */
+const SDK_CODE = /^[A-Za-z]{1,64}$/;
+
+/** The `code` of an SDK error when it is a plain word; never its message, which names the request. */
+function sdkCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  return typeof error.code === 'string' && SDK_CODE.test(error.code) ? error.code : undefined;
+}
+
+/**
+ * The public media bucket (B1-30b). The key file is read on every put, so a new key needs no
+ * restart. An object that is already there holds the same bytes (content-addressed) and is kept.
+ */
+class OssMediaStore implements MediaStore {
+  readonly #baseUrl: string;
+  readonly #oss: MediaOssConfig;
+  readonly #logger: RootLogger;
+
+  constructor(baseUrl: string, oss: MediaOssConfig, logger: RootLogger) {
+    this.#baseUrl = baseUrl;
+    this.#oss = oss;
+    this.#logger = logger;
+  }
+
+  async put(input: MediaPutInput): Promise<{ url: string }> {
+    const format = checkInput(input);
+    const { sha256, bytes, contentType } = input;
+    const url = mediaUrlOf(this.#baseUrl, sha256, format);
+    try {
+      const credential = await readMediaOssCredential(this.#oss.accessKeyFile);
+      // The base URL serves the bucket root, so its path is part of the object key.
+      const key = new URL(url).pathname.slice(1);
+      await putOssObject(this.#oss, credential, { key, bytes, contentType });
+    } catch (error) {
+      const reason = error instanceof MediaCredentialError ? 'credential' : 'upload';
+      const code = reason === 'upload' ? sdkCodeOf(error) : undefined;
+      this.#logger.warn(
+        {
+          event: 'media_store_put_failed',
+          sha256,
+          reason,
+          ...(code === undefined ? {} : { code }),
+        },
+        'media store put failed',
+      );
+      throw new MediaStoreUnavailableError();
+    }
+    return { url };
+  }
+}
+
+/** Local/test use memory; staging/prod the media bucket, or a store that fails on every put. */
 export function createMediaStore(
   appEnv: AppEnv,
   baseUrl: string | undefined,
   logger: RootLogger,
+  oss?: MediaOssConfig | null,
 ): MediaStore {
   if (appEnv === 'local' || appEnv === 'test') {
     return new MemoryMediaStore(
       baseUrl === undefined || baseUrl === '' ? MEDIA_DEFAULT_LOCAL_BASE_URL : baseUrl,
     );
+  }
+  if (oss !== undefined && oss !== null && baseUrl !== undefined && baseUrl !== '') {
+    return new OssMediaStore(baseUrl, oss, logger);
   }
   return new UnavailableMediaStore(logger);
 }

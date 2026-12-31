@@ -178,7 +178,7 @@ export class PlatformModule {
         { provide: CLOCK, useValue: options.clock },
         { provide: ROOT_LOGGER, useValue: options.logger },
         // Content-addressed media store (F1-06z): memory stand-in in local / test; staging / prod
-        // fail every put per request until the OSS adapter lands (never a startup refusal).
+        // write to the media bucket of MEDIA_OSS_* (B1-30b), or fail every put per request without it.
         {
           provide: MEDIA_STORE,
           useFactory: () =>
@@ -186,6 +186,7 @@ export class PlatformModule {
               options.config.appEnv,
               options.config.mediaPublicBaseUrl,
               options.logger,
+              options.config.mediaOss,
             ),
         },
         // Private export store (B1-34d): signed-link memory stand-in in local / test; staging / prod
