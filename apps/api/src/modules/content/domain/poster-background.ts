@@ -1,6 +1,6 @@
 // B1-15zg / BR-INV-18: rules of one background picture of the invite poster (contract
-// AdminPosterBackground). Pure: no I/O, no clock, pixels are never decoded: the
-// image data of a PNG is only inflated to see that it is whole, a JPEG is read up to its scan data.
+// AdminPosterBackground). Pure: no I/O, no clock, pixels are never decoded: the image data of a
+// PNG is only inflated to see that it is whole, a JPEG is read up to its first scan header.
 import { crc32, inflateSync } from 'node:zlib';
 import { inspectImageAsset, type ImageAssetRejectReason } from './image-asset.ts';
 import { inflatedSize } from './platform-icon/png.ts';
@@ -152,19 +152,54 @@ function tiffOrientation(tiff: Uint8Array): number | undefined {
   return undefined;
 }
 
+/** Whether whole tables fill the segment; sizeAt gives Infinity for a table that is not legal. */
+function tablesFill(data: Uint8Array, sizeAt: (at: number) => number): boolean {
+  let at = 0;
+  while (at < data.length) at += sizeAt(at);
+  return at === data.length;
+}
+
+/** DQT: precision and table number (4 bits each), then 64 values of 1 or 2 bytes. */
+function quantizationTablesFill(data: Uint8Array): boolean {
+  return tablesFill(data, (at) => {
+    const head = data[at]!;
+    return head >> 4 <= 1 && (head & 15) <= 3 ? 1 + 64 * ((head >> 4) + 1) : Infinity;
+  });
+}
+
+/** DHT: class and table number (4 bits each), 16 counts, then as many symbols as they add up to. */
+function huffmanTablesFill(data: Uint8Array): boolean {
+  return tablesFill(data, (at) => {
+    const head = data[at]!;
+    const symbols = data.subarray(at + 1, at + 17).reduce((sum, count) => sum + count, 0);
+    return head >> 4 <= 1 && (head & 15) <= 3 && symbols <= 256 ? 17 + symbols : Infinity;
+  });
+}
+
+/** Number of components of a frame the renderer decodes; undefined when its header is not legal. */
+function frameComponents(marker: number, data: Uint8Array): number | undefined {
+  // Precision (1), height (2), width (2), number of components (1), 3 bytes for each of them.
+  const precision = data[0];
+  const count = data[5];
+  if (!JPEG_FRAMES.includes(marker) || count === undefined || count < 1 || count > 4) {
+    return undefined;
+  }
+  if (precision !== 8 && !(precision === 12 && marker !== 0xc0)) return undefined;
+  return data.length === 6 + 3 * count ? count : undefined;
+}
+
 /**
- * What the segments before the scan data say: whether the picture can be decoded (the first frame
- * header is of a type the renderer reads, and a scan follows it) and whether it is shown with width
- * and height swapped (orientation 5–8 in the first Exif segment). inspectImageAsset has checked
- * that a frame header comes before any scan.
+ * The structure of a JPEG up to and including its first scan header. undefined: refused, for a
+ * segment that does not fit, a first frame header the renderer cannot decode, or no quantization
+ * table, Huffman table or scan header. Table values, the scan data and later scans are not checked:
+ * that takes decoding, and the review looks at the picture itself. swapsSides: shown with width and
+ * height swapped (orientation 5–8 in the first Exif segment).
  */
-function readJpeg(input: Uint8Array): {
-  readonly decodable: boolean;
-  readonly swapsSides: boolean;
-} {
+function readJpeg(input: Uint8Array): { readonly swapsSides: boolean } | undefined {
   const view = viewOf(input);
-  let frame: number | undefined;
-  let scan = false;
+  let components: number | undefined;
+  let quantization = false;
+  let huffman = false;
   let exif: Uint8Array | undefined;
   let offset = 2;
   while (offset + 4 <= input.length && input[offset] === 0xff) {
@@ -179,24 +214,38 @@ function readJpeg(input: Uint8Array): {
       offset += 2;
       continue;
     }
-    scan = marker === 0xda;
-    // Start of scan or end of image.
-    if (scan || marker === 0xd9) break;
-    const data = offset + 4;
+    // End of image.
+    if (marker === 0xd9) return undefined;
     const end = offset + 2 + view.getUint16(offset + 2);
-    if (end < data || end > input.length) break;
-    if (marker === 0xe1 && matchesAt(input.subarray(data, end), 0, EXIF_SIGNATURE)) {
-      exif ??= input.subarray(data + EXIF_SIGNATURE.length, end);
+    if (end < offset + 4 || end > input.length) return undefined;
+    const data = input.subarray(offset + 4, end);
+    if (marker === 0xda) {
+      // Number of components (1), 2 bytes for each of them, then 3 bytes.
+      const count = data[0] ?? 0;
+      const whole = count >= 1 && count <= (components ?? 0) && data.length === 4 + 2 * count;
+      if (!whole || !quantization || !huffman) return undefined;
+      const orientation = exif && tiffOrientation(exif);
+      return { swapsSides: orientation !== undefined && orientation >= 5 && orientation <= 8 };
     }
-    // C0–CF are frame headers, except DHT (C4), JPG (C8) and DAC (CC).
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) frame ??= marker;
+    if (marker === 0xdb) {
+      if (!quantizationTablesFill(data)) return undefined;
+      quantization ||= data.length > 0;
+    } else if (marker === 0xc4) {
+      if (!huffmanTablesFill(data)) return undefined;
+      huffman ||= data.length > 0;
+    } else if (marker === 0xdd) {
+      // The restart interval.
+      if (data.length !== 2) return undefined;
+    } else if (marker === 0xe1 && matchesAt(data, 0, EXIF_SIGNATURE)) {
+      exif ??= data.subarray(EXIF_SIGNATURE.length);
+    } else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8 && marker !== 0xcc) {
+      // C0–CF are frame headers, except DHT (C4), JPG (C8) and DAC (CC).
+      components ??= frameComponents(marker, data);
+      if (components === undefined) return undefined;
+    }
     offset = end;
   }
-  const orientation = exif && tiffOrientation(exif);
-  return {
-    decodable: frame !== undefined && JPEG_FRAMES.includes(frame) && scan,
-    swapsSides: orientation !== undefined && orientation >= 5 && orientation <= 8,
-  };
+  return undefined;
 }
 
 /**
@@ -213,7 +262,7 @@ export function inspectPosterBackground(input: Uint8Array): PosterBackgroundFile
   if (format === 'svg') return { ok: false, reason: 'format' };
   const png = format === 'png' ? pngData(bytes) : undefined;
   const jpeg = format === 'jpg' ? readJpeg(bytes) : undefined;
-  if (png === undefined && !(jpeg?.decodable && jpegHasEnd(bytes))) {
+  if (png === undefined && !(jpeg && jpegHasEnd(bytes))) {
     return { ok: false, reason: 'format' };
   }
   if (

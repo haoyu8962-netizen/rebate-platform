@@ -83,6 +83,35 @@ function segment(marker: number, data: Uint8Array): Buffer {
   return Buffer.concat([head, data]);
 }
 
+/** One quantization table, one Huffman table with two symbols. */
+const quantization = (head = 0, size = 64) =>
+  Buffer.concat([Buffer.from([head]), Buffer.alloc(size, 1)]);
+const huffman = (head = 0, symbols = 2) =>
+  Buffer.concat([Buffer.from([head, 0, 2]), Buffer.alloc(14), Buffer.alloc(symbols)]);
+/** A Huffman table of 255 to 510 symbols. */
+const huffmanOf = (symbols: number) =>
+  Buffer.concat([Buffer.from([0, 255, symbols - 255]), Buffer.alloc(14 + symbols)]);
+const DQT = segment(0xdb, quantization());
+const DHT = segment(0xc4, huffman());
+
+/** Data of a frame header and of a scan header; declared: the number of components they state. */
+function frameOf(components: number, precision = 8, declared = components): Buffer {
+  const ids = Array.from({ length: components }, (_, i) => [i + 1, 0x11, 0]).flat();
+  return Buffer.from([precision, 1920 >> 8, 1920 & 255, 1080 >> 8, 1080 & 255, declared, ...ids]);
+}
+function scanOf(components: number, declared = components): Buffer {
+  const ids = Array.from({ length: components }, (_, i) => [i + 1, 0]).flat();
+  return Buffer.from([declared, ...ids, 0, 63, 0]);
+}
+/** A JPEG of the given segments, the scan header last. */
+const jpegOf = (...segments: readonly Buffer[]) =>
+  Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    ...segments,
+    Buffer.from([0x12, 0x34, 0xff, 0x00, 0x56]),
+    Buffer.from([0xff, 0xd9]),
+  ]);
+
 /** Markers of a JPEG with one frame header and a scan; the scan data is not a real picture. */
 function jpeg(
   width = 1080,
@@ -96,7 +125,9 @@ function jpeg(
   return Buffer.concat([
     Buffer.from([0xff, 0xd8]),
     ...before,
+    DQT,
     segment(frameMarker, frame),
+    DHT,
     segment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
     Buffer.from([0x12, 0x34, 0xff, 0x00, 0x56]),
     Buffer.from([0xff, 0xd9]),
@@ -328,6 +359,78 @@ it('[AC-B1-15zg] a JPEG cut short is refused; bytes after the end marker do not 
     expect(inspect(JPG.subarray(0, length)), String(length)).toBe('format');
   }
   expect(inspect(Buffer.concat([JPG, Buffer.from([1, 2, 3])]))).toBe('ok');
+});
+
+const SOF = segment(0xc0, frameOf(3));
+const SOS = segment(0xda, scanOf(3));
+const beyondFile = Buffer.from([0xff, 0xda, 0xff, 0xff, 3]);
+
+it('[AC-B1-15zg] a scan header whose length lost one bit (0x000C to 0x0004) is refused', () => {
+  const whole = jpegOf(DQT, SOF, DHT, SOS);
+  expect(inspect(whole)).toBe('ok');
+  const at = whole.indexOf(Buffer.from([0xff, 0xda, 0x00, 0x0c]));
+  whole[at + 3] = 0x04;
+  expect(inspect(whole)).toBe('format');
+});
+
+it.each<[string, readonly Buffer[]]>([
+  ['scan of 0 components', [DQT, SOF, DHT, segment(0xda, scanOf(0))]],
+  ['scan of 5 components', [DQT, SOF, DHT, segment(0xda, scanOf(5))]],
+  ['scan of 4 components, frame of 3', [DQT, SOF, DHT, segment(0xda, scanOf(4))]],
+  ['scan header longer than its components', [DQT, SOF, DHT, segment(0xda, scanOf(3, 2))]],
+  ['empty scan header', [DQT, SOF, DHT, segment(0xda, Buffer.alloc(0))]],
+  ['scan header beyond the file', [DQT, SOF, DHT, beyondFile]],
+  ['scan before the frame', [DQT, DHT, SOS, SOF]],
+  ['frame of 0 components', [DQT, segment(0xc0, frameOf(0)), DHT, SOS]],
+  ['frame of 5 components', [DQT, segment(0xc0, frameOf(5)), DHT, SOS]],
+  ['frame shorter than its components', [DQT, segment(0xc0, frameOf(2, 8, 3)), DHT, SOS]],
+  ['frame longer than its components', [DQT, segment(0xc0, frameOf(4, 8, 3)), DHT, SOS]],
+  ['12-bit baseline', [DQT, segment(0xc0, frameOf(3, 12)), DHT, SOS]],
+  ['10-bit progressive', [DQT, segment(0xc2, frameOf(3, 10)), DHT, SOS]],
+  ['no quantization table', [SOF, DHT, SOS]],
+  ['no Huffman table', [DQT, SOF, SOS]],
+  ['empty table segments', [segment(0xdb, Buffer.alloc(0)), SOF, DHT, SOS]],
+  ['quantization table cut short', [segment(0xdb, quantization(0, 63)), SOF, DHT, SOS]],
+  ['one byte after a quantization table', [segment(0xdb, quantization(0, 65)), SOF, DHT, SOS]],
+  ['8-bit table declared as 16-bit', [segment(0xdb, quantization(0x10)), SOF, DHT, SOS]],
+  ['quantization precision 2', [segment(0xdb, quantization(0x20, 128)), SOF, DHT, SOS]],
+  ['quantization table number 4', [segment(0xdb, quantization(4)), SOF, DHT, SOS]],
+  ['one Huffman symbol too few', [DQT, SOF, segment(0xc4, huffman(0, 1)), SOS]],
+  ['one Huffman symbol too many', [DQT, SOF, segment(0xc4, huffman(0, 3)), SOS]],
+  ['Huffman counts cut short', [DQT, SOF, segment(0xc4, Buffer.alloc(16)), SOS]],
+  ['257 Huffman symbols', [DQT, SOF, segment(0xc4, huffmanOf(257)), SOS]],
+  ['Huffman class 2', [DQT, SOF, segment(0xc4, huffman(0x20)), SOS]],
+  ['Huffman table number 4', [DQT, SOF, segment(0xc4, huffman(4)), SOS]],
+  ['restart interval of 3 bytes', [DQT, SOF, DHT, segment(0xdd, Buffer.alloc(3)), SOS]],
+  ['empty restart interval', [DQT, SOF, DHT, segment(0xdd, Buffer.alloc(0)), SOS]],
+])('[AC-B1-15zg] a JPEG header that cannot be parsed is refused: %s', (_name, segments) => {
+  expect(inspect(jpegOf(...segments))).toBe('format');
+});
+
+it.each<[string, readonly Buffer[]]>([
+  ['grey', [DQT, segment(0xc0, frameOf(1)), DHT, segment(0xda, scanOf(1))]],
+  ['CMYK', [DQT, segment(0xc0, frameOf(4)), DHT, segment(0xda, scanOf(4))]],
+  ['progressive', [DQT, segment(0xc2, frameOf(3)), DHT, SOS]],
+  ['12-bit extended', [DQT, segment(0xc1, frameOf(3, 12)), DHT, SOS]],
+  ['12-bit progressive', [DQT, segment(0xc2, frameOf(3, 12)), DHT, SOS]],
+  ['first scan of one component', [DQT, SOF, DHT, segment(0xda, scanOf(1))]],
+  ['restart interval', [DQT, SOF, DHT, segment(0xdd, Buffer.from([0, 8])), SOS]],
+  ['256 Huffman symbols', [DQT, SOF, segment(0xc4, huffmanOf(256)), SOS]],
+  [
+    'tables in several segments',
+    [DQT, segment(0xdb, quantization(0x11, 128)), SOF, DHT, segment(0xc4, huffman(0x11)), SOS],
+  ],
+  [
+    'several tables in one segment',
+    [
+      segment(0xdb, Buffer.concat([quantization(), quantization(0x13, 128), quantization(2)])),
+      SOF,
+      segment(0xc4, Buffer.concat([huffman(), huffman(0x10), huffman(1), huffman(0x13)])),
+      SOS,
+    ],
+  ],
+])('[AC-B1-15zg] a legal JPEG header is accepted: %s', (_name, segments) => {
+  expect(inspect(jpegOf(...segments))).toBe('ok');
 });
 
 it.each([1, 2, 3, 4, 5, 6, 7, 8])(
