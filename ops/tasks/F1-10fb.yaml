@@ -129,6 +129,13 @@ modify_existing:
     reason: rule_change
     br: [BR-ID-34]
     note: '由「确认后填动态码、带凭证写入」改为「确认即写入」；请求体、路径、次数、不带幂等头的断言不变'
+red_exempt:
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#3] 超过 200 字不能发送违规 reason；可限制输入或提示校验错误'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+red_exempt_outside:
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
 impl: claude
 tester: codex
 accept:
