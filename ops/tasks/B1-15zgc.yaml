@@ -17,7 +17,7 @@ refs_hash:
   BR-INV-18: 43f04e4d0951
   BR-INV-19: ae0ccc6cc588
   BR-TEXT-12: 98094e9d2f49
-  BR-ID-33: c076ad3517fa
+  BR-ID-33: a1167add4c21
 deps: [B1-15zg, B1-15zgb, B1-11j]
 paths:
   - 'apps/api/src/modules/platform/media/**'
