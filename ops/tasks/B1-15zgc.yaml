@@ -8,25 +8,40 @@ type: impl
 # worker：在现有 ContentWorkerModule 追加处理器，不新建模块；画图库 canvaskit-wasm 只在处理 poster 任务时动态加载。确定性失败记日志、写失败标记、正常结束；其他错误交队列重试。
 #   先后重复不再出图；并发重复时结果地址相同。媒体存储加读能力（现有只写接口不变）。
 # 观察项：渲染同步阻塞 worker 事件循环约 0.15 秒一张，首次出图后常驻内存约增 150 MB 以上（本机试画的数，服务器没测）。
-# 任务数据带邀请码与落地链接，在队列表按现有保留期保留（未执行 14 天、完成后 7 天）；日志不带。
-# 不做：改契约与 H5、商品分享海报、对象存储适配器（B1-30b）、预先出图、写代码降并发（用现有环境变量）。
-# 已知：测试环境与生产没有对象存储适配器，暂时出不了图；iOS 只接受分享域名或可信来源下的海报地址；安卓主干没有原生预览与系统分享。都不挡开发，挡启用。
+#   linux x64 上的单张耗时、常驻内存、连续 300 张三项在本任务里量，记进证据文件；连续 300 张内存持续上涨就不合入。出图时同一 worker 上其他队列的延迟，合入并部署后在 staging 量，量之前证据文件写「没有量」。
+# 任务数据带邀请码与落地链接，在队列表按现有保留期保留（未执行 14 天、完成后 7 天，进死信后另留 30 天）；日志不带。
+# 不做：改契约与 H5、商品分享海报、预先出图、写代码降并发（用现有环境变量）。对象存储适配器（B1-30b，已合入）只有写，本任务给它加读。
+# staging 只有 admin 挂了媒体凭据目录，worker 没有：本任务给 worker 加同样的只读挂载，并改 B1-30b 写死「只有 admin」的那条用例（见 modify_existing）。
+# 已知：媒体 bucket 的访问账号目前只有上传权限，读背景图还要负责人加读取与列举两项；iOS 只接受分享域名或可信来源下的海报地址；安卓主干没有原生预览与系统分享。都不挡开发，挡启用。
+# 已知偏差：海报文案只读随包字典，不读线上文案配置（配置注册表里没有这个键，后台也没有入口）；BR-TEXT-12 要求可在线改，留给有入口之后。
 # 严格档：规则测试由没有看过实现的独立 Claude 写。couli#226 合入并更新 SPEC_REF 后，refs_hash 要重算。
-refs: [BR-INV-18, BR-INV-19, BR-TEXT-12, BR-ID-33]
+refs: [BR-INV-18, BR-INV-19, BR-TEXT-12, BR-ID-33, BR-TEXT-17, BR-TEXT-14]
 refs_hash:
   BR-INV-18: 43f04e4d0951
   BR-INV-19: ae0ccc6cc588
   BR-TEXT-12: 9c1f6b2d33de
   BR-ID-33: a1167add4c21
-deps: [B1-15zg, B1-15zgb, B1-11j]
+  BR-TEXT-17: 1990b516b8e4
+  BR-TEXT-14: 2e8d5d4dd960
+deps: [B1-15zg, B1-15zgb, B1-11j, B1-30b]
 paths:
   - 'apps/api/src/modules/platform/media/**'
   - 'apps/api/src/modules/content/**'
   - 'apps/api/src/modules/growth/application/{my-invite,my-invite.test}.ts'
   - 'apps/api/src/app.module.ts'
+  - 'infra/staging/compose.yaml'
+  - 'infra/staging/README.md'
 test_paths:
   - 'test/spec/content/poster-jobs/**' # 新目录
   - 'test/spec/growth/invites-me-poster/**' # 新目录
+  - 'test/spec/platform/media-oss/**'
+modify_existing:
+  - file: 'test/spec/platform/media-oss/compose.test.ts'
+    test: '[AC-B1-30b#14] staging 只有 admin 只读挂载可缺的媒体凭据目录'
+    retitle_to: '[AC-B1-30b#14] staging 只有 worker 与 admin 只读挂载可缺的媒体凭据目录'
+    reason: rule_change
+    br: [BR-INV-18]
+    note: 'worker 出邀请海报要读背景图、存成图，都走公开图片存储，所以 worker 也要挂媒体凭据目录。期望的挂载入口由 admin 改为 worker 与 admin，挂载形状（只读、可缺）的断言一字不动。'
 impl: claude
 tester: claude-independent
 accept:
@@ -36,5 +51,6 @@ accept:
   - 'test/spec/growth/invites-me/**'
   - 'test/spec/content/pages-schedule/**'
   - 'test/spec/platform/media/**'
+  - 'test/spec/platform/media-oss/**'
 status: todo
 pr: null
