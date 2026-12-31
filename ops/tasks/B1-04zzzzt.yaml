@@ -52,6 +52,8 @@ paths:
 test_paths:
   - 'test/spec/orders/taobao-order-scenes/**'
   - 'test/spec/linking/taobao-duplicate-verified/**'
+  - 'test/spec/orders/taobao-sync/schedule.test.ts'
+  - 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
 # 下面三条的预期变化由负责人 2026-12-31 在对话里确认（「同意改这两条」：自动同步一条、手动同步一条，后者含 taobao 与 pdd 两行）。
 modify_existing:
   - file: 'test/spec/orders/taobao-sync/schedule.test.ts'
