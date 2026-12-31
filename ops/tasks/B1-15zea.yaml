@@ -1,0 +1,23 @@
+id: B1-15zea
+repo: rebate-platform
+title: '银行卡绑定遇注销的并发用例 [AC-B1-15ze#61] 在线上偶发失败：期望 10007（cooling），实得绑定成功（flake，待查是用例排队假设还是实现）'
+type: test-change
+# 2026-12-30 入账，偶发登记（规划/11 §3.2「不许重跑到绿」：先登记再重跑）。由 CT-06zzzzzzzzg 的会话在自己的 PR 上遇到后登记，本单不改任何文件，原因未查明。
+# 现象：#1459（只改 CI 工作流与 tools/ci 的测试，不碰 apps、packages、test）头提交 a2da448de，运行 52897290992、作业 163763525448（verify-int-2，--shard=2/6）：
+#   test/spec/identity/account-state-on-write/bank.int.test.ts:387「[AC-B1-15ze#61] 银行卡跨键复核 match，同键再次复用遇注销，距第二次 10007 已过 25 天时沿用原记录」
+#   AssertionError: expected { code: +0, msg: '', …(2) } to match object { code: 10007, …(1) }：期望 data.stage 为 cooling，
+#   实得 code 0 并带 payout_account_id、masked_account 等绑定成功的字段。同片其余 3802 条通过，没有超时，没有数据库或 Redis 连接错误。
+#   这一步在 race.ts 的 interleave 里：先占住本人 users 行锁，再依次发出绑卡请求与注销申请，放锁后期望注销先生效。失败那次注销申请也成功（第 386 行通过），绑卡先拿到了结果。
+# 同期对照：主干推送运行 52895331919 的 verify-int-2 通过；近 9 次其他运行的 verify-int-2 都通过。同组的 #60、#62 这次通过。
+# 没有随机种子可登：卡号用 randomInt 生成，但失败点是两个请求放锁后的先后，不是取值。
+# 待查（属登录态写接口与收款账号，严格档；结论出来前不改用例也不改实现）：放锁后两个等待者的先后是否有保证；若实现允许绑卡先于注销落库，是否符合 B1-15ze 的口径。
+refs: []
+refs_hash: {}
+deps: [B1-15ze]
+paths:
+  - 'test/spec/identity/account-state-on-write/bank.int.test.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo

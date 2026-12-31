@@ -1,0 +1,24 @@
+id: CT-06unittime
+repo: rebate-platform
+title: '单元测试作业（verify-unit）时限 30 分钟余量不足：线上机器慢时整个作业超时被取消，没有任何用例失败（flake）'
+type: test-change
+# 2026-12-30 入账，偶发登记（规划/11 §3.2「不许重跑到绿」：先登记再重跑）。由 CT-06zzzzzzzzg 的会话在自己的 PR 上遇到后登记，本单不改任何文件。
+# 现象一：主干 d05e95510 的推送运行 52826216540、作业 163541499543：turbo run test 那一步跑到 30 分钟处被取消。
+# 现象二：#1459（只改 CI 工作流与 tools/ci 的测试）头提交 a2da448de，运行 52897290992、作业 163763524966：
+#   turbo run test 用了 24 分 56 秒，11 个包全部通过（tools 1492.76 秒 2965 条，admin 1446.96 秒 1295 条，api 1142.74 秒 7893 条）；
+#   接着 smoke:entries 已打印 all entries ok，作业在 30 分钟处被取消（The operation was canceled）。没有失败用例。
+# 判断：只与机器快慢有关。同一作业近期通过的 8 次用时 18.6～23.7 分钟。没有随机数参与，没有种子可登。
+# 待定（门禁改动，动手前先问负责人）：调高时限，或把 tools、admin、api 三个包分到不同作业；测试、断言都不减。
+#   同类先例：CT-06spectime（规则测试分片 30 → 45 分钟）、CT-06zzzzzzzzg（前端规则测试拆三片）。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - '.github/workflows/ci.yml'
+protected_paths:
+  - '.github/workflows/ci.yml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
