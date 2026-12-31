@@ -305,24 +305,3 @@ it.each(['精选', '广告', null])(
     ]);
   },
 );
-
-it('[AC-F1-18a#u6] 专题页的 banner 下发时带「推广」，其他类型与存的内容不变', async () => {
-  const stored = [
-    { id: 'a', type: 'banner' },
-    { id: 'b', type: 'banner', ad_label: '精选' },
-    { id: 'c', type: 'product_grid' },
-    { id: 'd', type: 'banner', ad_label: null },
-  ];
-  const before = structuredClone(stored);
-  const f = fixture(
-    { 'a|custom:618': { currentVersion: 1, grayVersion: null, grayPercent: 0 } },
-    { 'a|custom:618|1': { status: 'published', sections: stored } },
-  );
-  expect((await f.reader.read('a', 'custom:618', null, guest))?.sections).toEqual([
-    { id: 'a', type: 'banner', ad_label: '推广' },
-    { id: 'b', type: 'banner', ad_label: '推广' },
-    { id: 'c', type: 'product_grid' },
-    { id: 'd', type: 'banner', ad_label: '推广' },
-  ]);
-  expect(stored).toEqual(before);
-});

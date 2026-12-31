@@ -4,9 +4,9 @@
 // call (platform's generated snapshots); route names are the bridge route table's keys.
 // F1-09r: a popup's props.lottie must reference the media address of a JSON file named by its
 // sha256 (MEDIA_PUBLIC_BASE_URL; without it no reference is valid); the file is never fetched.
-// B1-36 (BR-TEXT-28～30): me, search and custom:* (F1-18a) are checked by their admission
-// definitions, and every page by ../domain/pages/slots.ts. A WebPage target of these pages must be
-// on an origin GET /v1/config signs for the app: the stored bridge_origins, or the h5_base_url origin alone when that value is
+// B1-36 (BR-TEXT-28～30): me and search are checked by their admission definitions, and every page
+// by ../domain/pages/slots.ts. A WebPage target of me / search must be on an origin GET /v1/config
+// signs for the app: the stored bridge_origins, or the h5_base_url origin alone when that value is
 // absent or unusable (no usable h5_base_url: none).
 import { bridge } from '@couli/contracts-ts';
 import {

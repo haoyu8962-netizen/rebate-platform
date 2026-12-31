@@ -1,14 +1,13 @@
 // F1-09f: contracts/home-schema.json (CT-07a), read once per process and compiled with Ajv2020
 // (strict, allErrors; int32 / int64 formats as platform's request validation defines them). Only
 // the page's `sections` array is checked, wrapped as { sections } so error paths start at
-// `sections` (the console saves and publishes sections, not a delivered page). me, search and
-// custom:* are checked by their admission definitions ($defs/admission_me, admission_search,
-// admission_custom; B1-36, F1-18a, BR-TEXT-28); home by the root's `sections`, as before.
+// `sections` (the console saves and publishes sections, not a delivered page). me and search are
+// checked by their admission definitions ($defs/admission_me, admission_search; B1-36, BR-TEXT-28);
+// every other page by the root's `sections`, as before.
 import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import ajvFormats from 'ajv-formats';
 import type { ShapeIssue } from '../domain/pages/admin-sections.ts';
-import { isCustomPage } from '../domain/pages/custom-page.ts';
 
 /** Resolves to the repository root from both src/ and dist/ (same depth). */
 export const HOME_SCHEMA_FILE = new URL(
@@ -66,15 +65,14 @@ export function compileHomeSectionsSchema(document: unknown): HomeSectionsSchema
       $defs: defs,
     });
   const general = compile(sections);
-  // A missing admission definition fails the compile: these pages are never checked loosely.
+  // A missing admission definition fails the compile: me and search are never checked loosely.
   const admissions = new Map([
     ['me', compile({ $ref: '#/$defs/admission_me' })],
     ['search', compile({ $ref: '#/$defs/admission_search' })],
   ]);
-  const custom = compile({ $ref: '#/$defs/admission_custom' });
   return {
     issues(value, pageKey = '') {
-      const validate = isCustomPage(pageKey) ? custom : (admissions.get(pageKey) ?? general);
+      const validate = admissions.get(pageKey) ?? general;
       if (validate({ sections: value })) return [];
       return (validate.errors ?? []).map((error) => ({
         keyword: error.keyword,

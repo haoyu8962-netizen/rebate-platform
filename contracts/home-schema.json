@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Home SDUI page contract (CT-07a; operation slots CT-27). Shape: 规划/03 §6.1; client handling: 03 §6.2; card registry: 03 §6.3; jump targets and per-platform min_app_version: 04 §10.1; NoticeItem: 04 §6.2; ad_label: BR-TEXT-17; operation slots (运营位): 04 §6.2「运营位」, BR-TEXT-28～30. The root is one delivered page (GET /v1/pages/{page_key}, preview, and the sections the console saves and reads back use $defs/section). page_key is home, me, search or custom:<slug>. Each of home, me, search and custom:* has an admission definition ($defs/admission_home, admission_me, admission_search, admission_custom: the JSON Schema of that page's sections array, BR-TEXT-28 准入表), which the server's save / publish check and the console form read; the root applies admission_me and admission_search by page_key; it applies no admission to custom:* (content stored earlier is still delivered), whose save and publish are checked by admission_custom. On home the 8 registered section types are validated strictly by type and any other type is an unknown card: only the section envelope is checked and the client skips it silently (03 §6.2; saving an unregistered type is refused by the server); me and search admit only their listed types, custom:* too when saved. Every section and every static data source item may carry start_at / end_at (ISO 8601 with +08:00, BR-TEXT-11 / BR-TEXT-29; absent = not limited); the server sends only what is inside its range and the client filters again by its own clock. Jump targets are {route, params} (RouteTarget of openapi.yaml): route names are not enumerated here, a server may send a route newer than the client (03 §4.4); on me, search and custom:* every jump target is an in-app target ($defs/in_app_target, BR-TEXT-30; on custom:* checked on save and publish only), the original home types keep RouteTarget. Badges ($defs/badge) exist only on icon_grid items. Props whose keys the plan only describes (activity_entry, notice_bar display, popup close button) stay open until the plan names them. popup may carry an optional Lottie animation {url, sha256} (image is then the static fallback) and an optional screen-reader name alt (04 §6.2, BR-TEXT-26). union_material carries channels [{platform, channel_id}] chosen from the channel whitelist (BR-TEXT-17 细则); the platforms list of the 03 §6.1 example is derived from channels and not accepted here. At most one popup per page; section ids unique per page (checked by the contracts-ts unit test and on save, not expressible here). Fixtures: contracts/fixtures/home-golden/*.json (invalid/ holds counter-examples).",
+  "$comment": "Home SDUI page contract (CT-07a; operation slots CT-27). Shape: 规划/03 §6.1; client handling: 03 §6.2; card registry: 03 §6.3; jump targets and per-platform min_app_version: 04 §10.1; NoticeItem: 04 §6.2; ad_label: BR-TEXT-17; operation slots (运营位): 04 §6.2「运营位」, BR-TEXT-28～30. The root is one delivered page (GET /v1/pages/{page_key}, preview, and the sections the console saves and reads back use $defs/section). page_key is home, me, search or custom:<slug>. Each of home, me and search has an admission definition ($defs/admission_home, admission_me, admission_search: the JSON Schema of that page's sections array, BR-TEXT-28 准入表), which the server's save / publish check and the console form read; the root applies admission_me and admission_search by page_key, custom:* keeps the checks it had. On home the 8 registered section types are validated strictly by type and any other type is an unknown card: only the section envelope is checked and the client skips it silently (03 §6.2; saving an unregistered type is refused by the server); me and search admit only their listed types. Every section and every static data source item may carry start_at / end_at (ISO 8601 with +08:00, BR-TEXT-11 / BR-TEXT-29; absent = not limited); the server sends only what is inside its range and the client filters again by its own clock. Jump targets are {route, params} (RouteTarget of openapi.yaml): route names are not enumerated here, a server may send a route newer than the client (03 §4.4); on me and search every jump target is an in-app target ($defs/in_app_target, BR-TEXT-30), the original home types keep RouteTarget. Badges ($defs/badge) exist only on icon_grid items. Props whose keys the plan only describes (activity_entry, notice_bar display, popup close button) stay open until the plan names them. popup may carry an optional Lottie animation {url, sha256} (image is then the static fallback) and an optional screen-reader name alt (04 §6.2, BR-TEXT-26). union_material carries channels [{platform, channel_id}] chosen from the channel whitelist (BR-TEXT-17 细则); the platforms list of the 03 §6.1 example is derived from channels and not accepted here. At most one popup per page; section ids unique per page (checked by the contracts-ts unit test and on save, not expressible here). Fixtures: contracts/fixtures/home-golden/*.json (invalid/ holds counter-examples).",
   "title": "Page",
   "type": "object",
   "additionalProperties": false,
@@ -428,7 +428,7 @@
     },
     "in_app_target": {
       "type": "object",
-      "description": "Jump target allowed on the operation slots of me, search and custom:* (BR-TEXT-30): a RouteTarget whose route is not ExternalPage and not a core entry (BR-TEXT-28); WebPage only with an https url (the server also checks the host against bridge_origins). The server checks route and params against contracts/routes.json (registered, entry includes in_app) when saving; an invalid target is 20001 with data.fields pointing at the jump field.",
+      "description": "Jump target allowed on the operation slots of me and search (BR-TEXT-30): a RouteTarget whose route is not ExternalPage and not a core entry (BR-TEXT-28); WebPage only with an https url (the server also checks the host against bridge_origins). The server checks route and params against contracts/routes.json (registered, entry includes in_app) when saving; an invalid target is 20001 with data.fields pointing at the jump field.",
       "allOf": [
         {
           "$ref": "#/$defs/route_target"
@@ -1237,82 +1237,6 @@
       "maxItems": 1,
       "items": {
         "$ref": "#/$defs/slot_search_top"
-      }
-    },
-    "admission_custom": {
-      "type": "array",
-      "$comment": "Admission of custom:<slug> (BR-TEXT-28 准入表 custom row), the check of the server's save / publish and of the console form: any number of banner sections and of product_grid sections on a product pool; an empty page is valid (the page is taken down). Every jump target in it (banner items) is an in-app target. Not applied by the root: pages stored before this definition are still delivered.",
-      "items": {
-        "$ref": "#/$defs/slot_custom"
-      }
-    },
-    "slot_custom": {
-      "type": "object",
-      "$comment": "One section of a custom:<slug> page (admission_custom): a banner whose items open in-app targets, or a product_grid on a product pool; ids and counts are not limited.",
-      "allOf": [
-        {
-          "$ref": "#/$defs/section"
-        },
-        {
-          "if": {
-            "type": "object",
-            "required": ["type"],
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "banner"
-              }
-            }
-          },
-          "then": {
-            "type": "object",
-            "properties": {
-              "data_source": {
-                "type": "object",
-                "properties": {
-                  "items": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "action": {
-                          "$ref": "#/$defs/in_app_target"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "type": "object",
-            "required": ["type"],
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "product_grid"
-              }
-            }
-          },
-          "then": {
-            "type": "object",
-            "properties": {
-              "data_source": {
-                "$ref": "#/$defs/data_source_product_pool"
-              }
-            }
-          }
-        }
-      ],
-      "required": ["type"],
-      "properties": {
-        "type": {
-          "type": "string",
-          "enum": ["banner", "product_grid"]
-        }
       }
     }
   }
