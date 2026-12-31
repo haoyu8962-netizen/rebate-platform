@@ -178,8 +178,9 @@ class OssMediaStore implements MediaStore {
     const url = mediaUrlOf(this.#baseUrl, sha256, format);
     try {
       const credential = await readMediaOssCredential(this.#oss.accessKeyFile);
-      // The base URL serves the bucket root, so its path is part of the object key.
-      const key = new URL(url).pathname.slice(1);
+      // The base URL serves the bucket root, so its path is part of the object key. Decoded: the SDK
+      // encodes the key itself.
+      const key = decodeURIComponent(new URL(url).pathname.slice(1));
       await putOssObject(this.#oss, credential, { key, bytes, contentType });
     } catch (error) {
       const reason = error instanceof MediaCredentialError ? 'credential' : 'upload';
