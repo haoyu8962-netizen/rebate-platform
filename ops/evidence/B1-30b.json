@@ -1,0 +1,100 @@
+{
+  "task": "B1-30b",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "4517c5b7bda2f21be0f5e41b5ff133c1918cbcd3",
+  "red_tests": [
+    "test/spec/platform/media-oss/compose.test.ts > [AC-B1-30b#14] staging 只有 admin 只读挂载可缺的媒体凭据目录",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#1] 四项均未设置或均为空串时关闭 OSS，配置中省略 mediaOss",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#2] local 和 test 只要设置任一项就优先拒绝真实凭据",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#3] 先检查四项齐全，再检查公开地址，空串同缺项",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#4] 区域、桶名、主机名和凭据路径按顺序只报首个错误且不回显值",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#5] 去掉 oss- 前缀，仅自有域名启用 cname，桶名允许 3 到 63 位",
+    "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#6] loadConfig 拒绝缺项，配齐后不读文件即下发 mediaOss",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#7] staging 和 prod 上传原字节，返回地址的路径就是对象名",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#8] 接受 4096 字节文件，每次写入重读凭据，同名对象已存在也成功",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#9] 凭据不可用时只记一次 credential 警告，不上传、不泄露原文",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#10] 上传失败仅附带 1 至 64 个英文字母组成的 SDK 错误码",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#11] 摘要不符、格式或类型错误时先拒绝参数，不读凭据也不上传",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#12] 本地仍用内存，云端缺地址或缺 OSS 时仍按请求失败，配齐才上传",
+    "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#13] staging 后台从 PlatformModule 取得的 MEDIA_STORE 使用传入的 OSS 配置"
+  ],
+  "risk_note": "Staging / prod can write console images to a public, content-addressed OSS bucket when all MEDIA_OSS_* variables and MEDIA_PUBLIC_BASE_URL are set; without them nothing changes. The access key is read from a file mounted on admin only and never logged. No money, order or user data. One request with a made-up key and bucket reached the real OSS and was refused as expected. Not verified: a successful upload with a real bucket, and the test environment.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "4517c5b7bda2f21be0f5e41b5ff133c1918cbcd3",
+      "tree": "fd6d4f491666e214a884f320f2729d1c90ed860e",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T03:29:52Z",
+      "finished_at": "2026-12-31T03:31:37Z",
+      "red_tests": [
+        "test/spec/platform/media-oss/compose.test.ts > [AC-B1-30b#14] staging 只有 admin 只读挂载可缺的媒体凭据目录",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#1] 四项均未设置或均为空串时关闭 OSS，配置中省略 mediaOss",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#2] local 和 test 只要设置任一项就优先拒绝真实凭据",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#3] 先检查四项齐全，再检查公开地址，空串同缺项",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#4] 区域、桶名、主机名和凭据路径按顺序只报首个错误且不回显值",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#5] 去掉 oss- 前缀，仅自有域名启用 cname，桶名允许 3 到 63 位",
+        "test/spec/platform/media-oss/config.test.ts > [AC-B1-30b#6] loadConfig 拒绝缺项，配齐后不读文件即下发 mediaOss",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#7] staging 和 prod 上传原字节，返回地址的路径就是对象名",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#8] 接受 4096 字节文件，每次写入重读凭据，同名对象已存在也成功",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#9] 凭据不可用时只记一次 credential 警告，不上传、不泄露原文",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#10] 上传失败仅附带 1 至 64 个英文字母组成的 SDK 错误码",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#11] 摘要不符、格式或类型错误时先拒绝参数，不读凭据也不上传",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#12] 本地仍用内存，云端缺地址或缺 OSS 时仍按请求失败，配齐才上传",
+        "test/spec/platform/media-oss/store.test.ts > [AC-B1-30b#13] staging 后台从 PlatformModule 取得的 MEDIA_STORE 使用传入的 OSS 配置"
+      ],
+      "expected": [
+        "test/spec/platform/media-oss/compose.test.ts",
+        "test/spec/platform/media-oss/config.test.ts",
+        "test/spec/platform/media-oss/store.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "3b8362cd66b46fd6e7f7cdb2418b99b57e58890a53b214548b38335268eef6c7"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Read-only review of the implementation by Codex, three rounds. Round 1: S1 (the image is written before the audit row) and S2 (object key encoded twice for a non-ASCII base path, fixed). Round 2 kept the S1. Round 3 pass: planning document 02 defines the rule on external writes as Alipay transfers and Taobao gift money, and a content-addressed public image that is never overwritten is neither. Its one S2 (existing config tests replaced by mistake) is fixed after the review; that commit only restores and appends tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (gpt-6.3-astra) in a worktree without the implementation. Reviewed by an independent Claude subagent that wrote neither side, by reading: pass, eight S2. Four of them (order of two problems, the aliyuncs.com suffix, the unchanged warning, no partial quote of a bad key file) and the SDK request itself are covered by the unit tests of the implementation; the others are accepted."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8c23cb1cb4343e1eda2fa92e7147cc15d5aceb8d",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

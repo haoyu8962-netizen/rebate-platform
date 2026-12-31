@@ -534,6 +534,47 @@ infra/staging/sync-aliyun-review.sh --apply <staging 节点> [--identity <私钥
 
 同步只改了文件，正在运行的进程不会读到新值。同步之后按第 3 节用**当前在跑的标签**重新部署一次（`deploy.sh <当前标签>`），再按上面的方法用合成文本实测。轮换密钥：本机文件换成新值后重跑 `--check`、`--apply`，再重新部署；停用：从 `staging.env` 删掉三行后重新部署，回到 fail-closed。
 
+### 1.13a 图片存储：阿里云 OSS 的 media bucket（B1-30b，可选）
+
+后台上传的图片（首页与运营位图片、弹窗素材、平台标识）写进一个公开读的 bucket，文件名是内容的 SHA-256。没配时部署照常，上传按请求回 500 / 50001，`media_store_unavailable` 进日志。只有 admin 入口写图片，也只有它挂载密钥目录。
+
+阿里云侧（负责人操作）：
+
+- 单独建一个只放公开图片的 bucket，与节点同地域，读写权限为公共读（先关掉「阻止公共访问」）。私有文件不放进来。
+- 给 bucket 绑一个已备案的自有域名并配证书：默认域名打开图片会变成下载；2025-03-20 起新开通 OSS 的账号还不能用默认公网域名上传，报 `PublicEndpointForbidden`。
+- 建一个只给程序用的 RAM 用户，只授下面的权限，再为它建一个访问密钥：
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    { "Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:<bucket>/*" }
+  ]
+}
+```
+
+节点文件（容器以 uid 1000 运行）：`/etc/couli-media/oss-access-key.json`，内容是一个 JSON 对象，两个字符串键 `access_key_id` 与 `access_key_secret`。用编辑器写，不要放进命令行或 `staging.env`。
+
+```sh
+install -d -m 700 /etc/couli-media
+vi /etc/couli-media/oss-access-key.json
+chown -R 1000:1000 /etc/couli-media
+chmod 400 /etc/couli-media/oss-access-key.json
+chmod 500 /etc/couli-media
+```
+
+再在 `/etc/couli/staging.env` 设下面五个变量（设了任何一个 `MEDIA_OSS_*` 就要五个都设，否则拒绝启动）：
+
+| 变量 | 取值 |
+| --- | --- |
+| `MEDIA_PUBLIC_BASE_URL` | 图片的公网前缀，如 `https://<绑定的域名>` |
+| `MEDIA_OSS_REGION` | bucket 的地域，如 `cn-shanghai` |
+| `MEDIA_OSS_BUCKET` | bucket 名 |
+| `MEDIA_OSS_ENDPOINT` | 只写主机名：绑定的自有域名；允许用默认域名的老账号也可写 `oss-<地域>.aliyuncs.com` |
+| `MEDIA_OSS_ACCESS_KEY_FILE` | `/run/couli-media/oss-access-key.json`（容器内路径） |
+
+换访问密钥：替换上面的文件即可，下一次上传就用新的，不用重启。上传失败看 admin 日志的 `media_store_put_failed`，`reason` 是 `credential`（密钥文件）或 `upload`（带阿里云的错误码）。
+
 ### 1.14 百炼（千问）模型路径（Agent，B3-03t）
 
 依据 BR-AI-14（模型供应商与数据流向）、BR-AI-21（路由与提示词只经仓库 PR）、BR-AI-16（日预算）。stream 入口的 Agent 能否「让模型理解用户的话、自己调工具、出卡和说明」，由下面**四把锁**决定，**任一成立 stream 都照旧走无模型**（关键词搜索出卡 + 固定话术），不发任何模型请求：
