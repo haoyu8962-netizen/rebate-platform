@@ -575,6 +575,40 @@ chmod 500 /etc/couli-media
 
 换访问密钥：替换上面的文件即可，下一次上传就用新的，不用重启。上传失败看 admin 日志的 `media_store_put_failed`，`reason` 是 `credential`（密钥文件）或 `upload`（带阿里云的错误码）。
 
+### 1.13b 私有文件存储：阿里云 OSS 的私有 bucket（B1-30e，可选）
+
+后台导出与个人信息副本（`exports/`）、后台导入的表格（`imports/`）、忽略名单截图（`evidence/`）写进同一个私有 bucket，下载只走服务端当次签发的限时链接。没配时部署照常，这些操作按请求回 500 / 50001。api、admin、worker 挂载密钥目录，stream 与 payout 不挂。
+
+阿里云侧（负责人操作）：
+
+- 单独建一个 bucket，与节点同地域，读写权限为私有，「阻止公共访问」保持开着，**不开版本控制**（开了之后删除会留下旧版本，到期的个人信息副本就没有真正删掉）。不能与 1.13a 的图片 bucket 是同一个，否则拒绝启动。
+- 建一个只给程序用的 RAM 用户，只授下面的权限，再为它建一个访问密钥。`oss:ListObjects` 必须有：没有它，读一个不存在的文件会回 403 而不是「不存在」。
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["oss:PutObject", "oss:GetObject", "oss:DeleteObject"],
+      "Resource": "acs:oss:*:*:<bucket>/*"
+    },
+    { "Effect": "Allow", "Action": "oss:ListObjects", "Resource": "acs:oss:*:*:<bucket>" }
+  ]
+}
+```
+
+节点文件 `/etc/couli-private-files/oss-access-key.json`，格式、属主与权限同 1.13a。再在 `/etc/couli/staging.env` 设下面四个变量（设了任何一个就要四个都设，否则拒绝启动）：
+
+| 变量 | 取值 |
+| --- | --- |
+| `PRIVATE_OSS_REGION` | bucket 的地域，如 `cn-shanghai` |
+| `PRIVATE_OSS_BUCKET` | bucket 名 |
+| `PRIVATE_OSS_ENDPOINT` | 只写主机名：`oss-<地域>.aliyuncs.com`；账号不能用默认公网域名时写绑定的自有域名。不能写内网域名：下载链接用的是同一个主机名 |
+| `PRIVATE_OSS_ACCESS_KEY_FILE` | `/run/couli-private-files/oss-access-key.json`（容器内路径） |
+
+换访问密钥同 1.13a。失败看日志的 `private_files_failed`：`operation` 是哪一步，`reason` 是 `credential`（密钥文件）或 `request`（带阿里云的错误码）。
+
 ### 1.14 百炼（千问）模型路径（Agent，B3-03t）
 
 依据 BR-AI-14（模型供应商与数据流向）、BR-AI-21（路由与提示词只经仓库 PR）、BR-AI-16（日预算）。stream 入口的 Agent 能否「让模型理解用户的话、自己调工具、出卡和说明」，由下面**四把锁**决定，**任一成立 stream 都照旧走无模型**（关键词搜索出卡 + 固定话术），不发任何模型请求：
