@@ -17,7 +17,7 @@ type: guard-change
 # 做：verify-container.sh 里跑整套浏览器用例的两个容器（--browser，以及含 test:browser 的完整 pnpm verify）多挂一个匿名卷（宿主磁盘，随容器删除）到 /home/node，
 #   经 COULI_BROWSER_TMPDIR 交给浏览器用例；完整 pnpm verify 那一处与 --browser 同一份定义，只有假 docker 的工具测试，没有在测试机上真跑；
 #   test/vitest.browser.config.ts 在该变量非空时把它作为 Chromium 的 TMPDIR（launchOptions.env，叠在当前进程环境上），不设时与原来完全相同。
-#   镜像定义（Dockerfile、entrypoint.sh）不动，镜像不重建。工具测试补三条；README 与脚本头注释补说明。
+#   镜像定义（Dockerfile、entrypoint.sh）不动，镜像不重建。工具测试补三条，另有两条逐项钉住容器挂载清单的旧断言各加这一项；README 与脚本头注释补说明。
 # 不做：不调内存上限（那在 couli-runs 的 lan-run.sh 里，不在本仓库）；不改并发数；不动其他模式的容器（--red 只跑本任务新增的浏览器用例，量小，照旧）。
 refs: []
 refs_hash: {}
@@ -25,11 +25,13 @@ deps: []
 paths:
   - 'tools/ops/verify-container.sh'
   - 'tools/ops/verify-container.test.ts'
+  - 'tools/ops/verify-container.services.test.ts'
   - 'tools/ops/README.md'
   - 'test/vitest.browser.config.ts'
 protected_paths:
   - 'tools/ops/verify-container.sh'
   - 'tools/ops/verify-container.test.ts'
+  - 'tools/ops/verify-container.services.test.ts'
   - 'tools/ops/README.md'
   - 'test/vitest.browser.config.ts'
 impl: claude

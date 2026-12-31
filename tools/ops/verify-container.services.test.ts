@@ -685,23 +685,28 @@ it(
     const args = browser?.args ?? [];
     expect(args.slice(-2)).toEqual(['couli-verify-entrypoint', 'browser']);
     expect(valueOf(args, '--network')).toBe('none');
-    // The output directory is the one writable mount besides the tmpfs; the snapshot and the
-    // store stay read-only; no planning snapshot, no red reporter.
+    // The output directory is the one writable mount of the host besides the tmpfs; the snapshot
+    // and the store stay read-only; no planning snapshot, no red reporter. The last one is an
+    // anonymous volume (no host path; removed with the container): the browser's temporary
+    // directory, on disk and not on the /tmp tmpfs (CT-06browsermem).
     const mounts = args.flatMap((a, i) => (args[i - 1] === '-v' ? [a] : []));
     expect(mounts).toEqual([
       expect.stringMatching(/\/V3-02\/browser\/1\/src:\/src:ro$/),
       expect.stringMatching(/^couli-stubtest-store-[0-9a-f]{16}:\/store:ro$/),
       expect.stringMatching(/\/V3-02\/browser\/1\/out:\/out$/),
+      '/home/node',
     ]);
     // The hardening of every verify container.
     for (const flag of ['--init', '--read-only', 'no-new-privileges']) expect(args).toContain(flag);
     expect(valueOf(args, '--cap-drop')).toBe('ALL');
-    // The projects come from the trusted table, in its order; nothing else is handed over.
+    // The projects come from the trusted table, in its order; the browser's temporary directory
+    // is the anonymous volume above (CT-06browsermem); nothing else is handed over.
     expect(browser?.env).toEqual({
       NODE_OPTIONS: '--max-old-space-size=8192',
       PROP_SEED: '20261001',
       VERIFY_TIMEOUT_SECS: '3600',
       VITEST_MAX_WORKERS: '2',
+      COULI_BROWSER_TMPDIR: '/home/node',
       BROWSER_PROJECTS:
         'spec-browser:test:vitest.browser.config.ts build-smoke:test:vitest.build-smoke.config.ts',
     });
@@ -1360,6 +1365,9 @@ it(
       ),
       expect.stringMatching(/\/V4-01\/verify\/1\/src:\/src:ro$/),
       expect.stringMatching(/^couli-stubtest-store-[0-9a-f]{16}:\/store:ro$/),
+      // pnpm verify runs the browser tests: the browser's temporary directory, an anonymous
+      // volume removed with the container (CT-06browsermem).
+      '/home/node',
     ]);
     expect(args.slice(-5, -2)).toEqual([
       '-c',
