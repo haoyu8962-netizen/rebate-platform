@@ -30,7 +30,9 @@ type: impl
 # ⑥ infra/staging：compose 给 api、admin、worker 只读挂载 /etc/couli-private-files → /run/couli-private-files（可缺，写法同 couli-media），stream 与 payout 不挂；README 写变量、文件、RAM 最小权限（PutObject、GetObject、DeleteObject 只限该 bucket 的对象，另加 ListBucket，否则不存在的对象返回 403 而不是 404）与 bucket 设置（私有、开着阻止公共访问、不开版本控制，否则删除留旧版本）。
 # 不做：.env.example（会话无权读写）；不建 bucket、不改 prod 部署脚本；不补维权导入的列模板（K-3，等真实样本）；数据库备份不走这里。
 refs: [BR-ID-34, BR-ID-40]
-refs_hash: {}
+refs_hash:
+  BR-ID-34: '781dd24dcf8f'
+  BR-ID-40: '032e568e1173'
 deps: [B1-30b, B1-34d, B1-09g, B1-22h]
 paths:
   - 'apps/api/src/app.module.ts'
