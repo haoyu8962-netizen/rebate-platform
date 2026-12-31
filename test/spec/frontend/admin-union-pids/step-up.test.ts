@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
+import {
+  activationParts,
+  requireSudo,
+  submitActivation,
+} from '../admin-step-up-tiers/activation.ts';
 import {
   ACTIVE_ID,
   PENDING_JD_ID,
@@ -80,6 +86,37 @@ it.each([
   '[AC-F1-10gb-STEPUP#1] $kind 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发',
   async ({ kind, method, path }) => {
     const server = createServer();
+    if (kind === 'activate') {
+      const release = server.hold(method, path, requireSudo);
+      await mount(server);
+      const form = await prepare(kind);
+      await fill(textbox(form, LABEL.reason), '花卷云已忽略');
+      const first = await submitActivation(server, form, path);
+      assertVerified(server, 0);
+      const original = await activationParts(first);
+      expect(original.version).toBe('0');
+      expect(original.reason).toBe('花卷云已忽略');
+      expect(original.name).toBe('hjy.png');
+      release();
+      await waitFor(() => expect(stepUpOpen()).toBe(true), { timeout: 2000 });
+      const modal = await dialog(STEP_UP_TITLE);
+      await settle();
+      expect(server.requests(method, path)).toHaveLength(1);
+      assertVerified(server, 0);
+      await verify(modal);
+      await waitFor(() => expect(server.requests(method, path)).toHaveLength(2), {
+        timeout: 2000,
+      });
+      const again = server.requests(method, path)[1]!;
+      assertWrite(again, 'test-totp-1');
+      assertVerified(server, 1);
+      expect(again.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
+      expect(again.form?.get('expected_row_version')).toBe('0');
+      expect(await activationParts(again)).toEqual(original);
+      await waitFor(() => expect(actions(row(PID.pendingJd), /^停用/)).toHaveLength(1));
+      expect(server.requests(method, path)).toHaveLength(2);
+      return;
+    }
     server.once(method, path, () => failure(10003, { tier: 'totp' }));
     await mount(server);
     const form = await prepare(kind);
@@ -100,12 +137,7 @@ it.each([
     assertWrite(first!, 'test-totp-1');
     assertWrite(again!, 'test-totp-2');
     assertVerified(server, 2);
-    if (kind === 'activate') {
-      expect(again!.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
-      expect(again!.form?.get('expected_row_version')).toBe('0');
-    } else {
-      expect(again!.body).toEqual(first!.body);
-    }
+    expect(again!.body).toEqual(first!.body);
   },
   FLOW_TIMEOUT,
 );
@@ -121,16 +153,10 @@ it(
     const form = await openActivate(PID.pendingTaobao);
     await fillTime(textbox(form, LABEL.confirmedAt), '2026-10-22 09:30:00');
     await chooseFile(form, screenshot('hjy.png', 'image/png', 2048));
-    const modal = await stepUp(form);
-    expect(server.requests('POST', activateUrl(PENDING_TAOBAO_ID))).toEqual([]);
-    assertVerified(server, 1);
-    await verify(modal);
-    await waitFor(() =>
-      expect(server.requests('POST', activateUrl(PENDING_TAOBAO_ID))).toHaveLength(1),
-    );
+    allowActivation(server, PENDING_TAOBAO_ID);
+    await submitActivation(server, form, activateUrl(PENDING_TAOBAO_ID), { verified: 1 });
     assertWrite(server.requests('POST', retireUrl(ACTIVE_ID))[0]!, 'test-totp-1');
-    assertWrite(server.requests('POST', activateUrl(PENDING_TAOBAO_ID))[0]!, 'test-totp-2');
-    assertVerified(server, 2);
+    assertVerified(server, 1);
     await waitFor(() => expect(actions(row(PID.pendingTaobao), /^停用/)).toHaveLength(1));
   },
   FLOW_TIMEOUT,

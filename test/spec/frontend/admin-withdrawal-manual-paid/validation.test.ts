@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { formatFen, parseFen } from '@couli/money';
 import { expect, it } from 'vitest';
+import { assertRequest, confirm } from '../admin-step-up-tiers/manual-paid.ts';
 import { ok } from '../admin-withdrawals/fixtures.ts';
 import {
   GRANTS,
@@ -9,10 +10,8 @@ import {
   NOW,
   WHEN,
   approvedRows,
-  assertRequest,
   button,
   click,
-  confirm,
   dateInputValue,
   disabled,
   field,
@@ -26,7 +25,6 @@ import {
   select,
   serverFor,
   settled,
-  verify,
 } from './helpers.ts';
 
 it(
@@ -108,7 +106,6 @@ it(
     body.items[1]!.channel_order_id = 'Aa'.repeat(32);
     server.once('POST', MANUAL, () => ok({ items: paid(rows) }));
     await confirm(server, modal);
-    await verify();
     await settled(server);
     assertRequest(server, body);
   },
@@ -196,7 +193,6 @@ it(
     body.items[0]!.paid_at = NOW;
     server.once('POST', MANUAL, () => ok({ items: paid(rows) }));
     await confirm(server, modal);
-    await verify();
     await settled(server);
     assertRequest(server, body);
   },

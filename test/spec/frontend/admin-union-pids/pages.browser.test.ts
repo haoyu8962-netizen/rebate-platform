@@ -6,12 +6,14 @@ import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
 import type { AdminAuthProvider } from '../../../../apps/admin/src/providers/auth/index.ts';
 import { harness, signIn } from '../admin-auth/fixtures.ts';
+import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
 import {
   BASE_URL,
   NOW,
   PENDING_JD_ID,
   PID,
   SITE,
+  VERIFY,
   activateUrl,
   createServer,
   screenshot,
@@ -120,18 +122,21 @@ it('[AC-F1-10gb-BROWSER#2] 真实浏览器启用：填确认时间、选截图�
   transfer.items.add(screenshot('hjy.png', 'image/png', 2048));
   inputs[0]!.files = transfer.files;
   inputs[0]!.dispatchEvent(new Event('change', { bubbles: true }));
-  await modal.getByRole('button', { name: /^(?:验证并|确认|提交|保存)/ }).click();
-  const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
-  await expect.element(verification, FIRST).toBeVisible();
-  expect(server.requests('POST', activateUrl(PENDING_JD_ID))).toEqual([]);
-  await verification.getByLabelText('动态码', { exact: true }).fill('123456');
-  await verification.getByRole('button', { name: '验证并继续' }).click();
+  allowActivation(server, PENDING_JD_ID);
+  await modal.getByRole('button', { name: /^(?:验证并|确认|提交|保存|启用)/ }).click();
+  await expect
+    .poll(() => server.requests('POST', activateUrl(PENDING_JD_ID)), { timeout: 2000 })
+    .toHaveLength(1);
+  await expect
+    .element(page.getByRole('dialog', { name: /^二次验证/ }), { timeout: 1500 })
+    .not.toBeInTheDocument();
   await expect
     .element(pidRow(PID.pendingJd).getByRole('button', { name: /^停用/ }), FIRST)
     .toBeVisible();
   const sent = server.requests('POST', activateUrl(PENDING_JD_ID));
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
+  expect(server.log.filter((request) => request.path.startsWith(VERIFY))).toEqual([]);
+  expect(sent[0]!.headers.has('X-Step-Up-Token')).toBe(false);
   expect(sent[0]!.headers.has('Idempotency-Key')).toBe(false);
   const parts = sent[0]!.form!;
   expect([...new Set(parts.keys())].sort()).toEqual([

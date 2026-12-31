@@ -6,6 +6,12 @@
 // （已录入 / 跳过原因）如实显示，录入后重读详情。
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import {
+  alertTexts,
+  assertRequest,
+  confirm,
+  expectManualFailure,
+} from '../admin-step-up-tiers/manual-paid.ts';
 import { controlsOf, operableOf } from '../admin-withdrawal-manual-paid-controls/controls.ts';
 import {
   FIELD,
@@ -26,7 +32,6 @@ import {
   VERIFY,
   WHEN,
   WID,
-  assertManual,
   assertSameWrites,
   button,
   buttons,
@@ -54,13 +59,10 @@ import {
   shows,
   skippedReply,
   statusShown,
-  step,
   stepDialogs,
-  submit,
   submitAgainFrom,
   timeTyped,
   values,
-  verify,
   writes,
   type ManualPayload,
 } from './helpers.ts';
@@ -217,11 +219,10 @@ it(
     const modal = await openManual(server);
     const typed = await fillEntry(modal);
     const before = server.detailReads(WID).length;
-    await submit(server, modal, NAME.manualSubmit, true);
-    await verify(true);
+    await confirm(server, modal, true);
     await waitFor(() => expect(manuals(server)).toHaveLength(1));
     await settled(server);
-    assertManual(server, 0);
+    assertRequest(server, MANUAL_BODY);
     await inDialog(TEXT.paid);
     const result = payDialog();
     expect(controlsOf(result)).toEqual(FINISHED);
@@ -234,7 +235,7 @@ it(
     expect(entries()).toEqual({ execute: false, manual: false });
     expect(manuals(server)).toHaveLength(1);
     expect(executes(server)).toEqual([]);
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
   },
 );
 
@@ -249,11 +250,10 @@ it(
       await mount(server, MANUAL_ENTRY);
       const modal = await openManual(server);
       await fillEntry(modal);
-      await submit(server, modal, NAME.manualSubmit);
-      await verify();
+      await confirm(server, modal);
       await waitFor(() => expect(manuals(server)).toHaveLength(1));
       await settled(server);
-      assertManual(server, 0);
+      assertRequest(server, MANUAL_BODY);
       await inDialog(TEXT.skipped[reason]!);
       expect(statusShown(STATUS_SHOWN.APPROVED), reason).toBe(true);
       expect(statusShown(STATUS_SHOWN.PAID_MANUAL), reason).toBe(false);
@@ -272,11 +272,10 @@ it(
     const modal = await openManual(raced);
     await fillEntry(modal);
     const before = raced.detailReads(WID).length;
-    await submit(raced, modal, NAME.manualSubmit);
-    await verify();
+    await confirm(raced, modal);
     await waitFor(() => expect(manuals(raced)).toHaveLength(1));
     await settled(raced);
-    assertManual(raced, 0);
+    assertRequest(raced, MANUAL_BODY);
     await inDialog(TEXT.skipped.not_approved!);
     expect(shows(document.body, TEXT.unknown), 'not_approved').toBe(false);
     await refreshed(raced, before);
@@ -301,19 +300,18 @@ it(
     server.once('POST', MANUAL, (request) => paidReply(server, request));
     await mount(server, MANUAL_ENTRY);
     const modal = await openManual(server);
-    await fillEntry(modal);
-    await submit(server, modal, NAME.manualSubmit);
-    await verify();
-    await waitFor(() => expect(manuals(server)).toHaveLength(1));
+    const typed = await fillEntry(modal);
+    const previous = alertTexts();
+    await confirm(server, modal);
     await settled(server);
-    await step();
-    await notice(TEXT.again);
+    await expectManualFailure(modal, previous);
+    expect(values(modal)).toEqual(typed);
     await settle();
-    expect(manuals(server), 'nothing resent before the new verification').toHaveLength(1);
-    await verify();
+    assertRequest(server, MANUAL_BODY);
+    await confirm(server, modal);
     await waitFor(() => expect(manuals(server)).toHaveLength(2));
     await settled(server);
-    assertManual(server, 1);
+    assertRequest(server, MANUAL_BODY, 2);
     assertSameWrites(server, MANUAL, 2);
     await inDialog(TEXT.paid);
     cleanup();
@@ -324,11 +322,10 @@ it(
     await mount(other, MANUAL_ENTRY);
     const dialog = await openManual(other);
     await fillEntry(dialog);
-    await submit(other, dialog, NAME.manualSubmit);
-    await verify();
+    await confirm(other, dialog);
     await waitFor(() => expect(manuals(other)).toHaveLength(1));
     await settled(other);
-    assertManual(other, 0);
+    assertRequest(other, MANUAL_BODY);
     await notice(TEXT.manualForbidden);
     expect(shows(document.body, TEXT.unknown)).toBe(false);
     expect(buttons(document.body, NAME.retry)).toEqual([]);
@@ -342,14 +339,13 @@ it(
     if (values(again)[1] === '') await fillEntry(again);
     await fill(field(again, FIELD.serial), changed);
     await settle();
-    await submit(other, again, NAME.manualSubmit);
-    await verify();
+    await confirm(other, again);
     await waitFor(() => expect(manuals(other)).toHaveLength(2));
     await settled(other);
     const corrected: ManualPayload = {
       items: [{ ...MANUAL_BODY.items[0]!, channel_order_id: changed }],
     };
-    assertManual(other, 1, corrected);
+    assertRequest(other, corrected, 2);
     expect(keyOf(manuals(other)[1]!)).not.toBe(keyOf(manuals(other)[0]!));
     await inDialog(TEXT.paid);
   },

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { submitUpload } from '../admin-step-up-tiers/optional-upload.ts';
 import * as pid from '../admin-union-pids/fixtures.ts';
 import { LABEL, choose, chooseFile, fillTime, textbox } from '../admin-union-pids/helpers.ts';
 import * as union from '../admin-unions/fixtures.ts';
@@ -232,7 +233,7 @@ it('[AC-F1-08czm#46] 修改推广位免验取消不写，仍只提交改动项�
 it('[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，时间、截图和原因相同', async () => {
   const reason = '花卷云已忽略';
   const time = '2026-10-05T09:30:00+08:00';
-  const { body } = await compareUnion({
+  const action = {
     method: 'POST',
     path: pid.activateUrl(pending.pid_id),
     result: {
@@ -250,7 +251,25 @@ it('[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，�
       await fill(textbox(box, LABEL.reason), reason);
     },
     submit: /启\s*用/,
+  } satisfies Action;
+  const waived = await run(action, true);
+  unmount();
+
+  const app = await mount('/unions', (call) => {
+    if (call.path === PERMISSIONS) return ok(operator(false));
+    return call.method === 'GET' ? read(call) : undefined;
   });
+  captureUpload(app, action);
+  await tab(/^推广位$/);
+  await press(action.entry);
+  const box = await dialog(action.title);
+  await action.fillForm(box);
+  const sent = await submitUpload(app, box, action.submit);
+  expect(sent.method).toBe(action.method);
+  expect(sent.path).toBe(action.path);
+  expect(sent.body).toBeInstanceOf(FormData);
+  const body = parts(sent.body as FormData);
+  expect({ body, query: Object.fromEntries(sent.url.searchParams) }).toStrictEqual(waived);
   expect(body).toEqual({
     version: String(pending.row_version),
     time: expect.any(String),

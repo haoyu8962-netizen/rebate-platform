@@ -2,17 +2,16 @@
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { cleanup, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { assertRequest, confirm } from '../admin-step-up-tiers/manual-paid.ts';
 import { ok, samples } from '../admin-withdrawals/fixtures.ts';
 import {
   GRANTS,
   MANUAL,
   approvedRows,
-  assertRequest,
   button,
   buttons,
   checkbox,
   click,
-  confirm,
   disabled,
   fillRows,
   inputs,
@@ -25,7 +24,6 @@ import {
   select,
   serverFor,
   settled,
-  verify,
 } from './helpers.ts';
 
 it(
@@ -160,7 +158,6 @@ it(
     const body = await fillRows(modal, rows.slice(0, 2));
     server.once('POST', MANUAL, () => ok({ items: paid(rows.slice(0, 2)) }));
     await confirm(server, modal);
-    await verify();
     await settled(server);
     assertRequest(server, body);
   },

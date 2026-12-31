@@ -1,17 +1,22 @@
 // @vitest-environment jsdom
 import { cleanup, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import {
+  alertTexts,
+  assertReplay,
+  assertRequest,
+  confirm,
+  expectManualFailure,
+  retryManual,
+} from '../admin-step-up-tiers/manual-paid.ts';
 import { ok } from '../admin-withdrawals/fixtures.ts';
 import {
   MANUAL,
   REASONS,
   VERIFY,
   approvedRows,
-  assertReplay,
-  assertRequest,
   button,
   click,
-  confirm,
   dialogs,
   disabled,
   failure,
@@ -25,14 +30,11 @@ import {
   open,
   paid,
   reply,
-  retry,
   rowOf,
   select,
   serverFor,
   settled,
-  stepDialogs,
   unknown,
-  verify,
   writes,
 } from './helpers.ts';
 
@@ -54,14 +56,13 @@ it(
     const body = await fillRows(modal, rows);
     const original = inputs(modal).map((input) => input.value);
     await confirm(server, modal);
-    await verify();
     await settled(server);
     await unknown(modal);
     assertRequest(server, body);
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
     expect(inputs(modal).map((input) => input.value)).toEqual(original);
     const reads = server.reads().length;
-    await retry(server, modal);
+    await retryManual(server, modal);
     assertReplay(server, body, 2);
     await notice('已录入 2 张，跳过 0 张', modal);
     expect(within(modal).queryAllByText('上次提交结果未知', { exact: true })).toEqual([]);
@@ -91,7 +92,6 @@ it(
       const modal = await open();
       const body = await fillRows(modal, rows);
       await confirm(server, modal);
-      await verify();
       await settled(server);
       await unknown(modal);
       assertRequest(server, body);
@@ -135,15 +135,14 @@ it(
       const body = await fillRows(modal, rows);
       const original = inputs(modal).map((input) => input.value);
       await confirm(server, modal);
-      await verify();
       await settled(server);
       await unknown(modal);
-      await retry(server, modal);
+      await retryManual(server, modal);
       await unknown(modal);
       assertReplay(server, body, 2);
       expect(inputs(modal).map((input) => input.value)).toEqual(original);
-      expect(server.requests('POST', VERIFY)).toHaveLength(2);
-      await retry(server, modal);
+      expect(server.requests('POST', VERIFY)).toHaveLength(0);
+      await retryManual(server, modal);
       assertReplay(server, body, 3);
       await notice('已录入 1 张，跳过 1 张', modal);
       await notice(REASONS.not_approved, rowOf(modal, rows[0]!.out_biz_no));
@@ -168,11 +167,10 @@ it(
       const modal = await open();
       const body = await fillRows(modal, rows);
       await confirm(server, modal);
-      await verify();
       await settled(server);
       await unknown(modal);
       assertRequest(server, body);
-      await retry(server, modal);
+      await retryManual(server, modal);
       assertReplay(server, body, 2);
       await notice('已录入 1 张，跳过 0 张', modal);
       cleanup();
@@ -197,19 +195,30 @@ it(
       await select(rows);
       const modal = await open();
       const body = await fillRows(modal, rows);
-      await confirm(server, modal);
-      await verify();
-      await settled(server);
+      const original = inputs(modal).map((input) => input.value);
       if (loseFirst) {
+        await confirm(server, modal);
+        await settled(server);
         await unknown(modal);
-        await retry(server, modal);
+        assertRequest(server, body);
       }
-      await waitFor(() => expect(stepDialogs()).toHaveLength(1));
-      await notice('动态码凭证已失效，请重新输入动态码');
+      const previous = alertTexts();
+      if (loseFirst) await retryManual(server, modal);
+      else await confirm(server, modal);
+      await settled(server);
+      await expectManualFailure(modal, previous);
       const before = loseFirst ? 2 : 1;
       assertReplay(server, body, before);
-      expect(inputs(modal).map((input) => disabled(input))).toEqual(inputs(modal).map(() => true));
-      await verify();
+      expect(inputs(modal).map((input) => input.value)).toEqual(original);
+      if (loseFirst) {
+        await unknown(modal);
+        expect(inputs(modal).map((input) => disabled(input))).toEqual(
+          inputs(modal).map(() => true),
+        );
+        await retryManual(server, modal);
+      } else {
+        await confirm(server, modal);
+      }
       await settled(server);
       assertReplay(server, body, before + 1);
       await notice('已录入 2 张，跳过 0 张', modal);
@@ -249,11 +258,10 @@ it(
         const modal = await open();
         const body = await fillRows(modal, rows);
         await confirm(server, modal);
-        await verify();
         await settled(server);
         if (loseFirst) {
           await unknown(modal);
-          await retry(server, modal);
+          await retryManual(server, modal);
         }
         const before = loseFirst ? 2 : 1;
         await notice(scenario.text);
@@ -268,7 +276,7 @@ it(
           expect(within(document.body).queryAllByText('已录入', { exact: true })).toEqual([]);
           expect(document.querySelectorAll('.ant-message-success')).toHaveLength(0);
           expect(writes(server)).toHaveLength(before);
-          await retry(server, modal);
+          await retryManual(server, modal);
           assertReplay(server, body, before + 1);
           await notice('已录入 1 张，跳过 0 张', modal);
           expect(within(modal).queryAllByText('上次提交结果未知', { exact: true })).toEqual([]);
@@ -283,7 +291,6 @@ it(
         await fill(field(rowOf(modal, rows[0]!.out_biz_no), '通道流水号'), 'Corrected-Serial');
         body.items[0]!.channel_order_id = 'Corrected-Serial';
         await confirm(server, modal);
-        await verify();
         await notice('已录入 1 张，跳过 0 张', modal);
         await settled(server);
         assertRequest(server, body, before + 1);

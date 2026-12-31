@@ -5,15 +5,14 @@
 import { formatFen, parseFen } from '@couli/money';
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { assertRequest, confirm } from '../admin-step-up-tiers/manual-paid.ts';
 import {
   INVALID,
   MANUAL,
   REASONS,
   WHEN,
   approvedRows,
-  assertRequest,
   button,
-  confirm,
   dateInputValue,
   dialogs,
   disabled,
@@ -30,7 +29,6 @@ import {
   serverFor,
   settle,
   settled,
-  verify,
   type ResultItem,
   type Withdrawal,
 } from '../admin-withdrawal-manual-paid/helpers.ts';
@@ -171,7 +169,6 @@ it(
     const filled = typed(modal, rows.slice(0, 2));
     expect(valuesOf(modal, rows.slice(0, 2))).toEqual(filled);
     await confirm(server, modal);
-    await verify();
     await notice('已录入', rowOf(modal, rows[0]!.out_biz_no));
     await notice(REASONS.member_blocked, rowOf(modal, rows[1]!.out_biz_no));
     await settled(server);
