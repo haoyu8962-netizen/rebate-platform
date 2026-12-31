@@ -246,6 +246,8 @@ function reads(db: Kysely<DB>, clock: Clock): PageConfigReads {
       };
       return view;
     },
+
+    configValues: (appId, keys) => currentConfigValues(db, appId, keys),
   };
 }
 
@@ -268,8 +270,6 @@ function writeTx(
         .executeTakeFirst();
       return row === undefined ? undefined : (row.value as unknown);
     },
-
-    configValues: (appId, keys) => currentConfigValues(trx, appId, keys),
 
     async ensurePage(appId, key, at) {
       await app
