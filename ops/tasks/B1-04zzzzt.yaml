@@ -21,10 +21,13 @@ type: impl
 #      重复备案拿到编号后（save 自带的或 publisher.info.get 查回的），请求带 unionAccountId 且端口给出会话时，再用该会话调一次 publisher.info.get：info_type=1、relation_app=common、relation_id=该编号；
 #      答复里 common 场景去重后恰好是这一个编号 → accountVerified: true。答空、别的编号、多个编号、网关拒绝、传输失败、端口抛错或给 null → 不带 accountVerified，仍返回原结果，不抛错；平铺告警只带 method 与固定 code。
 #      绑定用例：fromDuplicateLookup 且 accountVerified → 不再要求历史绑定，照普通绑定走（归属冲突照旧 30151、封禁照旧）；没有 accountVerified → 现行口径不变（历史绑定才接受，否则 50001 与原告警）。
+#      核对（取会话加请求）单独限时 1 秒，用适配器的 scheduler 计时；到时中止请求，按没核对上处理，不等上游答复，不拖垮整次备案。
 #      用用户授权查回时，答复 total_count 大于 1 → 按多个编号处理（relation_id_ambiguous）：说明查到的不是这个用户自己的一条。
 #      端口实现 readTaobaoSiteSession（apps/api/src/modules/union/application/taobao-site-session.ts）：createTaobaoSiteSession({ db, crypto, clock }) 返回上述端口；
 #      取 union_credentials 当前一条（is_current、同 app_id、同 union_account_id，账号须是本 App 的 taobao 账号且 auth_status 不是 expired），expires_at 为空或晚于现在；用上下文 union_credentials.access 解密。没有合格的 → null。
+#      union.module.ts 装配真实淘宝适配器时传入该端口，数据库与 FIELD_CRYPTO 经 UNION_QUERY_PID_SOURCE 的 useFactory(db, crypto) 注入；缺任一样照常启动，端口给 null。
 #      会话只用于这一次请求：不落库、不进日志、不进错误文本、不归档。
+# 与 08 BR-ATTR-01「乱序」段的关系：该段说同一时刻的行照常处理、没有时间的按 content_hash 处理；不报渠道号的那一路对已有渠道号的单例外，只采用更晚的行，否则两路会来回改写同一单。08 需补这句。
 # 不在本单：维权单与违规单的场景（不用于归属）；把推广位设成渠道专属（联盟后台人工操作）；取邀请码；切换真实接口。
 # 没有实测的：重复备案的真实答复形状、用本账号授权按 relation_id 查的真实答复（测试环境淘宝授权已失效）；按官方文档实现，切换前要用一个已备案过的淘宝账号实测。
 refs: [BR-ATTR-01, BR-ATTR-05, BR-ID-17, BR-ID-19]
