@@ -182,7 +182,7 @@ export async function expectHolds(filter: string): Promise<void> {
 
 /** The page shows its own content: not blank, not the load-failure page, and nothing threw. */
 export async function expectContent(shown: Shown): Promise<void> {
-  await expect.element(shown.container, WAIT).toHaveTextContent(/\S/);
+  await expect.element(shown.container, WAIT).toMatchTextContent(/\S/);
   expect(shown.container.querySelector('[role="alert"]'), 'load-failure page').toBeNull();
   expect(shown.failures, 'errors on the page').toEqual([]);
 }
