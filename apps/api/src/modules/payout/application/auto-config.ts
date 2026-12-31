@@ -20,9 +20,11 @@ export interface ReconPassedDaysPort {
   passedDays(appId: string, handle: Kysely<DB>): Promise<number>;
 }
 
-const AUTO_PAYOUT_ENABLE_KEYS: readonly AutoPayoutEnableKey[] = [
+const REQUIRED_KEYS: readonly AutoPayoutEnableKey[] = [
   'payout.auto_enable_check.limits_supported',
   'payout.auto_enable_check.status_codes_supported',
+];
+const REFERENCE_KEYS: readonly AutoPayoutEnableKey[] = [
   'payout.auto_enable_check.bill_out_biz_no_supported',
   'payout.auto_enable_check.recon_required_days',
 ];
@@ -32,26 +34,25 @@ export interface AutoPayoutEnableOptions {
   readonly recon: ReconPassedDaysPort;
 }
 
+/**
+ * The two required items must be readable. The reference items never stop the owner from enabling
+ * (BR-WDR-30): one that cannot be read is listed as not passed. `handle` is not a transaction,
+ * which a failed statement would abort.
+ */
 export async function readAutoPayoutEnableCheck(
   appId: string,
   handle: Kysely<DB>,
   options: AutoPayoutEnableOptions,
 ): Promise<AutoPayoutEnableCheck> {
   const values = new Map<string, unknown>();
-  for (const key of AUTO_PAYOUT_ENABLE_KEYS) {
+  const read = async (key: AutoPayoutEnableKey): Promise<void> => {
     const row = await options.config.configValue(appId, key, handle);
     if (row !== null) values.set(key, row.value);
-  }
-  return checkAutoPayoutEnable(values, await options.recon.passedDays(appId, handle));
-}
-
-/**
- * The days as the reference item they are (BR-WDR-30): an unreadable reconciliation counts as 0
- * days, so it never stops the owner from enabling once the two required items pass. For a handle
- * outside a transaction, which a failed statement would abort.
- */
-export function referenceReconPassedDays(port: ReconPassedDaysPort): ReconPassedDaysPort {
-  return { passedDays: (appId, handle) => port.passedDays(appId, handle).catch(() => 0) };
+  };
+  for (const key of REQUIRED_KEYS) await read(key);
+  for (const key of REFERENCE_KEYS) await read(key).catch(() => undefined);
+  const days = await options.recon.passedDays(appId, handle).catch(() => 0);
+  return checkAutoPayoutEnable(values, days);
 }
 
 /** The port until the daily reconciliation (BR-WDR-23) lands: always 0 days. */

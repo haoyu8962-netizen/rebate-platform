@@ -8,7 +8,7 @@ import {
   autoPayoutEnableAllowed,
   autoPayoutWriteRefusals,
 } from '../domain/auto-config.ts';
-import { readAutoPayoutEnableCheck, referenceReconPassedDays } from './auto-config.ts';
+import { readAutoPayoutEnableCheck } from './auto-config.ts';
 import { AUTO_PAYOUT_DEFAULTS } from './auto-payout.ts';
 import { defaultPayoutChannelConfig } from './judgement.ts';
 import { DEFAULT_WITHDRAW_LIMITS } from './withdraw-rules.ts';
@@ -79,21 +79,27 @@ it('[AC-B2-11d-UNIT#4] 金额不是整数分时按不满足处理（fail-closed�
   ]);
 });
 
-it('[AC-B2-11g-UNIT#1] 对账天数读取失败按 0 天算，不挡开启；必需项读取失败仍然抛出', async () => {
+it('[AC-B2-11g-UNIT#1] 参考项（账单、对账天数及其阈值）读取失败只算未通过，不挡开启；任一必需项读取失败仍然抛出', async () => {
   const handle = {} as Parameters<typeof readAutoPayoutEnableCheck>[1];
-  const recon = referenceReconPassedDays({
-    passedDays: () => Promise.reject(new Error('lock timeout')),
+  const failingAt = (...keys: string[]) => ({
+    configValue: (_: string, key: string) =>
+      keys.some((name) => key.endsWith(name))
+        ? Promise.reject(new Error(`unreadable ${key}`))
+        : Promise.resolve({ value: true, version: 1 }),
   });
-  const supported = { configValue: () => Promise.resolve({ value: true, version: 1 }) };
-  const check = await readAutoPayoutEnableCheck('app', handle, { config: supported, recon });
-  expect(check.items.at(-1)).toStrictEqual({ code: 'recon_days', passed: false });
+  const recon = { passedDays: () => Promise.reject(new Error('lock timeout')) };
+  const config = failingAt('bill_out_biz_no_supported', 'recon_required_days');
+  const check = await readAutoPayoutEnableCheck('app', handle, { config, recon });
+  expect(check.items).toStrictEqual([
+    { code: 'limits_supported', passed: true },
+    { code: 'status_codes_supported', passed: true },
+    { code: 'bill_out_biz_no_supported', passed: false },
+    { code: 'recon_days', passed: false },
+  ]);
   expect(autoPayoutEnableAllowed(check)).toBe(true);
 
-  const broken = { configValue: () => Promise.reject(new Error('config unreadable')) };
-  await expect(readAutoPayoutEnableCheck('app', handle, { config: broken, recon })).rejects.toThrow(
-    'config unreadable',
-  );
-
-  const readable = referenceReconPassedDays({ passedDays: () => Promise.resolve(7) });
-  expect(await readable.passedDays('app', handle)).toBe(7);
+  for (const key of ['limits_supported', 'status_codes_supported']) {
+    const broken = { config: failingAt(key), recon };
+    await expect(readAutoPayoutEnableCheck('app', handle, broken)).rejects.toThrow(key);
+  }
 });

@@ -357,7 +357,6 @@ export type {
 export {
   createDefaultReconPassedDays,
   readAutoPayoutEnableCheck,
-  referenceReconPassedDays,
 } from './application/auto-config.ts';
 export type { AutoPayoutEnableOptions, ReconPassedDaysPort } from './application/auto-config.ts';
 // B2-07d: the real port of the days the daily channel reconciliation ran through (D10-408).
