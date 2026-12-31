@@ -9,7 +9,7 @@
 // union-pids and account-options and never union-accounts.
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { submitSudo } from '../admin-step-up-tiers/union-submit.ts';
+import { askSudo } from '../admin-step-up-tiers/union-submit.ts';
 import {
   ACTIVE_ID,
   JD_ACCOUNT,
@@ -123,14 +123,19 @@ it(
     expect(panel().textContent).not.toMatch(/失败|出错/);
     // Another operation works as usual: 【停用】 the active PID.
     const retire = await openRetire(PID.active);
-    await submitSudo(server, retire, 'POST', retireUrl(ACTIVE_ID));
+    expect(onError).not.toHaveBeenCalled();
+    const step = await askSudo(server, retire, 'POST', retireUrl(ACTIVE_ID));
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ code: 10003, httpStatus: 403, data: { tier: 'sudo' } }),
+    );
+    await step.confirm();
     await waitFor(() => expect(server.requests('POST', retireUrl(ACTIVE_ID))).toHaveLength(2));
     await waitFor(() => expect(actions(row(PID.active), /^停用/)).toEqual([]));
     await plannedChoices(api);
     await quietly(api);
     expect(api.optionReads()).toEqual([]);
     expect(api.accountReads()).toHaveLength(accountReads);
-    expect(onError).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
     noToast();
   },
   FLOW_TIMEOUT,

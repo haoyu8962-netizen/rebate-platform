@@ -10,7 +10,7 @@ import { RetireDialog } from '../../../../apps/admin/src/pages/unions/RetireDial
 import type { StepUp, StepUpRequest } from '../../../../apps/admin/src/pages/unions/useStepUp.tsx';
 import { ACTIVE_ID, PID, ok, pids, retireUrl } from '../admin-union-pids/fixtures.ts';
 import { dialog, mount, openRetire } from '../admin-union-pids/helpers.ts';
-import { expectAccepted, flagged, noteField, press, settle, type, waitFlagged } from './dom.ts';
+import { expectAccepted, noteField, press, settle, type, waitFlagged } from './dom.ts';
 import { fits, over, padded } from './support.ts';
 
 type Ask = (request: StepUpRequest) => void;
@@ -44,9 +44,11 @@ it(
     const typed = padded(fits('停'));
     await type(noteField(), typed);
     expectAccepted(noteField(), typed, false);
+    const tooLong = /原因最多\s*200\s*字/;
+    expect(document.body.textContent).not.toMatch(tooLong);
     const step = await askSudo(server, form, 'POST', path);
     expect(step.first.body).toEqual({ expected_row_version: 1, reason: typed.trim() });
-    expect(flagged(noteField()), 'no error after confirming').toBe(false);
+    expect(document.body.textContent).not.toMatch(tooLong);
     // 旧夹具按 UTF-16 计长，单独回答这次恰好 200 码点的重发。
     server.once('POST', path, () => ok({ ...activeRow(), status: 'retired', row_version: 2 }));
     await step.confirm();

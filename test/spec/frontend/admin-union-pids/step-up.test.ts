@@ -78,6 +78,7 @@ async function prepare(kind: Kind): Promise<HTMLElement> {
 it.each([
   { kind: 'register', method: 'POST', path: PIDS },
   { kind: 'edit', method: 'PATCH', path: pidUrl(PENDING_JD_ID) },
+  { kind: 'activate', method: 'POST', path: activateUrl(PENDING_JD_ID) },
   { kind: 'retire', method: 'POST', path: retireUrl(ACTIVE_ID) },
 ] as const)(
   '[AC-F1-10gb-STEPUP#1] $kind 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发',
@@ -85,50 +86,39 @@ it.each([
     const server = createServer();
     await mount(server);
     const form = await prepare(kind);
-    const step = await askSudo(server, form, method, path);
-    expect(server.requests(method, path)).toHaveLength(1);
-    const again = await step.confirm();
+    if (kind === 'activate') {
+      const release = server.hold(method, path, requireSudo);
+      await fill(textbox(form, LABEL.reason), '花卷云已忽略');
+      const first = await submitActivation(server, form, path);
+      assertVerified(server, 0);
+      const original = await activationParts(first);
+      expect(original.version).toBe('0');
+      expect(original.reason).toBe('花卷云已忽略');
+      expect(original.name).toBe('hjy.png');
+      release();
+      await waitFor(() => expect(stepUpOpen()).toBe(true), { timeout: 2000 });
+      const modal = await dialog(STEP_UP_TITLE);
+      await settle();
+      expect(server.requests(method, path)).toHaveLength(1);
+      assertVerified(server, 0);
+      await verify(modal);
+      await waitFor(() => expect(server.requests(method, path)).toHaveLength(2), {
+        timeout: 2000,
+      });
+      const again = server.requests(method, path)[1]!;
+      assertWrite(again, 'test-totp-1');
+      expect(again.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
+      expect(again.form?.get('expected_row_version')).toBe('0');
+      expect(await activationParts(again)).toEqual(original);
+      await waitFor(() => expect(actions(row(PID.pendingJd), /^停用/)).toHaveLength(1));
+    } else {
+      const step = await askSudo(server, form, method, path);
+      expect(server.requests(method, path)).toHaveLength(1);
+      const again = await step.confirm();
+      expect(again.body).toEqual(step.first.body);
+    }
+    assertVerified(server, 1);
     expect(server.requests(method, path)).toHaveLength(2);
-    expect(again.body).toEqual(step.first.body);
-    assertVerified(server, 1);
-  },
-  FLOW_TIMEOUT,
-);
-
-it(
-  '[AC-F1-08czr#32] 启用先提交，收到 10003 不自动重发；输入动态码后用验证结果原样重发一次（接替 F1-10gb-STEPUP#1 的启用行）',
-  async () => {
-    const path = activateUrl(PENDING_JD_ID);
-    const { server } = await mount();
-    const release = server.hold('POST', path, requireSudo);
-    const form = await openActivate(PID.pendingJd);
-    await fillTime(textbox(form, LABEL.confirmedAt), '2026-10-22 09:30:00');
-    await chooseFile(form, screenshot('hjy.png', 'image/png', 2048));
-    await fill(textbox(form, LABEL.reason), '花卷云已忽略');
-    const first = await submitActivation(server, form, path);
-    assertVerified(server, 0);
-    const original = await activationParts(first);
-    expect(original.version).toBe('0');
-    expect(original.reason).toBe('花卷云已忽略');
-    expect(original.name).toBe('hjy.png');
-    release();
-    await waitFor(() => expect(stepUpOpen()).toBe(true), { timeout: 2000 });
-    const modal = await dialog(STEP_UP_TITLE);
-    await settle();
-    expect(server.requests('POST', path)).toHaveLength(1);
-    assertVerified(server, 0);
-    await verify(modal);
-    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(2), {
-      timeout: 2000,
-    });
-    const again = server.requests('POST', path)[1]!;
-    assertWrite(again, 'test-totp-1');
-    assertVerified(server, 1);
-    expect(again.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
-    expect(again.form?.get('expected_row_version')).toBe('0');
-    expect(await activationParts(again)).toEqual(original);
-    await waitFor(() => expect(actions(row(PID.pendingJd), /^停用/)).toHaveLength(1));
-    expect(server.requests('POST', path)).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );

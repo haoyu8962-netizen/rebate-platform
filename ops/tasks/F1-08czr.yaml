@@ -991,15 +991,10 @@ modify_existing:
     br: [BR-ID-34]
     note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
   - file: 'test/spec/frontend/admin-users/reveal.test.ts'
-    test: '[AC-F1-07i-REVEAL#9] 查看原因长度不合法时不能提交敏感信息请求（xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx）'
+    test: '[AC-F1-07i-REVEAL#9] 查看原因长度不合法时不能提交敏感信息请求（%s）'
     reason: rule_change
     br: [BR-ID-34]
-    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
-  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
-    test: '[AC-F1-07i-REVEAL#9] 查看原因长度不合法时不能提交敏感信息请求（）'
-    reason: rule_change
-    br: [BR-ID-34]
-    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
+    note: '整块登记（标题模板展不开），空原因与 201 字两行都改：查看手机号是 sudo，表单按钮改为【确认查看】；不发请求、不出验证框、原因旁提示的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
 red_exempt_outside:
   - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
     reason: '块外只有导入增减；没登记的用例一字不动'
