@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react';
-import { AsyncImage, Button, Card, Sheet, Skeleton } from '../../../../components/base/index.ts';
+// Namespace for AsyncImage only, see banner.tsx.
+import * as base from '../../../../components/base/index.ts';
+import { Button, Card, Sheet, Skeleton } from '../../../../components/base/index.ts';
 import { AlertIcon } from '../../../../components/icons/index.tsx';
 import { PlatformBadge } from '../../../../components/platform/index.ts';
 import { loadFailureDescription } from '../load-failure.ts';
@@ -63,7 +65,7 @@ function CardBody({ view, columns }: { view: ProductCardView; columns: 1 | 2 }):
   return (
     <div className={single ? 'flex gap-couli-3 p-couli-3' : 'flex flex-col'}>
       <div className={single ? 'relative w-1/3 flex-none self-start' : 'relative'}>
-        <AsyncImage
+        <base.AsyncImage
           src={view.image}
           alt=""
           aspectRatio="1 / 1"

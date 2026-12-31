@@ -1,5 +1,8 @@
 import type { ReactElement } from 'react';
-import { AsyncImage, Card } from '../../../../components/base/index.ts';
+// AsyncImage through the namespace: the size baseline of test/spec/frontend/h5-image/bundle.test.ts
+// builds this page against an older base/index.ts without it, where a named import does not link.
+import * as base from '../../../../components/base/index.ts';
+import { Card } from '../../../../components/base/index.ts';
 import { customTexts } from '../../../../texts/custom.ts';
 import { AdLabel } from './ad-label.tsx';
 import type { BannerSection } from './decode.ts';
@@ -25,7 +28,7 @@ export function Banner({
               {...(open === null ? {} : { onClick: () => open(item.action), 'aria-label': name })}
             >
               <span className="relative block">
-                <AsyncImage
+                <base.AsyncImage
                   src={item.image}
                   alt={name}
                   aspectRatio={`1 / ${section.heightRatio}`}
