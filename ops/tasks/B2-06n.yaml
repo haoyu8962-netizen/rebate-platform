@@ -1,0 +1,37 @@
+id: B2-06n
+repo: rebate-platform
+title: 'payout：打款进程自动查企业支付宝余额写水位；转账补传转账场景说明'
+type: impl
+# 2026-12-30 负责人：打款以自动化为主，不靠人每天录数（规划 docs/changes/20261230-提现以自动打款为主.md）。规则：BR-WDR-18 细则「W 的自动取数」、规划/09 §5.3。
+# (1) PayoutChannel 加可选方法 availableBalance()：成功 { kind: 'ok', availableFen, measuredAt }，其余 { kind: 'unavailable', code }。AlipayChannel 调 alipay.fund.account.query（account_type=ACCTRANS_ACCOUNT、alipay_user_id），与现有调用同一签名、验签、10 秒超时，不重试；available_amount 只认两位以内小数的非负十进制串，用 @couli/money 解析，不经浮点。measuredAt 取发出请求前的时刻。日志不写账号标识与余额。
+# (2) FakeChannel（dry_run，非生产）返回可注入的余额，默认 ¥100,000。
+# (3) application/balance-watch.ts：startBalanceWatch：启动即查，之后每 15 分钟一次，不重叠，停机等在途的一轮；查到后逐个 app 在 lockWatermarkChannel 锁内插入 payout_watermarks（entered_by=system:payout），不早于最新一行才写。查询失败只记日志。
+# (4) 非密配置 ALIPAY_PAYER_USER_ID（企业支付宝账号 2088 开头的 16 位标识）：live 时读取，没配只记警告、不查询；格式不对拒绝启动。
+# (5) 新迁移：couli_payout 对 app.payout_watermarks 加 INSERT。
+# (6) 转账业务参数在场景为「佣金报酬」时补 transfer_scene_report_infos=[{info_type: 佣金报酬说明, info_content: 返利佣金提现}]；其他场景名不传，不猜。
+# 证据边界：按官方文档写，没有实测；真实支付宝不在本任务里调用。
+refs: [BR-WDR-18, BR-WDR-13, BR-WDR-22]
+refs_hash:
+  BR-WDR-18: ed5b4dd8b5f4
+  BR-WDR-13: fb71b383dbfb
+  BR-WDR-22: 3fc7a8bd4852
+deps: []
+paths:
+  - 'apps/api/src/modules/payout/infra/channels/{alipay-channel,fake-channel,payout-channel}{,.test}.ts'
+  - 'apps/api/src/modules/payout/domain/channel-result.ts'
+  - 'apps/api/src/modules/payout/application/balance-watch{,.test}.ts'
+  - 'apps/api/src/modules/payout/{payout-runtime,payout-mode,payout-mode-kms,payout.module,index}{,.test}.ts'
+  - 'apps/api/src/entry.ts'
+  - 'db/migrations/*_payout-watermarks-payout-insert.sql'
+  - 'db/schema.sql'
+  - '.env.example'
+test_paths:
+  - 'test/spec/payout/balance-watch/**' # 新目录
+  - 'test/spec/payout/channel/**'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/**'
+status: todo
+pr: null
