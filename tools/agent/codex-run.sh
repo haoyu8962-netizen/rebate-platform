@@ -863,8 +863,8 @@ check_own_rule_tests() {
   done
 }
 
-# #1046 r1 S2: the failure breakers of this runner's own engine (tools/ops/state.ts, 10 calls or 3
-# in a row without output), whatever engine the caller counted the round with. Exit 3 of
+# #1046 r1 S2: the failure breaker of this runner's own engine (tools/ops/state.ts, 3 calls in a
+# row without output), whatever engine the caller counted the round with. Exit 3 of
 # `state.ts breakers` refuses the call; any other failure is only a warning (the call is still
 # settled afterwards). A review names its type and this call: only then can a release of the
 # no-output breaker apply (state.ts NO_OUTPUT_RELEASES, ops/approvals.yaml id 297), once; a dry run
@@ -2227,8 +2227,8 @@ run_task() {
   fi
   # Rounds (规划/11 §2.5): the round was counted before the call; a call that ended without
   # output gives it back (state.ts settle decides, idempotently). Its meta.<mode>.json stays in
-  # the run directory, so it still counts towards the per-task call cap and the no-output
-  # breaker (state.ts taskCalls).
+  # the run directory, so it still counts towards the no-output breaker (state.ts
+  # taskCalls).
   if [ "$CANARY_CHILD" = 0 ] && [ -f "$TRUSTED/tools/ops/state.ts" ]; then
     node "$TRUSTED/tools/ops/state.ts" settle "$TASK" --meta "$RUN/meta.$MODE.json" >&2 ||
       log "warning: in-flight state was not settled (tools/ops/state.ts settle failed); the round stays counted"
