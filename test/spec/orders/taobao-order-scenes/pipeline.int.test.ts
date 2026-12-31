@@ -284,7 +284,7 @@ it('[AC-B1-04zzzzt#26] 关闭排序，较早全量行与晚五秒的渠道行失
   await expectInvalidReplays(f, after, invalid, channelInvalid, true);
 });
 
-it('[AC-B1-04zzzzt#27] 关闭排序，早五秒、早三秒和缺时间的同内容失效行合计只写一次', async () => {
+it('[AC-B1-04zzzzt#27] 关闭排序，两条落后失效行合计只写一次，缺时间的同内容行再更新一次', async () => {
   const f = await fixture('4900000000000000015');
   const channel = await f.read(2);
   expect(await f.process(channel)).toMatchObject(inserted);
@@ -307,12 +307,33 @@ it('[AC-B1-04zzzzt#27] 关闭排序，早五秒、早三秒和缺时间的同内
       platform_modified_at: channel.modified_at,
     },
   ]);
-  await expectNoChanges(f, after, later, missing, early, missing, later, early);
+  expect(f.publish.mock.calls.map(([, event]) => event.name)).not.toContain(
+    'order.attr_param_changed',
+  );
+  await expectNoChanges(f, after, later);
+
+  expect(await f.process(missing)).toMatchObject(updated);
+  const settled = await f.saved();
+  expect(settled.orders).toMatchObject([
+    {
+      order_id: after.orders[0]!.order_id,
+      user_id: f.owner,
+      user_basis: after.orders[0]!.user_basis,
+      relation_id: relation,
+      platform_status: 'INVALID',
+      rebate_status: after.orders[0]!.rebate_status,
+      platform_modified_at: channel.modified_at,
+    },
+  ]);
+  expect(f.publish.mock.calls.map(([, event]) => event.name)).not.toContain(
+    'order.attr_param_changed',
+  );
+  await expectNoChanges(f, settled, early, later, missing, later, early, missing);
 });
 
-it('[AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴，库内时刻的渠道行推进一次版本', async () => {
+async function applyEarlySubsidy(tradeId: string) {
   const recordedSubsidy = vi.fn<NonNullable<Rebate['recordedSubsidy']>>().mockResolvedValue(100n);
-  const f = await fixture('4900000000000000016', false, recordedSubsidy);
+  const f = await fixture(tradeId, false, recordedSubsidy);
   const initial = await f.read(2, { pub_share_pre_fee_for_sdy: '1.00' });
   const fields = { pub_share_pre_fee_for_sdy: '2.00' };
   const early = await f.read(1, { ...fields, modified_time: '2026-10-30 10:45:25' });
@@ -344,7 +365,12 @@ it('[AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴
     { order_id: before.order_id, commission_moved: false },
   ]);
   expect(f.onUpdated.mock.calls[0]![1]).not.toHaveProperty('subsidy_only');
+  return { f, recordedSubsidy, fields, early, channel, before, changed };
+}
 
+it('[AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴，库内时刻的渠道行推进一次版本', async () => {
+  const scenario = await applyEarlySubsidy('4900000000000000016');
+  const { f, recordedSubsidy, early, channel, before, changed } = scenario;
   expect(await f.process(channel)).toMatchObject(updated);
   expect(recordedSubsidy).toHaveBeenCalledTimes(2);
   const after = await f.saved();
@@ -359,6 +385,36 @@ it('[AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴
   recordedSubsidy.mockResolvedValue(200n);
   await expectNoChanges(f, after, early, channel, early, channel);
   expect(f.onUpdated).toHaveBeenCalledTimes(2);
+});
+
+it('[AC-B1-04zzzzt#29][BR-CALC-27] 关闭排序，落后行不推版本，缺时间的同补贴行推进一次，渠道行不再推进', async () => {
+  const scenario = await applyEarlySubsidy('4900000000000000017');
+  const { f, recordedSubsidy, fields, early, channel, before, changed } = scenario;
+  const missing = await f.read(1, { ...fields, modified_time: undefined });
+  expect(missing.modified_at).toBeNull();
+  expect(await f.process(missing)).toMatchObject(updated);
+  const advanced = { ...changed, commission_version: before.commission_version + 1 };
+  expect((await f.saved()).orders).toMatchObject([advanced]);
+  expect(f.onUpdated.mock.calls.map(([, change]) => change)).toMatchObject([
+    { commission_moved: false },
+    { order_id: before.order_id, commission_moved: true, subsidy_only: true },
+  ]);
+
+  recordedSubsidy.mockResolvedValue(200n);
+  f.onUpdated.mockClear();
+  expect(await f.process(channel)).toMatchObject({
+    ok: true,
+    value: { kind: expect.stringMatching(/^(updated|unchanged)$/) },
+  });
+  const after = await f.saved();
+  expect(after.orders).toMatchObject([advanced]);
+  for (const [, change] of f.onUpdated.mock.calls) {
+    expect(change.commission_moved).toBe(false);
+    expect(change).not.toHaveProperty('subsidy_only');
+  }
+  f.onUpdated.mockClear();
+  await expectNoChanges(f, after, early, missing, channel, missing, early, channel);
+  expect(f.onUpdated).not.toHaveBeenCalled();
 });
 
 it('[AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断', async () => {
