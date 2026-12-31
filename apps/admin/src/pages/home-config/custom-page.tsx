@@ -1,7 +1,7 @@
 // Activity pages (page_key custom:<name>, shown by H5): the dialog that names a new one, which only
 // opens it in the editor (the first save creates it), and the card with its address and how to use it.
-import { Button, Card, Flex, Form, Input, Modal, Typography } from 'antd';
-import { useState, type ReactElement } from 'react';
+import { Button, Card, Flex, Form, Input, Modal, Typography, type InputRef } from 'antd';
+import { useRef, useState, type ReactElement } from 'react';
 import { CopyText } from '../../components/copy-text/index.ts';
 import { DIALOG, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { homeConfigTexts } from '../../texts/home-config.ts';
@@ -20,6 +20,7 @@ export function NewPageModal({
   readonly onCancel: () => void;
   readonly onCreate: (key: string) => void;
 }): ReactElement {
+  const input = useRef<InputRef>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string>();
   const discard = useDiscard({
@@ -40,6 +41,10 @@ export function NewPageModal({
       title={t.create}
       keyboard={name === ''}
       onCancel={discard.close}
+      // The dialog takes the focus once it has opened: hand it to the input.
+      afterOpenChange={(open) => {
+        if (open) input.current?.focus();
+      }}
       footer={
         <Flex justify="end" gap={8}>
           {discard.button}
@@ -54,6 +59,7 @@ export function NewPageModal({
           {(id, describedBy) => (
             <Input
               {...inputProps(id, describedBy)}
+              ref={input}
               autoComplete="off"
               spellCheck={false}
               value={name}

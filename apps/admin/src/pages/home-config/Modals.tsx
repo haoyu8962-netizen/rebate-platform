@@ -160,6 +160,8 @@ export interface PublishModalProps extends DialogProps {
   readonly clock: MarkerClock;
   /** What to know about a gray release of this page. */
   readonly grayNote?: string | undefined;
+  /** Start from a full release also when a version is released; gray can still be chosen. */
+  readonly fullFirst?: boolean;
   /** `publishAt` only for a scheduled publish. */
   readonly onSubmit: (grayPercent: number, publishAt?: string) => void;
 }
@@ -170,10 +172,11 @@ export function PublishModal({
   current,
   clock,
   grayNote,
+  fullFirst = false,
   onSubmit,
   ...dialog
 }: PublishModalProps): ReactElement {
-  const firstMode = current === null ? 'full' : 'partial';
+  const firstMode = current === null || fullFirst ? 'full' : 'partial';
   const [mode, setMode] = useState<'partial' | 'full'>(firstMode);
   const [percent, setPercent] = useState(FIRST_PERCENT);
   const [error, setError] = useState<string>();

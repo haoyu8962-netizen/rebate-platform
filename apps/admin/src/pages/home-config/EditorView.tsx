@@ -40,6 +40,8 @@ import {
 const QR_INK = tokenValues.light.color.text.primary;
 const QR_PAPER = tokenValues.light.color.background.surface;
 const QR_SIZE = 120;
+/** The widest that keeps the title row of an unsaved page on one line in a 1280 px window. */
+const PAGE_SELECT_WIDTH = 220;
 
 export interface EditorViewProps {
   readonly pageKeys: readonly string[];
@@ -131,9 +133,11 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
               value={props.pageKey}
               options={props.pageKeys.map((key) => ({ value: key, label: pageLabel(key) }))}
               virtual={false}
+              // The list is as wide as its longest name.
+              popupMatchSelectWidth={false}
               disabled={locked}
               onChange={props.onSelectPage}
-              style={{ width: 168 }}
+              style={{ width: PAGE_SELECT_WIDTH }}
             />
             <StateTags page={page} latest={latest} />
           </>

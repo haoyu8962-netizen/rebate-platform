@@ -150,7 +150,7 @@ export function SlotDrawer({
             />
           ) : null}
           {slot.type === 'product_grid' ? (
-            <ProductFields section={section} errors={errors} onChange={change} />
+            <ProductFields section={section} read={read} errors={errors} onChange={change} />
           ) : null}
           {slot.items === undefined ? null : (
             <ItemsField

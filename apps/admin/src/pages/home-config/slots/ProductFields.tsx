@@ -22,16 +22,31 @@ const COLUMNS = [1, 2] as const;
 
 export interface ProductFieldsProps {
   readonly section: Json;
+  /** The section as it was when the form opened. */
+  readonly read: Json;
   readonly errors: Errors;
   readonly onChange: (change: (section: Json) => Json) => void;
 }
 
-export function ProductFields({ section, errors, onChange }: ProductFieldsProps): ReactElement {
+export function ProductFields({
+  section,
+  read,
+  errors,
+  onChange,
+}: ProductFieldsProps): ReactElement {
   const source = isRecord(section['data_source']) ? section['data_source'] : {};
   const title = propOf(section, 'title');
   const columns = propOf(section, 'columns');
   const { limit, tags: storedTags } = source;
   const tags = tagsOf(storedTags);
+  const limitError = errorAt(errors, 'data_source.limit');
+  // Only a stored number over the most is kept as it is; a typed one is stopped.
+  const limitKept =
+    limitError === undefined &&
+    typeof limit === 'number' &&
+    limit > PRODUCTS_MAX &&
+    isRecord(read['data_source']) &&
+    read['data_source']['limit'] === limit;
   const setProp = (key: string, value: unknown) => onChange((now) => withProp(now, key, value));
   const setSource = (key: string, value: unknown) => onChange((now) => withSource(now, key, value));
   return (
@@ -71,8 +86,8 @@ export function ProductFields({ section, errors, onChange }: ProductFieldsProps)
       <Field
         label={t.fields.limit}
         required
-        error={errorAt(errors, 'data_source.limit')}
-        hint={typeof limit === 'number' && limit > PRODUCTS_MAX ? t.limitOver : t.limitHint}
+        error={limitError}
+        hint={limitKept ? t.limitOver : t.limitHint}
       >
         {(id, describedBy) =>
           limit === undefined || typeof limit === 'number' ? (

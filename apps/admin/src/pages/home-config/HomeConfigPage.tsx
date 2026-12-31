@@ -32,6 +32,7 @@ import {
   defaultPageKey,
   fieldsOf,
   isCustomPage,
+  pageAfterSave,
   pageLabel,
   parseSections,
   scheduleUrl,
@@ -444,6 +445,8 @@ export function HomeConfigPage({
         setBaseline(op.text);
         setBasedOn(response.data.version);
         setLatest(summaryOf(response.data));
+        // Known also when reading the page again fails.
+        setPage(pageAfterSave(page, response.data, revision));
         // The page exists now, also when reading it again fails.
         setPageKeys((keys) => withPageKey(keys, key));
       } else if (op.kind === 'preview') {
@@ -671,6 +674,7 @@ export function HomeConfigPage({
         current={page?.current_version ?? null}
         clock={clock}
         grayNote={grayNote}
+        fullFirst={isCustomPage(pageKey)}
         onSubmit={(percent, publishAt) =>
           void perform({ kind: 'publish', version: dialog.version, percent, publishAt })
         }

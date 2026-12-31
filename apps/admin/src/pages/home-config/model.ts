@@ -81,6 +81,29 @@ export function pageLabel(key: string): string {
   return name === key ? key : t.pageOption(key, name);
 }
 
+/**
+ * The page once `saved` is accepted. The answer has no page detail, but the server takes a save only
+ * for the page as it was read (`revision`; 0: not saved before) and then adds 1 to the revision.
+ */
+export function pageAfterSave(
+  before: PageConfig | null,
+  saved: PageVersion,
+  revision: number,
+): PageConfig {
+  return {
+    ...(before ?? {
+      page_key: saved.page_key,
+      current_version: null,
+      gray_version: null,
+      gray_percent: 0,
+    }),
+    revision: revision + 1,
+    latest_version: saved.version,
+    updated_by: saved.created_by,
+    updated_at: saved.created_at,
+  };
+}
+
 export function sectionsText(sections: readonly Section[]): string {
   return JSON.stringify(sections, null, 2);
 }

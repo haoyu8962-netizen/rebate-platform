@@ -343,6 +343,15 @@ it('[AC-F1-18c#9] 商品列表改标题，其余原样保留；超过 20 的件�
   poolPages = [[{ pool_id: 'pool-1', name: '爆款' }]];
   const onFill = mountDrawer(PRODUCTS);
   expect(screen.getByText(p.limitOver)).toBeTruthy();
+  // Only a stored number is kept: a typed one over 20 is stopped and says nothing else.
+  await type(screen.getByLabelText(p.fields.limit), '21');
+  expect(screen.queryByText(p.limitOver)).toBeNull();
+  await fill();
+  expect(screen.getByText(p.errors.limit)).toBeTruthy();
+  expect(screen.queryByText(p.limitOver)).toBeNull();
+  expect(onFill).not.toHaveBeenCalled();
+  await type(screen.getByLabelText(p.fields.limit), '50');
+  expect(screen.getByText(p.limitOver)).toBeTruthy();
   await type(screen.getByLabelText(p.fields.title), '');
   await fill();
   expect(onFill.mock.calls).toEqual([[{ ...PRODUCTS, props: { columns: 1, other: true } }]]);
@@ -410,6 +419,7 @@ it('[AC-F1-18c#14] 服务端拒收时说成中文位置，并标到商品列表�
   );
   mountDrawer(PRODUCTS, false, ['data_source.limit']);
   expect(screen.getByText(t.slots.errors.refused)).toBeTruthy();
+  expect(screen.queryByText(p.limitOver)).toBeNull();
   expect(screen.getByLabelText(p.fields.limit).getAttribute('aria-invalid')).toBe('true');
 });
 
@@ -438,7 +448,8 @@ it('[AC-F1-18c#16] 专题页选灰度时提示看不到，仍可选择；首页�
   const notes = async (): Promise<number> => {
     await press(button(t.actions.publish));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText<HTMLInputElement>(t.publish.gray).disabled).toBe(false);
+    await press(within(dialog).getByLabelText(t.publish.gray));
+    expect(within(dialog).getByRole('spinbutton')).toBeTruthy();
     return within(dialog).queryAllByText(t.customPage.gray).length;
   };
   saved = { [PAGE_KEY]: { sections: [] } };
@@ -609,4 +620,95 @@ it('[AC-F1-18c#24] 新专题页保存成功但重新读取失败：地址卡说�
   await press(screen.getByRole('option', { name: pageLabel('home') }));
   await waitFor(() => expect(JSON.parse(editor().value)).toEqual(HOME));
   expect(await pageChoices()).toContain(pageLabel(PAGE_KEY));
+});
+
+it('[AC-F1-18c#25] 已有线上版本时，专题页的发布框默认全量，首页仍默认灰度', async () => {
+  const chosen = async (): Promise<string[]> => {
+    await press(button(t.actions.publish));
+    const dialog = await screen.findByRole('dialog');
+    return [t.publish.gray, t.publish.full].filter(
+      (name) => within(dialog).getByLabelText<HTMLInputElement>(name).checked,
+    );
+  };
+  saved = { [PAGE_KEY]: { sections: [] } };
+  await openPage([]);
+  expect(await chosen()).toEqual([t.publish.full]);
+  onWrite = () => answer(detailOf(PAGE_KEY));
+  await press(button(t.publish.submit));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(JSON.parse(String(writes[0]!.body))).toEqual({
+    version: 1,
+    gray_percent: 100,
+    expected_revision: 3,
+  });
+  cleanup();
+  saved = { home: { sections: HOME } };
+  await openPage();
+  expect(await chosen()).toEqual([t.publish.gray]);
+});
+
+it.each([
+  { key: PAGE_KEY, before: 0, version: 1 },
+  { key: 'home', before: 3, version: 2 },
+])(
+  '[AC-F1-18c#26] $key 保存成功但重新读取失败：不再说没保存过，直接再保存或发布都带保存后的修订号',
+  async ({ key, before, version }) => {
+    await openPage();
+    if (key !== 'home') {
+      await submitName('autumn');
+      await waitFor(() => expect(editor().value).toBe('[]'));
+      expect(screen.getByText(t.empty)).toBeTruthy();
+    }
+    let number = version;
+    onWrite = () => {
+      down = true;
+      return answer({
+        page_key: key,
+        version: number++,
+        status: 'draft',
+        created_by: 'ops-editor',
+        created_at: '2026-12-02T02:00:00Z',
+        sections: [],
+      });
+    };
+    expect((await save(1)).body['expected_revision']).toBe(before);
+    await screen.findByRole('button', { name: t.actions.reload });
+    expect(screen.queryByText(t.empty)).toBeNull();
+    expect(screen.queryByText(new RegExp(t.neverSaved))).toBeNull();
+    expect(screen.getByText(/ops-editor 2026-12-02 10:00:00/)).toBeTruthy();
+    expect(screen.getByText(t.tags.draft(version))).toBeTruthy();
+    await waitFor(() => expect(button(t.actions.save).disabled).toBe(false));
+
+    expect((await save(2)).body['expected_revision']).toBe(before + 1);
+    await waitFor(() => expect(button(t.actions.publish).disabled).toBe(false));
+    await press(button(t.actions.publish));
+    await press(button(t.publish.submit));
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(JSON.parse(String(writes[2]!.body))).toMatchObject({
+      version: version + 1,
+      expected_revision: before + 2,
+    });
+  },
+);
+
+it('[AC-F1-18c#27] 新建专题页的弹窗打开后，焦点在标识输入框', async () => {
+  // jsdom ends no animation, and the dialog has opened only when its animation is over.
+  mount(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <HomeConfigPage access={{ can: () => true } as never} />
+    </ConfigProvider>,
+  );
+  await waitFor(() => expect(JSON.parse(editor().value)).toEqual(HOME));
+  await press(button(t.customPage.create));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText(t.customPage.name)),
+  );
+});
+
+it('[AC-F1-18c#28] 页面下拉的选项悬停能看到完整标识', async () => {
+  const long = 'custom:double11-women-2026';
+  saved = { home: { sections: HOME }, [long]: { sections: [] } };
+  await openPage();
+  await pageChoices();
+  expect(screen.getByTitle(long).textContent).toBe(long);
 });
