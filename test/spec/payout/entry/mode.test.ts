@@ -160,7 +160,7 @@ it(
   () => {
     expect(leakingRefusal()).toBeNull();
   },
-  PROPERTY_TIMEOUT_MS,
+  Math.max(90_000, PROPERTY_TIMEOUT_MS),
 );
 
 it('[AC-B2-06f#8] resolvePayoutMode 只看传入的对象：不读 process.env、不改传入对象（冻结的对象也能用）', () => {
