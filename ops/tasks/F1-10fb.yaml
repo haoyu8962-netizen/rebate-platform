@@ -1,0 +1,36 @@
+id: F1-10fb
+repo: rebate-platform
+title: '后台侧栏「风控」的可见条件加 config.risk：只持 config.risk 的账号能进风控页看规则清单、启停规则'
+type: impl
+# 负责人 2026-12-24 同意改两份旧用例，2026-12-31 在同一会话选「提交并开 PR」。
+# 依据：规划/04 §11.2（查看规则清单与启停都用 config.risk）；F1-10fa 台账写明要把 config.risk 加进该菜单项，当时因冻结用例钉着旧条件没有做。
+# 做：resources/index.ts 的 risk 可见条件加 config.risk；RiskPage.tsx 只同步注释。
+# 不做：权限点、接口、服务端校验都不改；只持 risk.freeze / ban / blocklist 的账号进风控页照旧提示没有权限。
+# 共用夹具 admin-shell/fixtures.ts 的 MENU 表 risk 行加 config.risk，menu.test.ts 的 [AC-F1-06e-MENU#2]、
+# [AC-F1-06e-MENU#4]（单独授予 config.risk）的期望随之变；换回旧夹具这两条变红。
+refs: [BR-ID-34]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+deps: [F1-10fa]
+paths:
+  - 'apps/admin/src/resources/index.ts'
+  - 'apps/admin/src/resources/risk-menu.test.ts' # 新文件
+  - 'apps/admin/src/pages/risk/RiskPage.tsx' # 只改注释
+test_paths:
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+  - 'test/spec/frontend/admin-risk-rules/list.test.ts'
+protected_paths:
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-risk-rules/list.test.ts'
+    test: '[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只持 config.risk 的账号：由「没有风控链接、不请求列表」改为「有风控链接、直接显示规则表格、没有页签、恰好请求一次列表」；其余断言不动'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-shell/**'
+  - 'test/spec/frontend/admin-risk-rules/**'
+status: todo
