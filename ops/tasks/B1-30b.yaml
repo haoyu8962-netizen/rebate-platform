@@ -1,0 +1,46 @@
+id: B1-30b
+repo: rebate-platform
+title: '媒体存储的 OSS 适配器：staging / prod 把后台上传的图片写进公开的 media bucket'
+type: impl
+# F1-06z 只有端口与内存替身，staging / prod 每次 put 都是 50001；B1-30 已装 ali-oss 6.23.0，适配器一直没写。负责人 2026-12-31 要求让测试环境后台能上传图片。
+# 只接 MediaStore（公开、按内容 SHA-256 寻址）。私有导出、忽略名单截图、导入文件三个私有存储不在本任务。
+# ① 配置 platform/config/media.ts 新增 readMediaOssConfig(appEnv, env) → { mediaOss: MediaOssConfig | null, problems }，纯函数，不读文件，问题文本不带值；'' 当没设。
+#   变量：MEDIA_OSS_REGION（如 cn-shanghai，也收 oss-cn-shanghai，结果统一去掉 oss- 前缀）、MEDIA_OSS_BUCKET、MEDIA_OSS_ENDPOINT（只写主机名）、MEDIA_OSS_ACCESS_KEY_FILE（绝对路径）。
+#   MediaOssConfig = { region, bucket, endpoint, cname, accessKeyFile }。endpoint 以 .aliyuncs.com 结尾 → cname 为 false；否则是绑到 bucket 的自有域名 → cname 为 true
+#   （阿里云对 2025-03-20 起新开通 OSS 的账号，禁止用默认公网域名读写中国内地 bucket，返回 400 PublicEndpointForbidden，必须用自有域名）。
+#   判定顺序，只报第一条：四个都没设 → null、无问题；local / test 设了任何一个 → 「MEDIA_OSS_*: must not be set when APP_ENV=<appEnv> (local and test never load real keys)」；
+#   没设齐四个 → 「MEDIA_OSS_REGION, MEDIA_OSS_BUCKET, MEDIA_OSS_ENDPOINT, MEDIA_OSS_ACCESS_KEY_FILE: must be set together」；
+#   设齐但 MEDIA_PUBLIC_BASE_URL 没设 → 「MEDIA_OSS_*: MEDIA_PUBLIC_BASE_URL must be set too」；
+#   region 不是 ^(oss-)?[a-z]+(-[a-z0-9]+)+$ → 「MEDIA_OSS_REGION: must be a region id such as cn-shanghai」；bucket 不是 3-63 位小写字母、数字、连字符且首尾为字母或数字 → 「MEDIA_OSS_BUCKET: must be a bucket name」；
+#   endpoint 不是至少两段的主机名（带协议、路径、端口都不行）→ 「MEDIA_OSS_ENDPOINT: must be a host name」；路径不是绝对路径 → 「MEDIA_OSS_ACCESS_KEY_FILE: must be an absolute path」。
+#   loadConfig：问题照常拒绝启动；AppConfig.mediaOss 可选，没配时键不出现。
+# ② 存储 platform/media/index.ts：createMediaStore(appEnv, baseUrl, logger, oss?)。local / test 不变；staging / prod 没有 oss 或 baseUrl 时行为与现在逐字相同；两者都有时返回 OSS 存储：
+#   put 先做与其他适配器相同的参数检查（格式、类型、摘要相符；不过就拒绝，不读凭据、不联网）；每次 put 读一次凭据文件（换钥匙不用重启）；对象名 = 返回 url 的路径去掉开头的 /；返回 mediaUrlOf(baseUrl, sha256, format)。
+#   已有同名对象 → 内容必相同，算成功，不覆盖。凭据读不到或不合格、上传失败 → 抛 MediaStoreUnavailableError（HTTP 500 / 50001），记一条 warn，event 为 media_store_put_failed，
+#   字段只有 sha256、reason（credential 或 upload）和上传失败时 SDK 错误的 code（字符串且匹配 ^[A-Za-z]{1,64}$ 才记）；不记内容、路径、密钥、SDK 原文，抛出的错误不带 cause。
+#   凭据文件是 JSON 对象 { "access_key_id", "access_key_secret" }，两项非空白字符串，上限 4096 字节（同 KMS_ACCESS_KEY_FILE）。
+# ③ platform/media/oss-sdk.ts 是全仓唯一引用 ali-oss 的文件，动态 import：导出 putOssObject(config: MediaOssConfig, credential: { accessKeyId, accessKeySecret }, object: { key, bytes, contentType }): Promise<'stored' | 'exists'>；
+#   https、V4 签名、带 Cache-Control 长缓存与禁止覆盖头，10 秒超时；409 FileAlreadyExists → 'exists'，其他错误原样抛出。规则测试用 vi.mock 换掉这个文件，不联网。
+# ④ PlatformModule 把 config.mediaOss 传给 createMediaStore。⑤ infra/staging：compose 只给 admin 只读挂载 /etc/couli-media → /run/couli-media（可缺，写法同 couli-pdd；只有后台入口写图片），README 写变量、文件、RAM 最小权限与 bucket 设置。
+# 不做：.env.example（会话无权读写该文件，变量说明写在 infra/staging/README.md）；不建 bucket、不改 prod 部署脚本。
+refs: []
+refs_hash: {}
+deps: [B1-30, F1-06z]
+paths:
+  - 'apps/api/src/modules/platform/config/config.ts'
+  - 'apps/api/src/modules/platform/config/index.ts'
+  - 'apps/api/src/modules/platform/config/media.ts'
+  - 'apps/api/src/modules/platform/index.ts'
+  - 'apps/api/src/modules/platform/media/**'
+  - 'apps/api/src/modules/platform/platform.module.ts'
+  - 'infra/staging/README.md'
+  - 'infra/staging/compose.yaml'
+test_paths:
+  - 'test/spec/platform/media-oss/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/platform/media/**'
+  - 'test/spec/platform/media-oss/**'
+status: todo
