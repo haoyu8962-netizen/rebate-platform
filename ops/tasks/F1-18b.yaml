@@ -9,23 +9,21 @@ type: impl
 # 契约在途名额全局只有一个，排在 F1-18a 之后、海报的契约任务之前。
 # H5 置灰由 F1-01z 在外壳上做（负责人 2026-12-30 定为 App 内全部 H5 页），不在本单。
 refs:
-  [
-    BR-TEXT-10,
-    BR-TEXT-17,
-    BR-TEXT-28,
-    BR-TEXT-29,
-    BR-TEXT-30,
-    BR-PRICE-01,
-    BR-PRICE-03,
-    BR-PRICE-04,
-    BR-PRICE-05,
-    BR-PRICE-07,
-    BR-PRICE-08,
-    BR-PRICE-09,
-    BR-PRICE-17,
-    BR-PRICE-22,
-    BR-PROD-04,
-  ]
+  - BR-TEXT-10
+  - BR-TEXT-17
+  - BR-TEXT-28
+  - BR-TEXT-29
+  - BR-TEXT-30
+  - BR-PRICE-01
+  - BR-PRICE-03
+  - BR-PRICE-04
+  - BR-PRICE-05
+  - BR-PRICE-07
+  - BR-PRICE-08
+  - BR-PRICE-09
+  - BR-PRICE-17
+  - BR-PRICE-22
+  - BR-PROD-04
 refs_hash:
   BR-TEXT-10: d23d58e26df1
   BR-TEXT-17: 1990b516b8e4
