@@ -1,0 +1,62 @@
+id: F1-18a
+repo: rebate-platform
+title: 'F1-18a：活动专题页 custom:<slug> 的准入与服务端——保存与发布只收 banner 和接商品池的 product_grid、跳转只许站内；下发的 banner 补推广标识；后台页面详情返回专题页地址 h5_url'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：规划 PR couli#226、docs/changes/20261229-运营后台补齐提前.md；01 F-H5-07、F-ADM-09；05 F1-18 行（按契约、H5、后台拆 a、b、c）。
+# 契约：home-schema.json 新增 $defs/admission_custom（不接到根校验，下发侧继续容忍旧内容）；openapi.yaml 同步说明文字，AdminPageConfig 加可选 h5_url。
+# h5_url 只在 GET /admin/v1/pages/{page_key} 且页面是 custom:* 时返回；h5_base_url 缺失或不可用时为 null；列表、发布等其他返回与非专题页不带这个键。
+# 服务端：home-schema.ts、page-config-admin.ts、page-reader.ts、kysely-page-config-store.ts；基址检查与协议地址共用 domain/agreements/text-url.ts 的规则。不加表、接口、配置项，不改 catalog。
+# 已存下的旧专题页照常下发，再保存或再发布时按新准入校验。
+# 契约在途名额全局只有一个：本批顺序 F1-05ea → F1-18a → F1-18b → 海报的契约任务。
+# BR-TEXT-28 钉住的版本已有 custom 准入行；「提前到本期」只改了排期说明，不改准入内容。
+refs: [BR-TEXT-17, BR-TEXT-28, BR-TEXT-29, BR-TEXT-30]
+refs_hash:
+  BR-TEXT-17: 1990b516b8e4
+  BR-TEXT-28: c7df824c5c87
+  BR-TEXT-29: e67c8270e5e0
+  BR-TEXT-30: babc5180aaa0
+deps: [B1-36]
+paths:
+  - 'contracts/home-schema.json'
+  - 'contracts/openapi.yaml'
+  - 'contracts/README.md'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/content/**'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts'
+test_paths:
+  - 'test/spec/contracts/custom-page/**' # 新目录
+  - 'test/spec/content/custom-page/**' # 新目录
+  - 'test/spec/content/operation-slots/admission.int.test.ts'
+  - 'test/spec/content/pages-admin/validation.int.test.ts'
+modify_existing:
+  - file: 'test/spec/content/operation-slots/admission.int.test.ts'
+    test: '[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片与 custom:* 的现行校验不变'
+    retitle_to: '[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片照旧；custom:* 收多个 banner 与接商品池的宫格'
+    reason: rule_change
+    br: [BR-TEXT-28, BR-TEXT-30]
+    note: '只改末段：custom:autumn 原来存外链 banner 与 5 列金刚区，改为存两个站内跳转的 banner 与一个接商品池的 product_grid，断言仍是保存并发布成功；原来那张外链 banner 改存到 home 的下一版（revision + 2），仍收，external 的导入因此照旧有用、不必改用例以外的行。前面 page_key、me、home 的断言一字不动。'
+  - file: 'test/spec/content/pages-admin/validation.int.test.ts'
+    test: '[AC-F1-09f#24] save 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截'
+    reason: rule_change
+    br: [BR-TEXT-28, BR-TEXT-30]
+    note: 'it.each 的 save 例。重新打开开关后的那一段原来写 custom:after_on，专题页不再收外链，改为 home 的下一个版本（expected_revision 1）；仍只断言 URL_PATH 一条与库不变。'
+  - file: 'test/spec/content/pages-admin/validation.int.test.ts'
+    test: '[AC-F1-09f#24] publish 开关缺省按开启拦联盟域，false 即刻放行，重新打开即刻拦截'
+    reason: rule_change
+    br: [BR-TEXT-28, BR-TEXT-30]
+    note: 'it.each 的 publish 例。开关仍为 false 时先存 home 的 v2 草稿，再打开开关发布 version 2（expected_revision 3）；seedDraft 只插 v1，这里改用保存接口。仍只断言 URL_PATH 一条与库不变。'
+  - file: 'test/spec/content/pages-admin/validation.int.test.ts'
+    test: '[AC-F1-09f#29] 正向：空页、普通外链、公告 CMS、可选频道及无参资金路由均可保存并发布'
+    reason: rule_change
+    br: [BR-TEXT-28, BR-TEXT-30]
+    note: '六组内容原来各存一个 custom:valid_N，改为在 home 上依次保存并发布（第 i 组从 0 起：保存 expected_revision 2i，发布 version i+1、expected_revision 2i+1，结果 current_version i+1、revision 2i+2）；六组内容不变。'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/contracts/custom-page/**'
+  - 'test/spec/content/custom-page/**'
+status: todo
