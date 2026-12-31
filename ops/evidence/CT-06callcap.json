@@ -1,0 +1,35 @@
+{
+  "task": "CT-06callcap",
+  "risk_note": "CT-06callcap（guard-change，ops/approvals.yaml 第 317 条，负责人 2026-12-31 决定）。只删 tools/ops/state.ts 里「同一任务累计调用满 10 次即停」这一道，Codex 与独立 Claude 都不再限总次数，看板文字、说明与注释随之改；没有另加新上限。写测与评审的轮次上限、逐次登记的追加、连续 3 次无产出即停、Opus 失败熔断、第 297 条的一次放行、评审通过条件与必过检查都不变，不涉及金额计算与订单归属。去掉之后的保护：有产出的调用用掉派发前计上的一轮；没有产出的连续 3 次即停；模型容量或额度错误两边都不计，但仓库里没有自动重派的循环，每次重试都由会话发起。已知的边界，未改：会话没有先 bump-attempt 就直接起评审时那一轮不占轮次（原有设计），以前总上限会顺带兜住。实现与配套单测由主会话（Claude Opus 5.6）写，台账 tester: none，没有新增规则测试，spec_commit 取分支基线的主干提交。实际运行过的（测试机隔离容器）：只含测试改动的提交 1813dd026 上 state 与 status 两个测试文件按预期失败；实现提交 5da0c0fb0 上 7 个工具测试文件 313 条通过，--fast-part base 通过。之后改了一句说明文字，再变基到最新主干，变基后的头提交没有在测试机重跑，以本 PR 的必过检查为准。拒绝与放行都由单测覆盖，没有用真实模型连续调用超过 10 次来验证。",
+  "spec_commit": "ae8203b17d2957e8db0149e79cc2204fcc1ee58e",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "tools/agent/codex-run.sh review（资金表单，推理强度 low，负责人指定）。第 1 轮全面审（变基前的 5da0c0fb0）：pass，1 条 S2——tools/agent/README.md 一处仍写 10 次上限，已改。第 2 轮增量审（变基前的 aca4bd884）：pass，无发现。两轮都是只读静态评审，没有运行测试；七项清单均为 na。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "450bcc55beb330545737eb7cd3d994846f7f1180",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
