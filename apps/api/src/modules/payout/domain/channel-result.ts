@@ -14,15 +14,6 @@ export interface ChannelRaw {
 export type QueryKind = 'success' | 'fail' | 'unknown';
 export type TransferKind = QueryKind | 'payer_side';
 
-export type BalanceResult =
-  | {
-      kind: 'ok';
-      availableFen: bigint;
-      /** Clock reading immediately before sending the request. */
-      measuredAt: Date;
-    }
-  | { kind: 'unavailable'; code: string };
-
 export interface QueryResult {
   kind: QueryKind;
   raw: ChannelRaw;
@@ -38,6 +29,19 @@ export interface TransferResult extends Omit<QueryResult, 'kind'> {
   latencyMs: number;
   pauseQueue?: boolean;
 }
+
+/**
+ * B2-06n (BR-WDR-18): the payer account's available balance as the channel answered it. Anything
+ * but a verified, well-formed answer is unavailable; no amount is ever guessed.
+ */
+export type BalanceResult =
+  | {
+      kind: 'ok';
+      availableFen: bigint;
+      /** The Clock instant just before the request was sent (t_W). */
+      measuredAt: Date;
+    }
+  | { kind: 'unavailable'; code: string };
 
 /**
  * B2-07b (BR-WDR-23): one line of the channel's bill of one accounting day, normalised by the
