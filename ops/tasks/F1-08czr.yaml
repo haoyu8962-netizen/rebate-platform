@@ -491,7 +491,7 @@ modify_existing:
     reason: rule_change
     br: [BR-ID-34]
     note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，ops/approvals.yaml 第 315 条。'
-# 上面 88 条加 STEPUP#1 的启用行（移到新用例 F1-08czr#32，旧表只删这一行）即批准的 89 条。
+# 上面 88 条加 STEPUP#1 的启用行（移成同一文件里的新用例 F1-08czr#32，旧表只删这一行、回调加一条类型豁免注释）即批准的 89 条。
 red_exempt_outside:
   - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
     reason: '块外只有导入增减，以及删掉只供改过的用例使用的局部函数；没登记的用例一字不动'

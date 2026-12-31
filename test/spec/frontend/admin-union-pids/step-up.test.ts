@@ -2,7 +2,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
-import { submitActivation } from '../admin-step-up-tiers/activation.ts';
+import {
+  activationParts,
+  requireSudo,
+  submitActivation,
+} from '../admin-step-up-tiers/activation.ts';
 import {
   ACTIVE_ID,
   PENDING_JD_ID,
@@ -101,12 +105,51 @@ it.each([
     assertWrite(first!, 'test-totp-1');
     assertWrite(again!, 'test-totp-2');
     assertVerified(server, 2);
+    // @ts-expect-error the 'activate' row moved to [AC-F1-08czr#32]; the callback stays as it was
     if (kind === 'activate') {
       expect(again!.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
       expect(again!.form?.get('expected_row_version')).toBe('0');
     } else {
       expect(again!.body).toEqual(first!.body);
     }
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czr#32] 启用先提交，收到 10003 不自动重发；输入动态码后用验证结果原样重发一次（接替 F1-10gb-STEPUP#1 的启用行）',
+  async () => {
+    const path = activateUrl(PENDING_JD_ID);
+    const { server } = await mount();
+    const release = server.hold('POST', path, requireSudo);
+    const form = await openActivate(PID.pendingJd);
+    await fillTime(textbox(form, LABEL.confirmedAt), '2026-10-22 09:30:00');
+    await chooseFile(form, screenshot('hjy.png', 'image/png', 2048));
+    await fill(textbox(form, LABEL.reason), '花卷云已忽略');
+    const first = await submitActivation(server, form, path);
+    assertVerified(server, 0);
+    const original = await activationParts(first);
+    expect(original.version).toBe('0');
+    expect(original.reason).toBe('花卷云已忽略');
+    expect(original.name).toBe('hjy.png');
+    release();
+    await waitFor(() => expect(stepUpOpen()).toBe(true), { timeout: 2000 });
+    const modal = await dialog(STEP_UP_TITLE);
+    await settle();
+    expect(server.requests('POST', path)).toHaveLength(1);
+    assertVerified(server, 0);
+    await verify(modal);
+    await waitFor(() => expect(server.requests('POST', path)).toHaveLength(2), {
+      timeout: 2000,
+    });
+    const again = server.requests('POST', path)[1]!;
+    assertWrite(again, 'test-totp-1');
+    assertVerified(server, 1);
+    expect(again.form?.get('hjy_ignore_evidence')).toBeInstanceOf(Blob);
+    expect(again.form?.get('expected_row_version')).toBe('0');
+    expect(await activationParts(again)).toEqual(original);
+    await waitFor(() => expect(actions(row(PID.pendingJd), /^停用/)).toHaveLength(1));
+    expect(server.requests('POST', path)).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
