@@ -7,6 +7,7 @@ import type { DB } from '@couli/db';
 import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
 import { expect, it } from 'vitest';
 import {
+  ExportLinkExpiredError,
   FixedClock,
   MemoryExportStore,
   createRootLogger,
@@ -198,4 +199,29 @@ it('[B1-27i] a failing download audit rejects and deletes the file this call put
   expect(put).toHaveLength(1);
   expect(f.store.get(put[0]!)).toBeUndefined();
   expect(f.store.get(f.sealedKey)).toBeDefined();
+});
+
+it('[AC-B1-30e] a copy that expires while its link is signed is expired; its new file is discarded', async () => {
+  const f = fixture();
+  await f.store.put({
+    key: f.sealedKey,
+    bytes: sealDataCopyEntries(f.entries, CRYPTO),
+    contentType: 'application/octet-stream',
+  });
+  const put: string[] = [];
+  const store = f.store.put.bind(f.store);
+  f.store.put = (file) => {
+    put.push(file.key);
+    return store(file);
+  };
+  f.store.signedUrl = () => Promise.reject(new ExportLinkExpiredError());
+  expect(await f.service.download(input(false))).toEqual({
+    kind: 'not_downloadable',
+    status: 'expired',
+  });
+  expect(put).toHaveLength(1);
+  expect(f.store.get(put[0]!)).toBeUndefined();
+  expect(f.store.get(f.sealedKey)).toBeDefined();
+  expect(f.audits).toEqual([]);
+  expect(f.statements.some((text) => /^rollback\b/i.test(text))).toBe(true);
 });

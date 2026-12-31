@@ -17636,7 +17636,7 @@ GRANT UPDATE(updated_at) ON TABLE app.payout_recon_runs TO couli_app;
 --
 
 GRANT SELECT,INSERT ON TABLE app.payout_watermarks TO couli_app;
-GRANT SELECT,INSERT ON TABLE app.payout_watermarks TO couli_payout;
+GRANT SELECT ON TABLE app.payout_watermarks TO couli_payout;
 GRANT SELECT ON TABLE app.payout_watermarks TO couli_readonly;
 
 

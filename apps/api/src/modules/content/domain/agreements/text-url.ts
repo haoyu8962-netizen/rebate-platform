@@ -1,5 +1,6 @@
 // F1-02n §9.2 裁定 3 (L43): the H5 address of an agreement's full text, built once at publish
 // time (F1-02p) and stored in agreements.url; readers only read the stored column. Pure.
+import { h5PageBase } from '../h5-base-url.ts';
 import type { AgreementType } from './index.ts';
 
 /**
@@ -12,16 +13,8 @@ export function agreementTextUrl(
   type: AgreementType,
   version: number,
 ): string | null {
-  if (!h5BaseUrl.startsWith('https://')) return null;
-  if (h5BaseUrl.includes('?') || h5BaseUrl.includes('#')) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(h5BaseUrl);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'https:' || parsed.hostname === '') return null;
+  const base = h5PageBase(h5BaseUrl);
+  if (base === null) return null;
   if (!Number.isInteger(version) || version < 1) return null;
-  const base = h5BaseUrl.endsWith('/') ? h5BaseUrl.slice(0, -1) : h5BaseUrl;
   return `${base}/agreement?type=${type}&version=${version}`;
 }

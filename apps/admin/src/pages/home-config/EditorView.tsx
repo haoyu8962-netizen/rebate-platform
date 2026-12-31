@@ -22,10 +22,12 @@ import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { searchWordsTexts } from '../../texts/search.ts';
+import { CustomPageCard } from './custom-page.tsx';
 import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
   beijingTime,
+  isCustomPage,
   pageLabel,
   previewDeepLink,
   type BlockSummary,
@@ -38,11 +40,17 @@ import {
 const QR_INK = tokenValues.light.color.text.primary;
 const QR_PAPER = tokenValues.light.color.background.surface;
 const QR_SIZE = 120;
+/** The widest that keeps the title row of an unsaved page on one line in a 1280 px window. */
+const PAGE_SELECT_WIDTH = 220;
 
 export interface EditorViewProps {
   readonly pageKeys: readonly string[];
   readonly pageKey: string;
   readonly page: PageConfig | null;
+  /** The H5 address of a custom page as last read; undefined while none has been read. */
+  readonly address: string | null | undefined;
+  /** The page is saved, but reading it again failed. */
+  readonly addressUnread: boolean;
   readonly latest: VersionSummary | null;
   readonly text: string;
   readonly textRef: Ref<GetRef<typeof Input.TextArea>>;
@@ -57,8 +65,11 @@ export interface EditorViewProps {
   readonly busy: boolean;
   readonly switching: boolean;
   readonly notice: ReactNode;
+  /** Reads the page again; the editor text is kept. */
+  readonly onReload: () => void;
   readonly onSelectPage: (key: string) => void;
   readonly onText: (text: string) => void;
+  readonly onNewPage: () => void;
   readonly onSave: () => void;
   readonly onPublish: () => void;
   readonly onPreview: () => void;
@@ -124,15 +135,20 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
               value={props.pageKey}
               options={props.pageKeys.map((key) => ({ value: key, label: pageLabel(key) }))}
               virtual={false}
+              // The list is as wide as its longest name.
+              popupMatchSelectWidth={false}
               disabled={locked}
               onChange={props.onSelectPage}
-              style={{ width: 168 }}
+              style={{ width: PAGE_SELECT_WIDTH }}
             />
             <StateTags page={page} latest={latest} />
           </>
         }
         extra={
           <>
+            <Button disabled={locked} onClick={props.onNewPage}>
+              {t.customPage.create}
+            </Button>
             <Button disabled={props.busy} onClick={props.onCampaigns}>
               {t.actions.campaigns}
             </Button>
@@ -171,6 +187,14 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
       )}
       {state}
       {props.notice}
+      {isCustomPage(props.pageKey) && !props.switching ? (
+        <CustomPageCard
+          address={props.address}
+          unread={props.addressUnread}
+          busy={props.busy}
+          onReload={props.onReload}
+        />
+      ) : null}
       {props.preview === null ? null : (
         <PreviewCard preview={props.preview} dirty={props.dirty} onClose={props.onClosePreview} />
       )}
@@ -312,6 +336,9 @@ function PreviewCard({
         <Flex vertical gap={4} style={{ flex: 1, minWidth: 0 }}>
           <Typography.Text strong>{t.preview.title(preview.version)}</Typography.Text>
           <Typography.Text>{t.preview.scan(beijingMinute(preview.expire_at))}</Typography.Text>
+          {isCustomPage(preview.page_key) ? (
+            <Typography.Text type="secondary">{t.customPage.preview}</Typography.Text>
+          ) : null}
           {dirty ? <Typography.Text type="warning">{t.preview.savedOnly}</Typography.Text> : null}
           <Typography.Text
             type="secondary"

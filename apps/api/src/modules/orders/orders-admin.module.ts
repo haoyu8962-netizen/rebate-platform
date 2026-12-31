@@ -202,7 +202,11 @@ export class OrdersAdminModule {
                   clock,
                   queue,
                   logger,
-                  store: createImportStore({ appEnv: config.appEnv, logger }),
+                  store: createImportStore({
+                    appEnv: config.appEnv,
+                    logger,
+                    oss: config.privateOss,
+                  }),
                   auditOn: options.writePorts(db, clock, logger).auditOn,
                 },
         },

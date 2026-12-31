@@ -32,7 +32,6 @@ import {
   type KmsSecretName,
 } from '../platform/index.ts';
 import {
-  payerUserIdOf,
   resolvePayoutMode,
   type PayoutLiveCredentials,
   type PayoutModeDecision,
@@ -124,7 +123,6 @@ async function liveFromKms(input: PayoutDecisionInput): Promise<PayoutModeDecisi
   if (missing.length > 0) {
     throw new ConfigError(missing.map((name) => `${name} is required when PAYOUT_MODE=live`));
   }
-  const payerUserId = payerUserIdOf(env);
   const ignored = IGNORED_ENV.filter((name) => env[name] !== undefined);
   if (ignored.length > 0) {
     input.logger.warn({ ignored_env: ignored }, 'payout_env_credentials_ignored');
@@ -193,7 +191,7 @@ async function liveFromKms(input: PayoutDecisionInput): Promise<PayoutModeDecisi
     alipayRootCertSn,
     alipayCertSn: alipayCert.sn,
   };
-  return { mode: 'live', credentials, ...(payerUserId === undefined ? {} : { payerUserId }) };
+  return { mode: 'live', credentials };
 }
 
 /**

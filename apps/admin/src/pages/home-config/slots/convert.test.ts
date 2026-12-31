@@ -119,7 +119,8 @@ it('[AC-F1-16a#5] 填入前检查必填、徽标字数、条数、时间范围�
 
 it('[AC-F1-16a#6] 表单认不出的区块只能用 JSON 改', () => {
   expect(slotOf('home', BANNER)?.kind).toBe('banner');
-  expect(slotOf('custom:a', BANNER)).toBeUndefined();
+  expect(slotOf('custom:a', BANNER)?.kind).toBe('pageBanner');
+  expect(slotOf('custom:A', BANNER)).toBeUndefined();
   expect(slotOf('search', BANNER)).toBeUndefined();
   expect(slotOf('home', { ...BANNER, data_source: { kind: 'pool' } })).toBeUndefined();
   const notice = { id: 'n', type: 'notice_bar' };

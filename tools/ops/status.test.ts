@@ -180,7 +180,7 @@ it(
     expect(text).toContain('- S1-07：提出于 2026-09-29 04:00，【红】超过 72 小时');
     expect(text).toContain('- S1-06：提出于 2026-10-01 06:00，超过 24 小时');
     expect(text).toContain('Codex 调用：今日 0 次，0 token（只记账；额度不设限制）');
-    expect(text).toContain('失败熔断（每任务 10 次调用、连续 3 次无产出）：未触发');
+    expect(text).toContain('失败熔断（连续 3 次无产出）：未触发');
     expect(text).not.toContain('档位');
     expect(text).toContain('编排锁：无人持有');
     // In-flight rows come first.
@@ -220,7 +220,7 @@ it(
     expect(board.breakers).toMatchObject([{ breaker: 'no_output' }]);
     const text = renderBoard(board);
     expect(text).toContain('编排锁：由 session-a（pid 4242） 持有');
-    expect(text).toContain('失败熔断（每任务 10 次调用、连续 3 次无产出）：已停的任务不再派工');
+    expect(text).toContain('失败熔断（连续 3 次无产出）：已停的任务不再派工');
     expect(text).toContain('  - S1-02: 连续 3 次调用没有产出');
     expect(text).toContain('停滞告警：');
     expect(releaseOrchestratorLock({ session: 'session-a' })).toBe(true);
@@ -247,7 +247,7 @@ it(
     expect(md.stdout.includes('| — | | 没有未完成的任务 |')).toBe(open.length === 0);
     expect(md.stdout).toContain('就绪任务（依赖已完成、路径不与在途任务相交）：');
     // An empty run-state directory: nothing is stopped, there is no quota gate to close.
-    expect(md.stdout).toContain('失败熔断（每任务 10 次调用、连续 3 次无产出）：未触发');
+    expect(md.stdout).toContain('失败熔断（连续 3 次无产出）：未触发');
     const json = runCli('status.ts', ['--json'], env);
     expect(json.status).toBe(0);
     const board = JSON.parse(json.stdout) as {

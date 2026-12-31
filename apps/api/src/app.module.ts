@@ -299,6 +299,7 @@ import {
   AUTO_PAYOUT_SAVE_KEYS,
   PayoutAdminModule,
   PayoutModule,
+  autoPayoutEnableAllowed,
   autoPayoutWriteRefusals,
   createReconPassedDays,
   readAutoPayoutEnableCheck,
@@ -683,7 +684,11 @@ function contentAdminChecks(): Pick<ContentAdminOptions, 'configItemChecks' | 'k
           createContentReader({ db: handle, clock }).configValue(appId, key),
       };
       return {
-        autoPayoutEnable: (appId) => readAutoPayoutEnableCheck(appId, db, { config, recon }),
+        autoPayoutEnable: async (appId) => ({
+          passed: autoPayoutEnableAllowed(
+            await readAutoPayoutEnableCheck(appId, db, { config, recon }),
+          ),
+        }),
       };
     },
   };
@@ -2300,7 +2305,7 @@ function orderSyncWorker(
   source: UnionQuotaSource,
   rebate: (assembly: OrderRebateAssembly) => ProductionRebatePort,
 ): DynamicModule {
-  let entry: (UnionQuotaDeps & OrderSyncKeyring) | undefined;
+  let entry: (UnionQuotaDeps & OrderSyncKeyring & Pick<AppConfig, 'privateOss'>) | undefined;
   let wired:
     | { readonly port: ProductionRebatePort; readonly clawback: ClawbackOrder | undefined }
     | undefined;
@@ -2331,7 +2336,7 @@ function orderSyncWorker(
     if (clawback === undefined || entry === undefined) return undefined;
     const { clock, logger, events } = assembly;
     return {
-      store: createImportStore({ appEnv: entry.appEnv, logger }),
+      store: createImportStore({ appEnv: entry.appEnv, logger, oss: entry.privateOss }),
       rights: createRightsCommandPort({
         clock,
         logger,
@@ -2413,6 +2418,7 @@ function orderSyncWorker(
             redis: redis ?? undefined,
             crypto: crypto ?? undefined,
             appEnv: config.appEnv,
+            privateOss: config.privateOss,
           };
           return build(...args.slice(0, inject.length));
         },

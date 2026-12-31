@@ -39,7 +39,6 @@ export type PayoutModeDecision =
   | {
       readonly mode: 'live';
       readonly credentials: PayoutLiveCredentials;
-      /** B2-06n: whose balance is read (BR-WDR-18); absent: W is entered by hand only. */
       readonly payerUserId?: string;
     };
 
@@ -54,22 +53,6 @@ const CREDENTIALS: ReadonlyArray<
 ];
 
 const MODE: PayoutModeEnvName = 'PAYOUT_MODE';
-
-/** B2-06n: the enterprise Alipay account's user id, read in live mode; not a secret. */
-const PAYER_USER_ID = 'ALIPAY_PAYER_USER_ID';
-const PAYER_USER_ID_FORMAT = /^2088\d{12}$/;
-
-/** Unset or empty → undefined; anything else malformed → ConfigError naming the variable only. */
-export function payerUserIdOf(
-  env: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  const value = env[PAYER_USER_ID];
-  if (value === undefined || value === '') return undefined;
-  if (!PAYER_USER_ID_FORMAT.test(value)) {
-    throw new ConfigError([`${PAYER_USER_ID} must be the 16 digits of an Alipay user id`]);
-  }
-  return value;
-}
 
 export function resolvePayoutMode(
   appEnv: AppEnv,
@@ -92,10 +75,5 @@ export function resolvePayoutMode(
   if (missing.length > 0) {
     throw new ConfigError(missing.map((name) => `${name} is required when ${MODE}=live`));
   }
-  const payerUserId = payerUserIdOf(env);
-  return {
-    mode: 'live',
-    credentials: values as PayoutLiveCredentials,
-    ...(payerUserId === undefined ? {} : { payerUserId }),
-  };
+  return { mode: 'live', credentials: values as PayoutLiveCredentials };
 }

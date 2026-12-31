@@ -10,7 +10,9 @@
 //     daily channel reconciliation (BR-WDR-23) run through for at least the days the owner set
 //     (recon_required_days, unset by default); the days run through are a fact read through a
 //     port, never a configuration key (编排裁定 D10-392). Every item is listed, and an unset
-//     item does not pass.
+//     item does not pass;
+//   autoPayoutEnableAllowed  the answer to the switch: only ② (limits) and ⑤ (status codes) are
+//     required, the bill and reconciliation items are for reference (负责人 2026-12-30).
 
 import { InvalidAmount, parseFen, subFen } from '@couli/money';
 
@@ -40,7 +42,7 @@ export interface AutoPayoutEnableItem {
 }
 
 export interface AutoPayoutEnableCheck {
-  /** true only when every item passed. */
+  /** true only when every item passed, the reference ones included. */
   readonly passed: boolean;
   /** Every item, in AutoPayoutEnableItemCode order. */
   readonly items: readonly AutoPayoutEnableItem[];
@@ -198,4 +200,17 @@ export function checkAutoPayoutEnable(
     },
   ];
   return { passed: items.every((item) => item.passed), items };
+}
+
+/** The items BR-WDR-30 开启前置检查 requires; the others are listed for reference only. */
+const REQUIRED_ITEMS: readonly AutoPayoutEnableItemCode[] = [
+  'limits_supported',
+  'status_codes_supported',
+];
+
+/** Whether withdraw.auto_payout.enabled may be turned on: every required item is listed and passed. */
+export function autoPayoutEnableAllowed(check: AutoPayoutEnableCheck): boolean {
+  return REQUIRED_ITEMS.every((code) =>
+    check.items.some((item) => item.code === code && item.passed),
+  );
 }

@@ -88,13 +88,17 @@ it.each(['save', 'publish'] as const)(
     await blockValue(f, false);
     f.clock.advanceMs(1000);
     await success(await send(f, op, 'home', body));
-    const key = 'custom:after_on';
-    if (op === 'publish') await seedDraft(h, f, key, value);
+    // 同一页的下一个版本；publish 的 v2 草稿趁开关还是 false 时存下。
+    if (op === 'publish') await save(f, 'home', 2, value);
+    const next =
+      op === 'save'
+        ? { sections: value, expected_revision: 1 }
+        : { version: 2, gray_percent: 100, expected_revision: 3 };
     await blockValue(f, true);
     // 少于 60 秒仍须读取事务内的真实值，不能复用 false 的缓存。
     f.clock.advanceMs(1000);
     const after = await snapshot(h, f.appId);
-    await fields(await send(f, op, key, body), [URL_PATH]);
+    await fields(await send(f, op, 'home', next), [URL_PATH]);
     expect(await snapshot(h, f.appId)).toEqual(after);
   },
 );
@@ -303,10 +307,13 @@ it('[AC-F1-09f#29] 正向：空页、普通外链、公告 CMS、可选频道及
     sections('withdraw', { route: 'Withdraw' }),
   ];
   for (const [index, value] of values.entries()) {
-    const key = `custom:valid_${index}`;
-    const saved = await save(f, key, 0, value);
+    const revision = 2 * index;
+    const saved = await save(f, 'home', revision, value);
     expect(saved.sections).toEqual(value);
-    expect(await publish(f, key, 1, 1)).toMatchObject({ current_version: 1, revision: 2 });
+    expect(await publish(f, 'home', revision + 1, index + 1)).toMatchObject({
+      current_version: index + 1,
+      revision: revision + 2,
+    });
   }
 });
 

@@ -6,9 +6,9 @@
 // application/octet-stream). put overwrites idempotently and returns no public URL;
 // signedUrl returns a time-limited link; delete of a missing key succeeds.
 // local / test: in-process memory stand-in whose links carry an HMAC-SHA256 signature and an expiry
-// that verify() checks. staging / prod: until the OSS adapter lands (B1-30), construction succeeds
-// and every put / signedUrl fails per request (ExportStoreUnavailableError, a plain Error the global
-// filter maps to HTTP 500 / 50001), like the media store and the SMS sender default.
+// that verify() checks. staging / prod: the private bucket of PRIVATE_OSS_* under `exports/` (B1-30e,
+// OssExportStore); without it construction succeeds and every put / signedUrl fails per request
+// (ExportStoreUnavailableError, a plain Error the global filter maps to HTTP 500 / 50001).
 // Logs carry the key only, never the content, the URL, the signature or the signing key.
 // Erasable syntax only (also compiled by the `test` project).
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -18,7 +18,9 @@ import {
   EXPORT_STORE_DEFAULT_LOCAL_BASE_URL,
   EXPORT_STORE_DEFAULT_LOCAL_SIGNING_KEY,
 } from '../config/export-store.ts';
+import type { OssBucketConfig } from '../config/oss-bucket.ts';
 import type { RootLogger } from '../logging/index.ts';
+import { createPrivateFiles, type PrivateFiles } from '../private-files/index.ts';
 
 export interface ExportPutInput {
   /**
@@ -48,6 +50,8 @@ export interface ExportStore {
   signedUrl(input: ExportSignedUrlInput): Promise<ExportSignedUrl>;
   /** Deleting a missing key succeeds. */
   delete(key: string): Promise<void>;
+  /** The bytes under a key, null when there are none. Only the private bucket has it (B1-30e). */
+  read?(key: string): Promise<Uint8Array | null>;
 }
 
 /** Nest injection token of the process-wide ExportStore (provided globally by PlatformModule). */
@@ -91,17 +95,27 @@ export interface ExportStoreOptions {
   readonly signingKey: string | undefined;
   readonly clock: Clock;
   readonly logger: RootLogger;
+  /** The private bucket of staging / prod (B1-30e); local / test never look at it. */
+  readonly oss?: OssBucketConfig | null | undefined;
 }
 
 /**
- * The export store has no usable backend in this environment (staging / prod without the OSS
- * adapter). Deliberately a plain Error without a business code: the global exception filter answers
+ * The export store has no usable backend in this environment (staging / prod without the private
+ * bucket), or the bucket failed. Deliberately a plain Error without a business code: the global exception filter answers
  * HTTP 500 / 50001.
  */
 export class ExportStoreUnavailableError extends Error {
   constructor() {
     super('Export store adapter is unavailable');
     this.name = 'ExportStoreUnavailableError';
+  }
+}
+
+/** No time is left for a link: the caller answers as for an expired file. */
+export class ExportLinkExpiredError extends RangeError {
+  constructor() {
+    super('export expiresAt must be later than the current time');
+    this.name = 'ExportLinkExpiredError';
   }
 }
 
@@ -114,6 +128,7 @@ const DATA_COPY_KEY =
 const EXPIRES_MS = /^(?:0|[1-9][0-9]{0,15})$/;
 const SIGNATURE_HEX = /^[0-9a-f]{64}$/;
 const CONTENT_TYPE = 'text/csv';
+const OBJECT_PREFIX = 'exports/';
 const COPY_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'application/zip',
   'application/octet-stream',
@@ -203,7 +218,7 @@ export class MemoryExportStore implements ExportStore {
         throw new TypeError('export expiresAt must be a valid Date');
       const ms = input.expiresAt.getTime();
       if (ms <= this.#clock.now().getTime()) {
-        throw new RangeError('export expiresAt must be later than the current time');
+        throw new ExportLinkExpiredError();
       }
       const url = `${this.#baseUrl}/${input.key}?expires=${ms}&signature=${this.#sign(input.key, ms)}`;
       this.#logger.debug({ event: 'export_store_signed', key: input.key }, 'export link signed');
@@ -266,8 +281,7 @@ export class MemoryExportStore implements ExportStore {
 }
 
 /**
- * staging / prod before the OSS adapter (B1-30): constructs, then every put and signedUrl fails per
- * request. delete succeeds after the key check: no put ever stored anything here.
+ * staging / prod without PRIVATE_OSS_*: constructs, then every put and signedUrl fails per request. delete succeeds after the key check: no put ever stored anything here.
  */
 class UnavailableExportStore implements ExportStore {
   readonly #logger: RootLogger;
@@ -312,7 +326,64 @@ class UnavailableExportStore implements ExportStore {
   }
 }
 
-/** local/test: memory; staging/prod: construction succeeds, requests fail until B1-30. */
+/**
+ * The private bucket (B1-30e), objects under `exports/`. A delete that fails throws: a caller must
+ * never take a personal information copy for deleted while it is still there.
+ */
+class OssExportStore implements ExportStore {
+  readonly #files: PrivateFiles;
+  readonly #clock: Clock;
+
+  constructor(oss: OssBucketConfig, clock: Clock, logger: RootLogger) {
+    this.#files = createPrivateFiles(oss, logger);
+    this.#clock = clock;
+  }
+
+  async put(input: ExportPutInput): Promise<void> {
+    checkPut(input);
+    const { key, bytes, contentType } = input;
+    await this.#ask(() => this.#files.put({ key: OBJECT_PREFIX + key, bytes, contentType }));
+  }
+
+  async signedUrl(input: ExportSignedUrlInput): Promise<ExportSignedUrl> {
+    assertKey(input.key);
+    if (!validInstant(input.expiresAt))
+      throw new TypeError('export expiresAt must be a valid Date');
+    const expiresAt = structuredClone(input.expiresAt);
+    // Rounded down, and asked again around the signing: the link never outlives expiresAt.
+    const secondsLeft = () => {
+      const seconds = Math.floor((expiresAt.getTime() - this.#clock.now().getTime()) / 1000);
+      if (seconds < 1) throw new ExportLinkExpiredError();
+      return seconds;
+    };
+    secondsLeft();
+    const url = await this.#ask(() =>
+      this.#files.signedUrl(OBJECT_PREFIX + input.key, secondsLeft),
+    );
+    return { url, expiresAt };
+  }
+
+  async delete(key: string): Promise<void> {
+    assertKey(key);
+    await this.#ask(() => this.#files.delete(OBJECT_PREFIX + key));
+  }
+
+  async read(key: string): Promise<Uint8Array | null> {
+    assertKey(key);
+    return this.#ask(() => this.#files.get(OBJECT_PREFIX + key));
+  }
+
+  async #ask<T>(request: () => Promise<T>): Promise<T> {
+    try {
+      return await request();
+    } catch (error) {
+      if (error instanceof ExportLinkExpiredError) throw error;
+      throw new ExportStoreUnavailableError();
+    }
+  }
+}
+
+/** local/test: memory; staging/prod: the private bucket, or a store that fails on every request. */
 export function createExportStore(options: ExportStoreOptions): ExportStore {
   if (options.appEnv === 'local' || options.appEnv === 'test') {
     return new MemoryExportStore({
@@ -328,5 +399,7 @@ export function createExportStore(options: ExportStoreOptions): ExportStore {
       logger: options.logger,
     });
   }
-  return new UnavailableExportStore(options.logger);
+  return options.oss === undefined || options.oss === null
+    ? new UnavailableExportStore(options.logger)
+    : new OssExportStore(options.oss, options.clock, options.logger);
 }

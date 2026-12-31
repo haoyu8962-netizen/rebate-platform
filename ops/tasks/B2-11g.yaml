@@ -1,0 +1,118 @@
+id: B2-11g
+repo: rebate-platform
+title: 'payout：自动到账的开启前提只留限额与失败码两项；「当日提现」改为当日已有提现到账'
+type: impl
+# 2026-12-30 负责人：打款以自动化为主，人工只看有风险的单，不可能每天核对支付宝账单（规划 docs/changes/20261230-提现以自动打款为主.md）。
+# (1) 开启前提：checkAutoPayoutEnable 不变（四项照常读取列出，passed = 四项全过）；新纯函数 autoPayoutEnableAllowed(check) 只看 limits_supported、status_codes_supported，app.module 接到开关检查上的是它。账单与对账天数是参考项。
+# (2) ⑥ 当日提现：事实改为该会员在判定时刻所在 +08:00 自然日内已有 PAID_API / PAID_MANUAL（按 paid_at，不分渠道、自动或人工）。新查询 infra/paid-today.ts 的 hasWithdrawalPaidToday(handle, { appId, userId, now })，只给自动到账判定用，在判定的事务里读；decideAutoPayout 的输入字段名 credited_today 不改（含义改为「当日已有提现到账」），风险标签 credited_today 与它的读口 creditedToday 不变。
+# (3) 后台文案：same_day 的中文名改为「当日已有提现到账」；两个参考项的配置名注明不影响开启。默认阈值与总开关默认值不改。
+refs: [BR-WDR-30]
+refs_hash:
+  BR-WDR-30: de85e2fb29af
+deps: []
+paths:
+  - 'apps/api/src/modules/payout/domain/{auto-config,auto-decision}{,.test}.ts'
+  - 'apps/api/src/modules/payout/application/{auto-config,auto-payout}{,.test}.ts'
+  - 'apps/api/src/modules/payout/infra/paid-today{,.test}.ts'
+  - 'apps/api/src/modules/payout/index.ts'
+  - 'apps/api/src/app.module.ts'
+  - 'apps/admin/src/texts/config-center-names.ts'
+  - 'contracts/texts.admin.default.json'
+test_paths:
+  - 'test/spec/payout/auto-payout-same-day/**' # 新目录
+  - 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+  - 'test/spec/payout/auto-decision/{conditions.test,decision.test}.ts'
+  - 'test/spec/payout/auto-payout/{conditions.int.test,counts.int.test}.ts'
+  - 'test/spec/frontend/admin-withdrawals/{list.test,detail.test}.ts'
+modify_existing:
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 20001 [value] 不写；补上第 3 天（当天发现差错）后可以打开'
+    retitle_to: '[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 对账天数是参考项，可以打开'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：天数不足拒绝；改后：天数不足也能打开，限额与失败码两项仍须为真。'
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#19] 后台打开自动到账：昨日 partial 打断连续天数 → 20001 [value]；重跑改为 succeeded 后连续 5 天 ≥ 5 → 可以打开'
+    retitle_to: '[AC-B2-07d#19] 后台打开自动到账：账单一项不支持、昨日 partial 打断连续天数 → 都是参考项，可以打开'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：partial 打断天数即拒绝；改后：账单与对账天数都不满足也能打开。'
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#20] 未配置 recon_required_days：库里连续跑通 30 天也拒绝 20001 [value]；负责人定 30 天后同样的记录可以打开'
+    retitle_to: '[AC-B2-07d#20] 限额或失败码任一项没判为支持：对账连续跑通 30 天、账单支持也拒绝 20001 [value]、不写；两项都支持后可以打开，不必配置 recon_required_days'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：没配天数即拒绝；改后：拒绝只来自限额与失败码两项，本条改为钉住这两项仍然拦得住。'
+  - file: 'test/spec/payout/auto-decision/conditions.test.ts'
+    test: '[AC-B2-11b#26] ⑥ 当日有收益入账 → same_day；没有不记'
+    retitle_to: '[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '只改标题，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
+  - file: 'test/spec/payout/auto-decision/decision.test.ts'
+    test: '[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]'
+    retitle_to: '[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '只改标题，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day'
+    retitle_to: '[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：当日收益入账命中；改后：当日提现到账命中，收益入账不命中。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#18] ⑥ 窗口是 created_at 所在自然日的 00:00 至 created_at：前一日 23:59:59.999 的入账、申请之后才到的入账都不算'
+    retitle_to: '[AC-B2-11c#18] ⑥ 窗口按 paid_at 取判定时刻所在自然日：前一日 23:59:59.999 到账的不算，申请之后、判定之前到账的算；其他会员的、未到账的不算'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：窗口按申请时刻截止；改后：按判定时刻所在自然日，按 paid_at 计。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJECTED, FAILED}：同会员当日的 REJECTED / FAILED 自动单与人工单都不计'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#34] ⑦ 当日 APPROVED 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#34] ⑦ 当日 PAYING 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/counts.int.test.ts'
+    test: '[AC-B2-11c#34] ⑦ 当日 PAID_API 的自动单计入（按 reviewed_at，不按 created_at：前一日建、当日审的也算当日）'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#83] ⑧ 三项实际值按 t = created_at 取数、本单计入 30 天提现额（只计一次）：10:00 申请、11:30 判定 → warn_values {3334, 6667, 7000}，Z、W 命中'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '⑥ 改为看当日到账：本条夹具里的已到账单把 paid_at 改到前一日，只留本条要测的条件；断言不变。'
+  - file: 'test/spec/frontend/admin-withdrawals/list.test.ts'
+    test: '[AC-F1-08a-LIST#4] 附加态与原因列：转人工原因与风险标签中文名取后台字典，「暂停」与「执行受阻」标记，驳回单显示审核人与驳回原因码，批次号'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '转人工原因 same_day 的中文名：改前「当日入账当日提现」；改后「当日已有提现到账」。其余断言不变。'
+  - file: 'test/spec/frontend/admin-withdrawals/detail.test.ts'
+    test: '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日入账当日提现」与风险标签中文名'
+    retitle_to: '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日已有提现到账」与风险标签中文名'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '转人工原因 same_day 的中文名：改前「当日入账当日提现」；改后「当日已有提现到账」。其余断言不变。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/**'
+  - 'test/properties/domain/payout/**'
+status: todo
+pr: null

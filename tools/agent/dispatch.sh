@@ -34,8 +34,8 @@
 #                          BEFORE launching, every time. A call that ends without output
 #                          (timeout, capacity error, no `-o`, …) is given back by codex-run.sh
 #                          (state.ts settle) when it finishes (§2.5). bump-attempt exits 3 when a
-#                          failure breaker of the task is open (10 calls, or 3 calls in a row
-#                          without output): the task is stopped and reported
+#                          failure breaker of the task is open (3 calls in a row without
+#                          output): the task is stopped and reported
 #   3. task brief          RUN/brief.md when it is a brief of this phase (its `- 本轮阶段：`
 #                          line), else node <TRUSTED>/tools/ops/brief.ts <id> --phase <p>. From
 #                          the second attempt on the brief is always regenerated: every round is
@@ -289,7 +289,7 @@ fi
 
 # 2. Count the attempt before anything is launched (规划/11 §2.5). A previous call that ended
 # without output (capacity error included) was already given back by codex-run.sh. Exit 3: a
-# failure breaker of this task is open (per-task call cap, consecutive calls without output).
+# failure breaker of this task is open (consecutive calls without output).
 bump_rc=0
 node "$OPS/state.ts" bump-attempt "$TASK" "$PHASE" >/dev/null 2>"$ERR_FILE" || bump_rc=$?
 if [ "$bump_rc" = 3 ]; then

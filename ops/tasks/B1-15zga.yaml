@@ -10,7 +10,7 @@ type: deps
 # 新认可六种宽松许可证，只用于本依赖（照 B1-30 注释里 BlueOak-1.0.0 的编排裁定先例，事后向负责人报告）：
 #   FTL（FreeType，双许可证取 FTL）、Unicode-3.0（ICU）、IJG（libjpeg-turbo）、libpng-2.0（libpng）、
 #   Zlib（zlib、libjpeg-turbo 的 SIMD 部分）、SIL OFL 1.1（内嵌 Noto Mono 字体）。
-# 一并认可：libc++ / compiler-rt 的 Apache-2.0 加 LLVM 例外（原文本次未逐字核对）；ICU、FreeType 许可证文件随附的宽松条款（BSD 类、MIT 类、X Window 类、公有领域）。
+# 一并认可：libc++ / libc++abi / compiler-rt 的 Apache-2.0 加 LLVM 例外（三个 LICENSE.TXT 已读）、dlmalloc 文件头的公有领域声明；ICU、FreeType 许可证文件随附的宽松条款（BSD 类、MIT 类、X Window 类、公有领域）。
 # 停止条件：出现 GPL / LGPL / AGPL / MPL、上述以外的新许可证或查不清的组件，停下报告。
 # 包内不带第三方声明，所以加 apps/api/THIRD_PARTY_NOTICES.md，逐个组件写许可证标识、出处与署名（不抄全文）；升级该包时一并更新。
 # 验收含：测试机 linux-x64 验证镜像里实际加载并出一张图；锁文件只增两个包；体积约 25 MB。
@@ -26,5 +26,5 @@ impl: claude
 tester: none
 accept:
   - 'pnpm verify'
-status: todo
-pr: null
+status: done
+pr: 1464

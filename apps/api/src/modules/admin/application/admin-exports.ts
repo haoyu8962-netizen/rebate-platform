@@ -41,6 +41,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { DB } from '@couli/db';
 import { transitionExportTask, type ExportTaskState } from '@couli/domain';
 import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
+import { ExportLinkExpiredError } from '../../platform/index.ts';
 import type { AdminActor, Clock, ExportStore, JobQueue } from '../../platform/index.ts';
 import type { AdminDisplayNameReader } from '../infra/admin-display-names.ts';
 import type { AdminProfiles } from '../infra/admin-profiles.ts';
@@ -587,7 +588,11 @@ export function createAdminExports(deps: AdminExportsDeps): AdminExports {
         now,
         Math.min(EXPORT_LINK_TTL_MS, row.expires_at.getTime() - now.getTime()),
       );
-      const link = await store.signedUrl({ key, expiresAt });
+      const link = await store.signedUrl({ key, expiresAt }).catch((error: unknown) => {
+        // It expired since the row was read.
+        if (error instanceof ExportLinkExpiredError) throw new ExportStatusError('expired');
+        throw error;
+      });
       // Written and awaited before the link leaves; a failing write answers 50001 without it.
       await auditOn(db).append({
         appId: actor.appId,

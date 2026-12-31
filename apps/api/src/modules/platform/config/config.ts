@@ -27,8 +27,10 @@ import {
 } from './keyring-prior-identity.ts';
 import { readExportStoreConfig } from './export-store.ts';
 import { readMediaConfig, readMediaOssConfig, type MediaOssConfig } from './media.ts';
+import type { OssBucketConfig } from './oss-bucket.ts';
 import { readPddConfig, type PddClientConfig } from './pdd.ts';
 import { readPddQueryConfig } from './pdd-query.ts';
+import { readPrivateOssConfig } from './private-oss.ts';
 import type { EntryName } from '../entries.ts';
 import { readPayChannelsConfig, type PayChannelsConfig } from './pay-channels.ts';
 import { readQueueConcurrencyConfig } from './queue-concurrency.ts';
@@ -200,6 +202,8 @@ export interface AppConfig {
   readonly mediaPublicBaseUrl?: string | undefined;
   /** B1-30b: the public media bucket, staging / prod only; absent without MEDIA_OSS_* (./media.ts). */
   readonly mediaOss?: MediaOssConfig | null | undefined;
+  /** B1-30e: the private bucket, staging / prod only; absent without PRIVATE_OSS_* (./private-oss.ts). */
+  readonly privateOss?: OssBucketConfig | null | undefined;
   /**
    * EXPORT_STORE_BASE_URL / EXPORT_STORE_SIGNING_KEY (./export-store.ts, B1-34d): base and HMAC key
    * of the private export store's signed links. loadConfig gives the local / test defaults when
@@ -538,6 +542,7 @@ export function loadConfig(
     problems.push(...readMediaConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     problems.push(...readExportStoreConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     if (appEnv.success) problems.push(...readMediaOssConfig(appEnv.data, env).problems);
+    if (appEnv.success) problems.push(...readPrivateOssConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readPddConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readTaobaoConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readDataokeConfig(appEnv.data, env).problems);
@@ -585,6 +590,8 @@ export function loadConfig(
   violations.push(...mediaProblems);
   const { mediaOss, problems: mediaOssProblems } = readMediaOssConfig(values.APP_ENV, env);
   violations.push(...mediaOssProblems);
+  const { privateOss, problems: privateOssProblems } = readPrivateOssConfig(values.APP_ENV, env);
+  violations.push(...privateOssProblems);
   const {
     exportStoreBaseUrl,
     exportStoreSigningKey,
@@ -677,6 +684,7 @@ export function loadConfig(
     adminAuth,
     mediaPublicBaseUrl,
     ...(mediaOss === null ? {} : { mediaOss }),
+    ...(privateOss === null ? {} : { privateOss }),
     exportStoreBaseUrl,
     exportStoreSigningKey,
     pdd,

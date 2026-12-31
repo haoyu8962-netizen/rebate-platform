@@ -1,0 +1,64 @@
+{
+  "task": "B1-26e",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "080a66ad82be4e9782d5134997c5189900e22eb2",
+  "red_tests": [
+    "test/spec/infra/prod/monitor-login.test.ts > [AC-B1-26e#1] C8 the monitoring login may connect to the business database and nothing more",
+    "test/spec/infra/prod/monitor-login.test.ts > [AC-B1-26e#2] D1 the business database stays closed to every login that is not named"
+  ],
+  "risk_note": "生产初始化脚本给监控账号 dbuser_monitor 补业务库的 CONNECT，不给任何表的权限；手册写入 2026-12-31 整套重装的结果。没有部署，没有碰生产服务器；不改打款、契约、迁移和金额计算。授权在隔离节点上手工执行过，改后的脚本没有再整套重装。",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "080a66ad82be4e9782d5134997c5189900e22eb2",
+      "tree": "9b540d7245a8488c17c3c8d113fb735b0f96cd63",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T05:23:47Z",
+      "finished_at": "2026-12-31T05:25:29Z",
+      "red_tests": [
+        "test/spec/infra/prod/monitor-login.test.ts > [AC-B1-26e#1] C8 the monitoring login may connect to the business database and nothing more",
+        "test/spec/infra/prod/monitor-login.test.ts > [AC-B1-26e#2] D1 the business database stays closed to every login that is not named"
+      ],
+      "expected": ["test/spec/infra/prod/monitor-login.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "8d6bb2a3b2e638ef8054244e7559cf492f6bb7a958832c1507c56bd784d6d049"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex 新只读会话，推理档位 low（负责人 2026-12-31 定轻度）。第 1 轮看提交 6bf631b00（没有推送过），pass，一条 S2：测试认不出组合权限的授权，已补严。第 2 轮看提交 408702c7b，pass，确认已关闭，另提一条 S2：授权语句前带 SQL 注释时测试会漏看，现在的脚本没有这种写法，没有改。只读代码，没有运行测试。第 2 轮之后除这份证据外没有改动。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "98cb8e8aeff2d7e5f76a365ee4909731a6ae9f92",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -27,6 +27,7 @@ export interface ChannelJudgement {
 
 /** Called only after the transfer attempt transaction commits; no transaction is accepted. */
 export interface PayoutChannel {
+  availableBalance?(): Promise<BalanceResult>;
   transfer(request: TransferRequest, judgement?: ChannelJudgement): Promise<TransferResult>;
   query(outBizNo: string, judgement?: ChannelJudgement): Promise<QueryResult>;
   /**
@@ -37,6 +38,4 @@ export interface PayoutChannel {
    * without it has no bill: the reconciliation treats that as unavailable too.
    */
   billDetails?(appId: string, billDate: string): Promise<readonly ChannelBillLine[]>;
-  /** B2-06n (BR-WDR-18): the payer account's available balance; one request, never a retry. */
-  availableBalance?(): Promise<BalanceResult>;
 }
