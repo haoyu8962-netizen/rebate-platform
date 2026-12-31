@@ -10,9 +10,11 @@ import {
   page,
   press,
 } from '../admin-two-factor-optional/helpers.ts';
-import { smsOnly } from './factors.ts';
+import { bothMethods, smsOnly, type Operation } from './factors.ts';
 
-it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式提交', async () => {
+const reason = '重新核对注册资料，重试上次失败导出';
+
+function retryExport(): Operation {
   const task = exportRow(FAILED, 'failed', {
     resource: 'users',
     masked: false,
@@ -21,8 +23,7 @@ it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式
     filters_summary: '风控状态：正常',
   });
   const path = `${EXPORTS}/${task.id}/retry`;
-  const reason = '重新核对注册资料，重试上次失败导出';
-  const body = await smsOnly({
+  return {
     tier: 'sudo',
     replayKey: 'absent',
     route: '/exports',
@@ -40,6 +41,13 @@ it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式
       return box;
     },
     submit: /^确认重试$/,
-  });
-  expect(body).toEqual({ reason });
+  };
+}
+
+it('[AC-F1-08czr#8] 重试完整手机号导出，只开短信时按本人方式提交', async () => {
+  expect(await smsOnly(retryExport())).toEqual({ reason });
+});
+
+it('[AC-F1-08czr#46] 重试完整手机号导出，动态码和短信都开启时可选短信或切回动态码', async () => {
+  expect(await bothMethods(retryExport())).toEqual({ reason });
 });

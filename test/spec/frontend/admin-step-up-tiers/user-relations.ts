@@ -31,7 +31,7 @@ export async function saveChange(
   path: typeof INVITER | typeof LEVEL,
   options: { twice?: boolean; held?: boolean; start?: number } = {},
 ) {
-  const save = button(modal, /^(?:确认)?保\s*存$/);
+  const save = button(modal, /^保\s*存$/);
   expect(save.textContent).not.toMatch(/验\s*证/);
   await submitDirect(server, options.start ?? 0, save, 'POST', path, options);
 }

@@ -18,7 +18,7 @@ refs_hash:
 deps: [F1-08czm]
 paths:
   - 'apps/admin/src/components/step-up/**'
-  - 'apps/admin/src/pages/{app-versions,config-center,exports,kill-switches,orders,pay-orders,recon,risk,settle-bills,unions,users,withdrawals}/**'
+  - 'apps/admin/src/pages/{app-versions,config-center,exports,kill-switches,pay-orders,recon,risk,settle-bills,unions,users,withdrawals}/**'
   - 'apps/admin/src/pages/waived-confirm.test.tsx'
   - 'apps/admin/src/texts/{exports,step-up,unions,users,withdrawals}.ts'
 test_paths:
@@ -829,7 +829,7 @@ modify_existing:
     test: '[AC-F1-10ga-STEPUP#1] add 的 10003 totp 不自动重发；再次动态码后使用新 token'
     reason: rule_change
     br: [BR-ID-34]
-    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
+    note: 'none 档（告警手机号的新增与删除不要验证）：确认后直接提交，收到 10003 只显示失败、不弹验证也不重发；请求内容、只发一次的断言不变。第二批清单第一类，ops/approvals.yaml 第 318 条。'
   - file: 'test/spec/frontend/admin-unions/step-up.test.ts'
     test: '[AC-F1-10ga-STEPUP#1] manual 的 10003 totp 不自动重发；再次动态码后使用新 token'
     reason: rule_change
@@ -844,7 +844,7 @@ modify_existing:
     test: '[AC-F1-10ga-STEPUP#1] remove 的 10003 totp 不自动重发；再次动态码后使用新 token'
     reason: rule_change
     br: [BR-ID-34]
-    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，ops/approvals.yaml 第 318 条。'
+    note: 'none 档（告警手机号的新增与删除不要验证）：确认后直接提交，收到 10003 只显示失败、不弹验证也不重发；请求内容、只发一次的断言不变。第二批清单第一类，ops/approvals.yaml 第 318 条。'
   - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
     test: '[AC-F1-07jc-DIALOG#5] 取消确认框或取消动态码都不发写请求、授权不变；再次操作重新确认并验证后才发'
     reason: rule_change

@@ -123,7 +123,10 @@ it('[AC-F1-10gb-BROWSER#2] 真实浏览器启用：填确认时间、选截图�
   inputs[0]!.files = transfer.files;
   inputs[0]!.dispatchEvent(new Event('change', { bubbles: true }));
   allowActivation(server, PENDING_JD_ID);
-  await modal.getByRole('button', { name: /^(?:验证并|确认|提交|保存|启用)/ }).click();
+  const submit = modal.getByRole('button', { name: /^(?:确认)?启\s*用$/ });
+  await expect.element(submit, { timeout: 1800 }).toBeEnabled();
+  expect(modal.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
+  await submit.click();
   await expect
     .poll(() => server.requests('POST', activateUrl(PENDING_JD_ID)), { timeout: 2000 })
     .toHaveLength(1);

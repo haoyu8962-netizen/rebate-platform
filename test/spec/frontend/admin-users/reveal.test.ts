@@ -111,6 +111,7 @@ it.each(['reason', 'totp'])(
     }
     await click(button(mainElement(), /^查看(?:完整手机号)?$/));
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(1));
+    ordinaryButton(screen.getByRole('dialog'), /^确认查看$/);
     await click(button(screen.getByRole('dialog'), '取消'));
     await settled(server);
     expect(server.requests('POST')).toEqual([]);

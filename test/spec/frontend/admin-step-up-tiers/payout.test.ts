@@ -176,6 +176,7 @@ it('[AC-F1-08czr#20] 提现审核批量通过收到 10003，只开短信时自�
   const read = payout(rows);
   const body = await smsOnly({
     tier: 'sudo',
+    replayKey: 'required',
     route: LIST,
     path: APPROVE,
     reply: (call) => {
@@ -199,6 +200,7 @@ it('[AC-F1-08czr#20] 提现审核批量通过收到 10003，只开短信时自�
 it('[AC-F1-08czr#21] 提现驳回收到 10003，只开短信时自动发一次码再提交原原因', async () => {
   const body = await smsOnly({
     tier: 'sudo',
+    replayKey: 'required',
     route: `${LIST}/${ID.pending}`,
     path: REJECT,
     reply: ({ path }) => {

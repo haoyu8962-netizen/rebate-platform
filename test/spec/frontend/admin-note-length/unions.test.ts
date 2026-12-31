@@ -1,37 +1,19 @@
 // @vitest-environment jsdom
 // F1-08ed: 推广位【停用】的原因（选填，1–200 字）按 Unicode 码点计，与 POST
 // /admin/v1/union-pids/{pid_id}/retire 的服务端（union/domain/admin-reason.ts，[...value].length）
-// 一致。写请求只在动态码之后发出：这里以「是否进入动态码」判断是否会提交。
-import { cleanup, render } from '@testing-library/react';
-import { createElement } from 'react';
-import { expect, it, vi } from 'vitest';
-import { askSudo, ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
-import { RetireDialog } from '../../../../apps/admin/src/pages/unions/RetireDialog.tsx';
-import type { StepUp, StepUpRequest } from '../../../../apps/admin/src/pages/unions/useStepUp.tsx';
+// 一致。以是否发出停用请求判断表单是否放行。
+import { cleanup } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { askSudo, noVerification, ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
 import { ACTIVE_ID, PID, ok, pids, retireUrl } from '../admin-union-pids/fixtures.ts';
-import { dialog, mount, openRetire } from '../admin-union-pids/helpers.ts';
+import { dialogs, mount, openRetire } from '../admin-union-pids/helpers.ts';
 import { expectAccepted, noteField, press, settle, type, waitFlagged } from './dom.ts';
 import { fits, over, padded } from './support.ts';
-
-type Ask = (request: StepUpRequest) => void;
 
 function activeRow() {
   const row = pids().find((item) => item.pid_id === ACTIVE_ID);
   expect(row, 'the active PID sample').toBeDefined();
   return row!;
-}
-
-function renderRetire(ask: Ask): void {
-  const stepUp: StepUp = { ask, open: false, modal: createElement('div') };
-  render(
-    createElement(RetireDialog, {
-      row: activeRow(),
-      stepUp,
-      onClose: () => undefined,
-      onRetired: () => undefined,
-      onConflict: () => undefined,
-    }),
-  );
 }
 
 it(
@@ -55,15 +37,14 @@ it(
     expect(server.requests('POST', path)).toHaveLength(2);
     cleanup();
 
-    const refused = vi.fn<Ask>();
-    renderRetire(refused);
+    const { server: refused } = await mount();
+    const invalid = await openRetire(PID.active);
     await type(noteField(), padded(over('停')));
-    await press(ordinaryButton(await dialog(/停用推广位/), /^确认停用$/));
+    await press(ordinaryButton(invalid, /^确认停用$/));
     await waitFlagged(noteField);
     await settle();
-    expect(
-      refused,
-      'no step-up (and no request) for a 201-code-point reason',
-    ).not.toHaveBeenCalled();
+    expect(refused.requests('POST', path)).toHaveLength(0);
+    noVerification(refused);
+    expect(dialogs(/停用推广位/)).toHaveLength(1);
   },
 );

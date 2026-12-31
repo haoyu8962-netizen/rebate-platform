@@ -1,16 +1,24 @@
 // @vitest-environment jsdom
-import { act, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { rejected } from '../admin-auth/fixtures.ts';
 import { exportRow } from '../admin-exports-filters/exports-fixtures.ts';
 import * as users from '../admin-user-relations/relations-fixtures.ts';
 import * as exports from '../admin-users-export/export-fixtures.ts';
 import {
+  PERMISSIONS,
   USER,
+  VERIFY,
+  challenge,
   click,
   dialog,
+  error,
+  expectStableWrites,
   field,
   fill,
+  mount,
   ok,
+  operator,
   page,
   press,
   visible,
@@ -20,7 +28,16 @@ import * as bindings from '../admin-user-bindings/bindings-fixtures.ts';
 import * as bindingForm from '../admin-user-bindings/bindings-helpers.ts';
 import * as risk from '../admin-user-risk-state/risk-fixtures.ts';
 import * as riskForm from '../admin-user-risk-state/risk-helpers.ts';
-import { bothMethods, smsOnly, type Operation } from './factors.ts';
+import {
+  bothMethods,
+  inputs,
+  smsOnly,
+  switches,
+  verificationDialog,
+  type Operation,
+} from './factors.ts';
+import { SHORT } from './union-requests.ts';
+import { afterResponse, ordinaryButton } from './union-submit.ts';
 import { changeRebate } from './user-bindings.ts';
 import { changeRisk } from './user-risk.ts';
 import { expectNoVerification } from './user-submit.ts';
@@ -76,7 +93,7 @@ function exportPhones(): Operation {
   };
 }
 
-function unfreeze(): Operation {
+function unfreeze() {
   const result = risk.riskRow('normal', risk.ROW.frozen + 1, { reason: risk.REASON });
   return {
     ...detail(risk.userIn('frozen'), risk.RISK_PATH, result),
@@ -89,7 +106,7 @@ function unfreeze(): Operation {
       return box;
     },
     submit: /^确认解冻$/,
-  };
+  } satisfies Operation;
 }
 
 function resetTaobao(): Operation {
@@ -145,32 +162,45 @@ it('[AC-F1-08czr#7] 重置淘宝授权只开短信时自动发一次码，无动
   expect(await smsOnly(resetTaobao())).toEqual(reset);
 });
 
-it('[AC-F1-08czr#10] 查看完整手机号，只开短信时按本人方式提交', async () => {
-  const body = await smsOnly(
-    {
-      tier: 'sudo',
-      replayKey: 'absent',
-      ...detail(users.detail(), users.REVEAL, {
-        user_id: users.UID,
-        field: 'phone',
-        value: users.PHONE,
-      }),
-      open: async () => {
-        const main = await visible(() => screen.queryByRole('main'), '用户详情主内容区');
-        const entry = /^(?:loading\s*)?查看(?:完整手机号)?$/;
-        return reasonForm(entry, '查看完整手机号', users.REASON, main);
-      },
-      submit: /^确认查看$/,
+function revealPhone(): Operation {
+  return {
+    tier: 'sudo',
+    replayKey: 'absent',
+    ...detail(users.detail(), users.REVEAL, {
+      user_id: users.UID,
+      field: 'phone',
+      value: users.PHONE,
+    }),
+    open: async () => {
+      const main = await visible(() => screen.queryByRole('main'), '用户详情主内容区');
+      const entry = /^(?:loading\s*)?查看(?:完整手机号)?$/;
+      return reasonForm(entry, '查看完整手机号', users.REASON, main);
     },
-    true,
-  );
+    submit: /^确认查看$/,
+  };
+}
+
+it('[AC-F1-08czr#10] 查看完整手机号，只开短信时按本人方式提交', async () => {
+  const body = await smsOnly(revealPhone(), true);
   expect(body).toEqual({ field: 'phone', reason: users.REASON });
 });
 
-async function expectNoRetry(server: risk.Server | bindings.Server) {
-  await act(async () => {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  });
+it('[AC-F1-08czr#45] 查看完整手机号，动态码和短信都开启时可选短信或切回动态码', async () => {
+  const body = await bothMethods(revealPhone());
+  expect(body).toEqual({ field: 'phone', reason: users.REASON });
+});
+
+async function expectFailure(prior: bindingForm.Before) {
+  await waitFor(() => {
+    const messages = [...screen.queryAllByRole('alert'), ...screen.queryAllByRole('status')];
+    const text = messages.map((node) => bindingForm.freshIn(prior, node)).join('');
+    expect(text, '页面应显示新的失败提示').toMatch(/\S/);
+  }, SHORT);
+}
+
+async function expectNoRetry(server: risk.Server | bindings.Server, prior: bindingForm.Before) {
+  await expectFailure(prior);
+  await afterResponse();
   expectNoVerification(server);
   expect(server.writes()).toHaveLength(1);
 }
@@ -193,9 +223,10 @@ it.each([
         bindings.failure(10003, { tier: 'sudo' }),
       );
       const { directFetch } = await bindingForm.openUser(server);
-      const { write } = await changeRebate(server, 'pdd', action, bindings.REASON);
+      const { write, prior } = await changeRebate(server, 'pdd', action, bindings.REASON);
       expect(server.answerOf(write)).toBe(10003);
-      await expectNoRetry(server);
+      await expectNoRetry(server, prior);
+      expect(bindingForm.freshText(prior)).not.toMatch(bindingForm.HINT[action]);
       expect(directFetch).not.toHaveBeenCalled();
       return;
     }
@@ -204,14 +235,96 @@ it.each([
     const server = risk.createServer(user, { writes: [action] });
     server.once('PUT', risk.RISK_PATH, () => risk.failure(10003, { tier: 'sudo' }));
     const { directFetch } = await riskForm.openUser(server);
-    const { write } = await changeRisk(server, action, {
+    const { write, prior } = await changeRisk(server, action, {
       reason: risk.REASON,
       ...(action === 'unban' ? {} : { category: 'abnormal_trade' as const }),
       ...(action === 'freeze' ? { period: 'none' as const } : {}),
     });
     expect(write.body).toMatchObject({ action });
     expect(server.answerOf(write)).toBe(10003);
-    await expectNoRetry(server);
+    await expectNoRetry(server, prior);
+    riskForm.expectNoSuccess(prior);
     expect(directFetch).not.toHaveBeenCalled();
+  },
+);
+
+it.each([429, 500])(
+  '[AC-F1-08czr#49] 仅短信账号解冻自动发码遇到 HTTP %i，保留弹窗并提示失败，服务端出错后可重发完成解冻',
+  async (status) => {
+    const action = unfreeze();
+    const sms = VERIFY + '/sms-codes';
+    const proof = 'example-unfreeze-sms-proof';
+    const firstSend = Promise.withResolvers<Response>();
+    let sends = 0;
+    let completed = false;
+    const app = await mount(action.route, (call) => {
+      if (call.path === PERMISSIONS) {
+        return ok({ ...operator(false), totp_unbound: true, verify_phone_masked: '138****5678' });
+      }
+      if (call.path === sms) {
+        if (++sends === 1) return firstSend.promise;
+        return ok({ resend_after_sec: 60, expires_in_sec: 300 });
+      }
+      if (call.path === VERIFY) {
+        return ok({ step_up_token: proof, tier: 'sms', expire_at: '2099-01-01T00:00:00Z' });
+      }
+      if (call.path === action.path) {
+        if (call.token !== proof) return challenge('sudo');
+        completed = true;
+      }
+      if (completed && call.path === risk.DETAIL) {
+        return ok(risk.userDetail(risk.riskRow('normal', risk.ROW.frozen + 1)));
+      }
+      return action.reply(call);
+    });
+    const writes = () => app.at(action.path);
+    const form = await action.open();
+    let prior: bindingForm.Before;
+    try {
+      await click(ordinaryButton(form, action.submit));
+      await waitFor(() => expect(app.at(sms)).toHaveLength(1), SHORT);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]).toMatchObject({ method: 'PUT', token: null });
+      expect(writes()[0]!.body).toStrictEqual(thawed);
+      expect(app.calls.indexOf(writes()[0]!)).toBeLessThan(app.calls.indexOf(app.at(sms)[0]!));
+      prior = bindingForm.before();
+    } finally {
+      firstSend.resolve(
+        status === 429 ? rejected(42901, undefined, { 'Retry-After': '17' }) : error(500, 50001),
+      );
+    }
+    await expectFailure(prior);
+    await afterResponse();
+    const modal = verificationDialog();
+    expect(inputs('sms')).toHaveLength(1);
+    expect(inputs('totp')).toHaveLength(0);
+    expect(switches('totp')).toHaveLength(0);
+    expect(writes()).toHaveLength(1);
+    expect(app.at(VERIFY)).toHaveLength(0);
+    expect(app.at(sms).map((call) => call.method)).toEqual(['POST']);
+    if (status === 429) return;
+
+    await press(/重新发送/, modal);
+    await waitFor(() => expect(app.at(sms)).toHaveLength(2), SHORT);
+    expect(app.at(VERIFY)).toHaveLength(0);
+    expect(writes()).toHaveLength(1);
+    expect(inputs('sms')).toHaveLength(1);
+    await fill(inputs('sms')[0]!, '654321');
+    await press('验证并继续', verificationDialog());
+    await expectStableWrites(writes, 2);
+    await waitFor(() => expect(riskForm.headerState()).toMatch(riskForm.STATE_SHOWN.normal), SHORT);
+    expect(app.at(sms).map((call) => call.method)).toEqual(['POST', 'POST']);
+    expect(app.at(VERIFY)).toHaveLength(1);
+    expect(app.at(VERIFY)[0]).toMatchObject({
+      method: 'POST',
+      body: { tier: 'sms', code: '654321' },
+    });
+    const verification = app.at(VERIFY)[0]!.body as { method?: string; tier: string };
+    expect(verification.method ?? verification.tier).toBe('sms');
+    const sent = app.calls.filter((call) => call.method !== 'GET');
+    expect(sent.map((call) => call.path)).toEqual([action.path, sms, sms, VERIFY, action.path]);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ method: 'PUT', token: proof });
+    expect(writes()[1]!.body).toStrictEqual(thawed);
   },
 );

@@ -7,7 +7,8 @@ import {
   type RequestLog,
   type Server,
 } from '../admin-union-pids/fixtures.ts';
-import { action, click, settle, stepUpOpen } from '../admin-union-pids/helpers.ts';
+import { click, settle, stepUpOpen } from '../admin-union-pids/helpers.ts';
+import { ordinaryButton } from './union-submit.ts';
 
 export function requireSudo() {
   return Response.json(
@@ -25,7 +26,7 @@ export async function submitActivation(
   const verifications = () => server.log.filter((request) => request.path.startsWith(VERIFY));
   expect(server.requests('POST', path)).toHaveLength(submitted);
   expect(verifications()).toHaveLength(verified);
-  await click(action(form, /^(?:验证并|确认|提交|保存|启用)/));
+  await click(ordinaryButton(form, /^(?:确认)?启\s*用$/));
   expect(stepUpOpen()).toBe(false);
   await waitFor(() => expect(server.requests('POST', path)).toHaveLength(submitted + 1), {
     timeout: 1500,

@@ -14,7 +14,7 @@ import {
   type Call,
 } from '../admin-two-factor-optional/helpers.ts';
 import { mount as mountUnions, openAdd, openManual } from '../admin-unions/helpers.ts';
-import { smsOnly } from './factors.ts';
+import { bothMethods, smsOnly, type Operation } from './factors.ts';
 import { submitPhone } from './union-phones.ts';
 import { SHORT } from './union-requests.ts';
 import { askSudo, noVerification, ordinaryButton } from './union-submit.ts';
@@ -41,10 +41,11 @@ function read(call: Call) {
   }
 }
 
-it('[AC-F1-08czr#30] 联盟重新授权，只开短信时自动发一次码再提交', async () => {
+const renewalReason = '到期前续期';
+
+function renewAccount(): Operation {
   vi.stubGlobal('open', () => null);
-  const reason = '到期前续期';
-  const body = await smsOnly({
+  return {
     route: '/unions',
     tier: 'sudo',
     replayKey: 'absent',
@@ -53,25 +54,33 @@ it('[AC-F1-08czr#30] 联盟重新授权，只开短信时自动发一次码再�
     open: async () => {
       await press('重新授权');
       const box = await dialog('重新授权：测试 OAuth 账号');
-      await fill(await field(box, /原因/), reason);
+      await fill(await field(box, /原因/), renewalReason);
       ordinaryButton(box, /^开始授权$/);
       return box;
     },
     submit: /^开始授权$/,
-  });
-  expect(body).toEqual({ reason });
+  };
+}
+
+it('[AC-F1-08czr#30] 联盟重新授权，只开短信时自动发一次码再提交', async () => {
+  expect(await smsOnly(renewAccount())).toEqual({ reason: renewalReason });
 });
 
-it('[AC-F1-08czr#31] 推广位登记，只开短信时自动发一次码再提交', async () => {
-  const reason = '新增分享位';
-  const value = {
-    platform: 'taobao',
-    union_account_id: pid.TAOBAO_ACCOUNT,
-    site_id: pid.SITE,
-    pid: '2005',
-    pid_scene: 'share',
-  };
-  const body = await smsOnly({
+it('[AC-F1-08czr#43] 联盟重新授权，动态码和短信都开启时可选短信或切回动态码', async () => {
+  expect(await bothMethods(renewAccount())).toEqual({ reason: renewalReason });
+});
+
+const value = {
+  platform: 'taobao',
+  union_account_id: pid.TAOBAO_ACCOUNT,
+  site_id: pid.SITE,
+  pid: '2005',
+  pid_scene: 'share',
+};
+const registration = { ...value, reason: '新增分享位' };
+
+function registerPid(): Operation {
+  return {
     route: '/unions',
     tier: 'sudo',
     replayKey: 'absent',
@@ -92,13 +101,20 @@ it('[AC-F1-08czr#31] 推广位登记，只开短信时自动发一次码再提�
       await fill(textbox(box, LABEL.site), value.site_id);
       await fill(textbox(box, LABEL.pid), value.pid);
       await choose(box, LABEL.scene, /share/);
-      await fill(textbox(box, LABEL.reason), reason);
+      await fill(textbox(box, LABEL.reason), registration.reason);
       ordinaryButton(box, /^登记推广位$/);
       return box;
     },
     submit: /^登记推广位$/,
-  });
-  expect(body).toEqual({ ...value, reason });
+  };
+}
+
+it('[AC-F1-08czr#31] 推广位登记，只开短信时自动发一次码再提交', async () => {
+  expect(await smsOnly(registerPid())).toEqual(registration);
+});
+
+it('[AC-F1-08czr#44] 推广位登记，动态码和短信都开启时可选短信或切回动态码', async () => {
+  expect(await bothMethods(registerPid())).toEqual(registration);
 });
 
 it('[AC-F1-08czr#37] 取消验证保留联盟凭据和原因，再次提交并验证后只保存一次', async () => {
