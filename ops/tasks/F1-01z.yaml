@@ -8,7 +8,7 @@ type: impl
 #   不订阅 app.resume 与 page.visible：回前台时多半还是旧值，三端发 page.visible 的时机也不一致。配置更新后重新打开页面按新值显示。
 # 不做：契约、服务端、三端、新配置键、后台二次验证；配置项名称「首页置灰」不改。
 # 不依赖 F1-18，专题页自动覆盖。texts/config-center.ts 与 F1-05ec 都要改，后合的一方变基接好。
-# 外壳代码计入每条路由的体积，沿用现有冻结上限，超限改写法、不调阈值。根元素滤镜在三端 WebView 里的影响没有真机验证，合并前三端各走查一遍。
+# 外壳代码计入每条路由的体积，沿用现有冻结上限，超限改写法、不调阈值。根元素滤镜在三端 WebView 里的影响没有真机验证：合入时没有可用的真机环境，开关默认关闭、合入不改变线上表现，走查改为在后台打开开关之前三端各做一遍（编排 2026-12-31 调整，已报告负责人）。
 # 严格档：规则测试由没有看过实现的独立 Claude 写。没有要改的冻结用例。
 refs: []
 refs_hash: {}
@@ -32,4 +32,5 @@ accept:
   - 'test/spec/frontend/h5-image/**'
   - 'test/spec/frontend/h5-retry-bundle/**'
   - 'test/spec/frontend/h5-transitions/**'
-status: todo
+status: done
+pr: 1466
