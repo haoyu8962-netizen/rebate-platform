@@ -184,6 +184,12 @@ const REFUSALS: Refusal[] = [
     bad: [{ name: 'tRNS', bytes: posterPng(2, { trns: Buffer.alloc(6) }) }],
   },
   {
+    name: '灰度带 tRNS',
+    reason: 'format',
+    good: posterPng(0),
+    bad: [{ name: 'tRNS', bytes: posterPng(0, { trns: Buffer.alloc(2) }) }],
+  },
+  {
     name: 'PNG 缺 IEND',
     reason: 'format',
     good: PNG,

@@ -142,6 +142,13 @@ it('[AC-B1-15zg#42] 审核四列只能全空或全填', async () => {
     expect(await insert(without(active(), name)), `缺 ${name}`).toMatch(REFUSED);
     expect(await insert(pending({ [name]: value })), `只有 ${name}`).toMatch(REFUSED);
   }
+  const fields = Object.entries(reviewed);
+  const pairs = fields.flatMap((one, index) => fields.slice(index + 1).map((two) => [one, two]));
+  expect(pairs).toHaveLength(6);
+  for (const pair of pairs) {
+    const label = `只有 ${pair.map(([name]) => name).join(' + ')}`;
+    expect(await insert(pending(Object.fromEntries(pair))), label).toMatch(REFUSED);
+  }
 });
 
 it('[AC-B1-15zg#43] 停用三列只能全空或全填，而且只有通过审核的才能有', async () => {

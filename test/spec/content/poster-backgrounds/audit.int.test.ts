@@ -97,12 +97,16 @@ it('[AC-B1-15zg#35] 审核各写一条日志：没有顶掉谁时 replaced_versi
 it('[AC-B1-15zg#36] 通过 B 顶掉 A 只有一条审核日志，replaced_version 是 A 的版本号', async () => {
   const f = await setup(h);
   const a = await make(f, 'active', picture(1));
+  // A rejected version in between: the replaced version is not simply the one before B.
+  await make(f, 'rejected', picture(3));
   const b = await make(f, 'pending', picture(2));
+  expect(a.version).toBe(1);
+  expect(b.version).toBe(3);
   const note = '新一季的图';
   await expectLog(f, () => review(f, b.id, { ...APPROVE, note }), {
     action: 'poster_background_review',
     before: { status: 'pending' },
-    after: () => ({ status: 'active', version: b.version, note, replaced_version: a.version }),
+    after: () => ({ status: 'active', version: 3, note, replaced_version: 1 }),
   });
 });
 

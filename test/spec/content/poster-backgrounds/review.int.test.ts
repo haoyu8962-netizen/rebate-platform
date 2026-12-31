@@ -68,10 +68,20 @@ it('[AC-B1-15zg#17] 通过 B 时原来启用的 A 同时停用，A 原来的审�
   const replaced = { status: 'disabled', disabled_by: other.actor.username, disabled_at: at };
   expect(after.items).toEqual([active, { ...a, ...replaced }]);
   expect(after.active_version).toBe(b.version);
-  expect((await rows(h, f.appId))[0]).toMatchObject({
+  const [first, second] = await rows(h, f.appId);
+  expect(first).toMatchObject({
     review_result: 'approved',
     reviewed_by_admin_id: f.actor.id,
     disabled_by_admin_id: other.actor.id,
+  });
+  expect(second).toMatchObject({
+    review_result: 'approved',
+    uploaded_by_admin_id: f.actor.id,
+    reviewed_by: other.actor.username,
+    reviewed_by_admin_id: other.actor.id,
+    reviewed_at: new Date(at),
+    disabled_by_admin_id: null,
+    disabled_at: null,
   });
 });
 
@@ -91,6 +101,32 @@ it('[AC-B1-15zg#18] 驳回：记下原因、审核人与时间，启用中的那
   const after = await listed(await list(f));
   expect(after.items).toEqual([refused, active]);
   expect(after.active_version).toBe(active.version);
+});
+
+it('[AC-B1-15zg#48] 由另一个账号驳回：审核人记的是驳回的账号，上传人不变，启用中的那张不停用', async () => {
+  const f = await setup(h);
+  await make(f, 'active', picture(1));
+  const pending = await make(f, 'pending', picture(2));
+  const other = await member(h, f, ['content.poster']);
+  const at = tick(f);
+  expect(await poster(await review(other, pending.id, REJECT))).toMatchObject({
+    status: 'rejected',
+    uploaded_by: f.actor.username,
+    reviewed_by: other.actor.username,
+  });
+  const untouched = { disabled_by: null, disabled_by_admin_id: null, disabled_at: null };
+  const [first, second] = await rows(h, f.appId);
+  expect(first).toMatchObject({ version: 1, review_result: 'approved', ...untouched });
+  expect(second).toMatchObject({
+    version: 2,
+    review_result: 'rejected',
+    uploaded_by_admin_id: f.actor.id,
+    reviewed_by: other.actor.username,
+    reviewed_by_admin_id: other.actor.id,
+    reviewed_at: at,
+    review_note: REJECT.note,
+    ...untouched,
+  });
 });
 
 it('[AC-B1-15zg#19] 通过与驳回的备注都去掉首尾空白后存', async () => {
@@ -152,11 +188,11 @@ it('[AC-B1-15zg#22] 驳回必须写原因：缺失、空、全空白、201 字 �
   }
 });
 
-it('[AC-B1-15zg#23] 通过时备注可以不带，但不许全空白或 201 字 → 20001 [note]', async () => {
+it('[AC-B1-15zg#23] 通过时备注可以不带，但不许空、全空白或 201 字 → 20001 [note]', async () => {
   const f = await setup(h);
   const pending = await make(f, 'pending', picture(1));
   await writesNothing(h, f, async () => {
-    for (const note of [' \t\n ', '\u3000\u3000', '字'.repeat(201)]) {
+    for (const note of [...BLANKS, '字'.repeat(201)]) {
       const sent = await review(f, pending.id, { result: 'approved', note });
       const data = { fields: expect.arrayContaining(['note']) };
       await rejected(sent, 20001, data, JSON.stringify(note));
