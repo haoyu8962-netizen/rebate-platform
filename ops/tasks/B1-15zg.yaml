@@ -1,0 +1,43 @@
+id: B1-15zg
+repo: rebate-platform
+title: 'B1-15zg：邀请海报背景图的契约与服务端——上传、列表、审核（通过即启用）、停用四个后台接口，版本表 app.poster_backgrounds，操作日志'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 B1-15zg 行、04 §6.6 poster-backgrounds、01 F-INV-06）。
+# 审核口径（负责人 2026-12-30）：上传与审核仍是两步、各写操作日志，同一后台账号可以做两步。依据在规划 PR，不在钉住的规划提交里。
+#   BR-INV-18 钉住的版本已有「背景图上线前人工审核并留审核人、时间、结论」；SPEC_REF 先更新的话，refs_hash 要重算。
+# 权限点 content.poster（已存在），不加二次验证。图片正好 1080×1920、不超过 1,000,000 字节、PNG / JPEG，检查复用 B1-36b；独立接口，不扩 image-assets 的 purpose。
+# 每个 App 最多一张启用中，可以没有；通过新的一张时原来那张同事务停用；驳回与停用是终态，再用须重新上传。停用只影响新出的海报。
+# 不加错误码；20902 的 data.resource 加 poster_background。MyInvite.poster_url 只补说明，出图另行拆单（zga 依赖、zgb 模板、zgc 队列与接入）。
+# 契约在途名额全局只有一个：本批顺序 F1-05ea → F1-18a → F1-18b → 本单。迁移编号取落地时的下一个空号。
+# 已知：测试环境与生产的对象存储适配器（B1-30b）还没有，这两个环境上传返回 50001，与 B1-36b 同一前置。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-INV-18]
+refs_hash:
+  BR-INV-18: 43f04e4d0951
+deps: [B1-36b]
+paths:
+  - 'contracts/{openapi,error-codes}.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations,error-codes}.gen.ts'
+  - 'packages/contracts-ts/src/catalog.test.ts'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/api/src/modules/admin/domain/{step-up.gen,audit-log-view,audit-log-view.test}.ts'
+  - 'apps/api/src/modules/content/**'
+  - 'db/migrations/*_poster-backgrounds.sql'
+  - 'db/schema.sql'
+  - 'packages/db/src/db.gen.ts'
+  - 'apps/admin/src/texts/audit-logs.ts'
+test_paths:
+  - 'test/spec/content/poster-backgrounds/**' # 新目录
+  - 'test/spec/db/content/poster-backgrounds/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/poster-backgrounds/**'
+  - 'test/spec/db/content/poster-backgrounds/**'
+  - 'test/spec/content/image-assets/**'
+  - 'test/spec/admin/audit-view-rest/**'
+status: todo
+pr: null
