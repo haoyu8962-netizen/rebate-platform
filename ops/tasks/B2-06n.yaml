@@ -24,10 +24,21 @@ paths:
   - 'apps/api/src/entry.ts'
   - 'db/migrations/*_payout-watermarks-payout-insert.sql'
   - 'db/schema.sql'
-  - '.env.example'
 test_paths:
   - 'test/spec/payout/balance-watch/**' # 新目录
   - 'test/spec/payout/channel/**'
+  - 'test/spec/db/payout/core-access.int.test.ts'
+modify_existing:
+  - file: 'test/spec/db/payout/core-access.int.test.ts'
+    test: '[AC-B2-06a#15] ${table} 四角色表级和逐列有效权限精确匹配，禁止扩大授权'
+    reason: rule_change
+    br: [BR-WDR-18]
+    note: '改前：payout_watermarks 只有 couli_app 能插入；改后：couli_payout 也能插入（自动取余额）。其余角色、UPDATE / DELETE / TRUNCATE 与另外三张表的断言不变。'
+  - file: 'test/spec/db/payout/core-access.int.test.ts'
+    test: '[AC-B2-06a#16] ${table} 只允许指定角色插入，业务读取放行，DELETE/TRUNCATE 全部拒绝'
+    reason: rule_change
+    br: [BR-WDR-18]
+    note: '改前：payout_watermarks 只有 couli_app 能插入；改后：couli_payout 也能插入（自动取余额）。其余角色、UPDATE / DELETE / TRUNCATE 与另外三张表的断言不变。'
 impl: claude
 tester: codex
 accept:
