@@ -13,12 +13,18 @@ import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Ledger } from '../ledger/index.ts';
 import type { Clock, EventBus, QueueRuntime, ReceivedJob } from '../platform/index.ts';
+import {
+  appsPaidByAlipay,
+  startBalanceWatch,
+  type BalanceWatch,
+} from './application/balance-watch.ts';
 import { defaultPayoutChannelConfig } from './application/judgement.ts';
 import { createQueryRecovery } from './application/query-recovery.ts';
 import {
   startQueryRecoveryWorker,
   type QueryRecoveryWorker,
 } from './application/query-recovery-worker.ts';
+import { SWITCH_DEFAULTS, readSwitch } from './application/transfer-gates.ts';
 import type { WithdrawApplyOptions } from './application/withdraw-apply.ts';
 import type { PayoutConfigPort } from './application/withdraw-rules.ts';
 import type { DecryptWithdrawalAccount } from './application/withdrawal-reads.ts';
@@ -51,6 +57,12 @@ export interface PayoutRuntime {
    * after start and after the queue started: the rounds enqueue jobs. Any PAYOUT_MODE.
    */
   startRecovery(): QueryRecoveryWorker;
+  /**
+   * B2-06n: starts the automatic reading of W (at once, then every 15 minutes, BR-WDR-18). Once,
+   * after start. It stores whatever the channel answers, so the entry leaves it out in prod with
+   * dry_run: the fake channel's balance must never become a production W.
+   */
+  startBalanceWatch(): BalanceWatch;
 }
 
 const PAYOUT_RUNTIME = Symbol('PAYOUT_RUNTIME');
@@ -99,8 +111,9 @@ function channelsOf(
           lists,
           clock,
           logger: logger.child({ channel: 'alipay' }),
+          ...(decision.payerUserId === undefined ? {} : { payerUserId: decision.payerUserId }),
         })
-      : new FakeChannel({ mode: 'dry_run', lists, script: {} });
+      : new FakeChannel({ mode: 'dry_run', lists, script: {}, clock });
   // bank_card and wechat stay in their closed state (BR-WDR-32 / BR-WDR-33).
   return Object.freeze({
     alipay,
@@ -112,6 +125,8 @@ function channelsOf(
 export function createPayoutRuntime(options: PayoutRuntimeOptions): PayoutRuntime {
   let started = false;
   let recoveryStarted = false;
+  let balanceStarted = false;
+  let alipay: PayoutChannel | undefined;
   return {
     startRecovery() {
       if (!started) throw new Error('payout runtime: recovery before start');
@@ -121,11 +136,32 @@ export function createPayoutRuntime(options: PayoutRuntimeOptions): PayoutRuntim
       const recovery = createQueryRecovery({ attemptsDb: db, config, queue, logger });
       return startQueryRecoveryWorker({ recovery, db, clock, logger });
     },
+    startBalanceWatch() {
+      if (alipay === undefined) throw new Error('payout runtime: balance watch before start');
+      if (balanceStarted) throw new Error('payout runtime: balance watch already started');
+      balanceStarted = true;
+      const { db, clock, logger, config } = options;
+      const key = 'payout.channel_enabled.alipay';
+      return startBalanceWatch({
+        db,
+        clock,
+        logger,
+        channel: alipay,
+        appIds: appsPaidByAlipay,
+        channelEnabled: (appId) =>
+          db
+            .transaction()
+            .execute((trx) =>
+              readSwitch(config, logger, trx, appId, key, SWITCH_DEFAULTS.channelEnabled.alipay),
+            ),
+      });
+    },
     start(decision) {
       if (started) throw new Error('payout runtime: already started');
       started = true;
       const { db, queue, eventBus, clock, logger, config, ledger, lockUsersForUpdate } = options;
       const channels = channelsOf(decision, clock, logger);
+      alipay = channels.alipay;
       const transfer = createTransferJob({
         db,
         attemptsDb: db,

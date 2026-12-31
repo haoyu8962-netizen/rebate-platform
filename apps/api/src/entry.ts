@@ -269,6 +269,21 @@ function startPayoutRecovery(
 }
 
 /**
+ * The automatic reading of the Alipay balance (B2-06n, BR-WDR-18), once the queue runs. Not in prod
+ * with dry_run: the fake channel's balance would stand as the production W. Optional as above.
+ */
+function startPayoutBalanceWatch(
+  runtime: Partial<PayoutRuntime> | undefined,
+  fakeInProd: boolean,
+  stopping: () => boolean,
+): { stop(): Promise<void> } | undefined {
+  if (fakeInProd || stopping() || typeof runtime?.startBalanceWatch !== 'function') {
+    return undefined;
+  }
+  return runtime.startBalanceWatch();
+}
+
+/**
  * The daily purge of expired idempotency records (B1-15za, BR-ID-30): handed to the queue runtime
  * before its start, which then creates the internal queue, schedule and lane. Optional like the
  * other worker runtimes: a context without the provider, a null provider or a value without
@@ -860,6 +875,7 @@ async function start(
   }
   let metricsServer: MetricsServer | undefined;
   let recovery: { stop(): Promise<void> } | undefined;
+  let balanceWatch: { stop(): Promise<void> } | undefined;
   try {
     // Queue `payout`'s handler is registered before the queue starts (B2-06f).
     const runtime = startPayoutRuntime(
@@ -869,12 +885,17 @@ async function start(
     );
     await queue.start();
     recovery = startPayoutRecovery(runtime, () => signals.stopping());
+    balanceWatch = startPayoutBalanceWatch(
+      runtime,
+      config.appEnv === 'prod' && decision.mode === 'dry_run',
+      () => signals.stopping(),
+    );
     // B1-01zzh: process-level metrics only; payout never reads business tables for them.
     metricsServer = await openMetrics(entry, config, logger);
   } catch (error) {
     signals.fail();
-    // The round in flight needs the queue and the database (D10-553): it stops first.
-    await recovery?.stop();
+    // The rounds in flight need the queue and the database (D10-553): they stop first.
+    await Promise.all([recovery?.stop(), balanceWatch?.stop()]);
     await closeQuietly(metricsServer, logger);
     await queue.stop();
     await context.close();
@@ -882,13 +903,14 @@ async function start(
   }
   const servedMetrics = metricsServer;
   const servedRecovery = recovery;
+  const servedBalanceWatch = balanceWatch;
   // Keep entries alive even while no business module has registered a handler.
   const keepAlive = setInterval(() => undefined, KEEP_ALIVE_INTERVAL_MS);
   await signals.serve(
     async () => {
       try {
         try {
-          await servedRecovery?.stop();
+          await Promise.all([servedRecovery?.stop(), servedBalanceWatch?.stop()]);
           await servedMetrics?.close();
         } finally {
           await queue.stop();
