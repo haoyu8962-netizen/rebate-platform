@@ -15,7 +15,7 @@ type: impl
 #      显式 orderScene=1 且该行没有 relation_id 时，UnionOrder 带 relation_unreported: true（这一路不报渠道号，不等于没有）；缺省调用与 orderScene=2 的行都不带这个键。它不进 content_hash。
 #      流水线（已有订单、库内 relation_id 非空、来单带 relation_unreported）：先用库内 relation_id 补上，再照 BR-ATTR-01「乱序」段原样判断：
 #      attr.mtime_ordering 开时按来单自己的时间，更早 → stale，没有时间 → 计 order_sync_no_mtime；内容变了照常更新（同一时刻、没有时间、排序关着而更早的都算），包括失效。
-#      收敛（只对淘宝，已有订单且库内有 platform_modified_at）：来单按时间分三级：当前（不早于库内时间）、无时间、落后（早于库内时间）。写库时按自己的级别存 content_hash；判断重复时，同内容且库内存的是同级或更高级的，算重复；库内存的是更低级的，照常处理一次。
+#      收敛（只对淘宝，已有订单且库内有 platform_modified_at）：来单按时间分三级：当前（不早于库内时间）、无时间、落后（早于库内时间）。写库时按自己的级别存 content_hash；判断重复时，同内容且库内存的是同级或更高级的，算重复；库内存的是更低级的，照常处理一次。当前级按来单自己的时间算和比，更晚的时间首次到仍更新一次。
 #      所以同一批报文不管先后，都到过之后再怎么交替都是 unchanged、零写入；低一级的不会冒充高一级的，后者即使内容相同也不会漏处理（BR-CALC-27：落后的报文不推补贴版本，当前的与无时间的照常判定）。
 #      这只影响 hash；排序、补贴版本、付款时点等仍用来单自己的时间。
 #      更新时不清空 relation_id、不改 user_id、不发 order.attr_param_changed。库内 relation_id 为空的、首次入库的，照旧处理（进未归因，之后 orderScene=2 的行带来 relation_id 再归属）。

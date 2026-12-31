@@ -562,6 +562,11 @@ export interface TaobaoOrderFields {
   readonly site_id?: string | null;
   /** special_id as a decimal string; present only on channel orders. */
   readonly special_id?: string | null;
+  /**
+   * B1-04zzzzt: the row comes from order scene 1, which never reports relation_id: the null in
+   * attr_params means "not reported", not "none". Not part of the order's content_hash.
+   */
+  readonly relation_unreported?: true;
   /** item_price. */
   readonly item_price_fen?: bigint | null;
   /** alimama_share_fee. */
@@ -647,7 +652,6 @@ export interface UnionOrder
     UnionOrderQuantityFields,
     UnionOrderReceiveFields,
     Partial<UnionOrderNeutralFields> {
-  readonly relation_unreported?: true;
   /** B1-08p：undefined = 平台无店铺字段；null = 本条缺失 / 非法；字符串 = 店铺标识。
    * 拼多多来源：pdd.ddk.order.list.increment.get / list.range.get / detail.get 的 mall_id。
    * 字段资料：docs-mirror/pdd/api/<接口名>.md；不以 mall_name / seller_nick 替代 ID。
@@ -982,6 +986,11 @@ export interface BindResult {
    * id itself (that id is returned, checked against the history the same way).
    */
   readonly fromDuplicateLookup?: true;
+  /**
+   * B1-04zzzzt (BR-ATTR-05): only with fromDuplicateLookup. The union account's own authorization
+   * found exactly this relation id among its channels, so the id is that account's; the caller needs
+   * no binding history for it.
+   */
   readonly accountVerified?: true;
 }
 export interface TimeWindow {
@@ -994,15 +1003,20 @@ export interface TimeWindow {
  */
 export type OrderTimeBasis = 'update' | 'pay' | 'settle' | 'create';
 
+/**
+ * B1-04zzzzt: Taobao order_scene, 1 every order, 2 channel orders (3, member orders, is not used).
+ * Only the rows of 2 carry relation_id; orders without a channel are only in 1.
+ */
 export type OrderScene = 1 | 2;
 
 export interface OrderQueryOpt {
-  readonly orderScene?: OrderScene;
   readonly cursor?: string;
   /** PDD: omitted = increment (update time); pay_time uses the payment-time range API. */
   readonly queryMode?: 'increment' | 'pay_time';
   /** B1-04f: Taobao only (see OrderTimeBasis); other platforms ignore it. */
   readonly timeBasis?: OrderTimeBasis;
+  /** B1-04zzzzt: Taobao only (see OrderScene); omitted = 1. */
+  readonly orderScene?: OrderScene;
 }
 
 /**
@@ -1072,7 +1086,6 @@ export interface TljCreateResult {
 }
 
 export interface UnionAdapter {
-  readonly orderScenes?: readonly OrderScene[];
   readonly platform: Platform;
   /**
    * B1-04zzzzm 补丁 3 (D10-2826 ②): the mode of the endpoint this adapter is governed under, set by
@@ -1108,6 +1121,12 @@ export interface UnionAdapter {
    * presence is the answer. The governed wrapper passes it through.
    */
   readonly orderSources?: boolean;
+  /**
+   * B1-04zzzzt: the order scenes one window is fetched with, in this order, each from its first page
+   * to its last (orders' fetchWindow); every listOrders call then carries its scene. Absent, a window
+   * is fetched once, without a scene. The governed wrapper passes it through.
+   */
+  readonly orderScenes?: readonly OrderScene[];
   /**
    * B1-04zzt (S-17 S17-u2, D10-806): declared only by an adapter that can convert shops as
    * configured (live Taobao with its 大淘客 client); absent everywhere else. The governed wrapper

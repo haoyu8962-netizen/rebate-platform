@@ -259,6 +259,8 @@ async function fetchAndRecord(
   let failedNumbers = 0;
   // Orders counted as stored, by this attempt or an earlier one: each counts once per job.
   const countedAsStored = new Set<string>();
+  // B1-04zzzzt: orders fetched by this attempt; a scene 1 row of one of them is not counted again.
+  const fetchedKeys = new Set<string>();
   const processAll = async (orders: readonly UnionOrder[], ctx: OrderPipelineContext) => {
     if (job.attempt > 1) {
       const keys = orders.map(storedKey);
@@ -266,10 +268,11 @@ async function fetchAndRecord(
       for (const key of written ?? []) countedAsStored.add(key);
     }
     for (const order of orders) {
-      counts.fetched += 1;
+      const key = storedKey(order);
+      if (order.relation_unreported !== true || !fetchedKeys.has(key)) counts.fetched += 1;
+      fetchedKeys.add(key);
       const result = await deps.pipeline.process(order, ctx);
       if (result === undefined || !STORED.has(result.kind)) continue;
-      const key = storedKey(order);
       if (countedAsStored.has(key)) continue;
       countedAsStored.add(key);
       counts.stored += 1;

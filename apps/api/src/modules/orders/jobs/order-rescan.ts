@@ -105,12 +105,14 @@ async function processPages(
   const registered = deps.registry.get(win.platform);
   const timeBasis = win.timeBasis;
   // fetchWindow asks every page (and every half) through this adapter, so each call carries it.
-  const adapter: Pick<UnionAdapter, 'listOrders'> =
+  const { orderScenes } = registered;
+  const adapter: Pick<UnionAdapter, 'listOrders' | 'orderScenes'> =
     timeBasis === undefined
       ? registered
       : {
           listOrders: (range, opt, call) =>
             registered.listOrders(range, { ...opt, timeBasis }, call),
+          ...(orderScenes === undefined ? {} : { orderScenes }),
         };
   const requestId = `order-sync:${job.id}:${job.attempt}`;
   const range = { from: win.window_start, to: win.window_end };

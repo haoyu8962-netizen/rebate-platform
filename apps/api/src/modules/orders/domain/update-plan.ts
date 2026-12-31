@@ -15,7 +15,7 @@ import { transitionOrderPlatform, type OrderPlatformState } from '@couli/domain'
 import type { DB } from '@couli/db';
 import type { Selectable } from 'kysely';
 import type { UnionOrder } from '../../union/index.ts';
-import { orderContentHash } from './content-hash.ts';
+import { syncedContentHash } from './content-hash.ts';
 import type { ImportHistory } from './import-state.ts';
 import { isFinishedUnsettled } from './jd-status.ts';
 import { mapOrderStatus } from './order-event.ts';
@@ -367,7 +367,7 @@ export function planOrderSyncColumns(
     // 同 B1-08h 取值；商品号全空时保留库内值（首次入库才回退为 ''）。
     parent_order_id: incoming.parent_order_id ?? null,
     raw_item_id: itemId === '' ? current.raw_item_id : itemId,
-    content_hash: orderContentHash(incoming),
+    content_hash: syncedContentHash(incoming, current.platform_modified_at),
     raw_payload_id: rawPayloadId(incoming),
   };
 }

@@ -206,6 +206,7 @@ import {
 import {
   mapTaobaoSlotOrder,
   nextTaobaoOrderCursor,
+  TAOBAO_ORDER_SCENES,
   ourRows,
   parseTaobaoOrderBody,
   planTaobaoOrders,
@@ -332,12 +333,25 @@ export interface TaobaoCredentials {
   };
 }
 
+/** B1-04zzzzt: the limit of #duplicate's check, within the 3 s of one online call. */
+const TAOBAO_OWNER_CHECK_LIMIT_MS = 1_000;
+
+/**
+ * B1-04zzzzt: the current site authorization (session) of the union account, null without a usable
+ * one. It is a credential: used for one request, never logged, archived, returned or thrown.
+ */
+export type TaobaoSiteSessionReader = (input: {
+  readonly appId: string;
+  readonly unionAccountId: string;
+}) => Promise<string | null>;
+
 export interface TaobaoAdapterOptions {
-  readonly siteSession?: (input: {
-    appId: string;
-    unionAccountId: string;
-  }) => Promise<string | null>;
   readonly credentials: () => Promise<TaobaoCredentials>;
+  /**
+   * B1-04zzzzt: bindPublisher checks a duplicate filing's relation id with it against the union
+   * account's own channels; absent, no duplicate is ever accountVerified.
+   */
+  readonly siteSession?: TaobaoSiteSessionReader;
   readonly transport: UnionTransport;
   readonly clock: Clock;
   readonly endpoint: UnionEndpoint;
@@ -532,6 +546,7 @@ class SaveNotSent extends Error {
 export class TaobaoUnionAdapter implements UnionAdapter {
   readonly platform = 'taobao' as const;
   readonly #credentials: () => Promise<TaobaoCredentials>;
+  readonly #siteSession: TaobaoSiteSessionReader | undefined;
   readonly #transport: UnionTransport;
   readonly #clock: Clock;
   readonly #endpoint: UnionEndpoint;
@@ -569,6 +584,9 @@ export class TaobaoUnionAdapter implements UnionAdapter {
    * (one quota token per request, like the Pinduoduo adapter of B1-04w).
    */
   readonly listOrdersMetering = 'per_request' as const;
+
+  /** B1-04zzzzt: channel orders first, then every order (orders.ts). */
+  readonly orderScenes = TAOBAO_ORDER_SCENES;
   /** B1-04z: one upstream request per listRefunds / listPunishments call, each gated. */
   readonly listRefundsMetering = 'per_request' as const;
   readonly listPunishmentsMetering = 'per_request' as const;
@@ -608,6 +626,7 @@ export class TaobaoUnionAdapter implements UnionAdapter {
       );
     }
     this.#credentials = options.credentials;
+    this.#siteSession = options.siteSession;
     this.#transport = options.transport;
     this.#clock = options.clock;
     this.#endpoint = options.endpoint;
@@ -647,7 +666,8 @@ export class TaobaoUnionAdapter implements UnionAdapter {
    * for the user's access token (user-oauth.ts; refused → invalid_identity), ② publisher.info.save
    * with session = that token, inviter_code, info_type=1 gives data.relation_id; ③ without one
    * (duplicate filing) publisher.info.get with the same session gives the one common-scene id,
-   * returned marked fromDuplicateLookup (补丁 3: the caller accepts it only against its own history);
+   * returned marked fromDuplicateLookup (补丁 3: the caller accepts it only against its own history,
+   * or accountVerified, B1-04zzzzt: #duplicate);
    * ④ neither → a flat warning and upstream_misconfigured (no made-up relation id). The token lives
    * only in this call: no archive context on any of these requests, never logged, returned or
    * thrown; personal fields of the answers (taobao_user_nick, account_name, …) are not read.
@@ -736,7 +756,7 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     // accepts it only against its own history (the same path as an id read back below).
     if (savedId !== null && !saveIsDuplicate(saved.body)) return { relationId: savedId };
     await filing?.settled('duplicate');
-    if (savedId !== null) return { relationId: savedId, fromDuplicateLookup: true };
+    if (savedId !== null) return this.#duplicate(savedId, req, ctx);
     const queried = await this.#publisherCall(
       TAOBAO_PUBLISHER_GET,
       TAOBAO_PUBLISHER_GET_ENVELOPE,
@@ -750,11 +770,74 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     const found = queriedRelationId(queried.body);
     // 补丁 3 (D10-2826 ①): whose filing the read-back id is cannot be told from the answer; it is
     // marked so the bindings use case accepts it only against its own binding history.
-    if (found.kind === 'found') return { relationId: found.relationId, fromDuplicateLookup: true };
+    if (found.kind === 'found') return this.#duplicate(found.relationId, req, ctx);
     throw this.#bindMisconfigured(
       TAOBAO_PUBLISHER_GET,
       found.kind === 'ambiguous' ? 'relation_id_ambiguous' : 'relation_id_missing',
     );
+  }
+
+  /**
+   * B1-04zzzzt (BR-ATTR-05): a duplicate filing's id, with accountVerified when the union account's
+   * own authorization finds exactly that id among its channels (publisher.info.get asked for that
+   * relation_id; an id is unique within one union account). Anything else, a failure included,
+   * leaves it unverified: the caller then goes by its own binding history as before.
+   */
+  async #duplicate(relationId: string, req: BindReq, ctx: CallCtx): Promise<BindResult> {
+    const unverified: BindResult = { relationId, fromDuplicateLookup: true };
+    const unionAccountId = req.unionAccountId;
+    if (this.#siteSession === undefined || unionAccountId === undefined) return unverified;
+    const failed = (code: string): BindResult => {
+      this.#warn?.({ method: TAOBAO_PUBLISHER_GET, code });
+      return unverified;
+    };
+    // Its own limit: a check that hangs must not use up the whole filing's time.
+    const limit = new AbortController();
+    const timer = new AbortController();
+    const expired = this.#scheduler.sleep(TAOBAO_OWNER_CHECK_LIMIT_MS, timer.signal).then(
+      () => 'relation_owner_check_failed',
+      () => 'relation_owner_check_failed',
+    );
+    const signal =
+      ctx.signal === undefined ? limit.signal : AbortSignal.any([ctx.signal, limit.signal]);
+    try {
+      const code = await Promise.race([
+        this.#ownerCheck(relationId, { appId: ctx.appId, unionAccountId }, signal),
+        expired,
+      ]);
+      return code === null ? { ...unverified, accountVerified: true } : failed(code);
+    } catch {
+      return failed('relation_owner_check_failed');
+    } finally {
+      timer.abort();
+      limit.abort();
+    }
+  }
+
+  /** null when the account's own channels hold exactly `relationId`, else the warning code. */
+  async #ownerCheck(
+    relationId: string,
+    account: { readonly appId: string; readonly unionAccountId: string },
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const session = (await this.#siteSession?.(account)) ?? '';
+    if (session === '') return 'site_session_missing';
+    signal.throwIfAborted();
+    const response = await this.#send(
+      TAOBAO_PUBLISHER_GET,
+      {
+        session,
+        info_type: TAOBAO_PUBLISHER_INFO_TYPE,
+        relation_app: TAOBAO_PUBLISHER_RELATION_APP,
+        relation_id: relationId,
+      },
+      { envelope: TAOBAO_PUBLISHER_GET_ENVELOPE, signal },
+    );
+    unwrapTaobaoResponse(TAOBAO_PUBLISHER_GET, TAOBAO_PUBLISHER_GET_ENVELOPE, response);
+    const owned = queriedRelationId(response.body);
+    return owned.kind === 'found' && owned.relationId === relationId
+      ? null
+      : 'relation_owner_unconfirmed';
   }
 
   /**
@@ -1599,12 +1682,17 @@ export class TaobaoUnionAdapter implements UnionAdapter {
       serviceFeeBp,
     };
     const rows = ourRows(page.rows, adzones, this.#orderWarn);
+    // B1-04zzzzt: a caller asking for scene 1 by name fetches scene 2 as well (orderScenes).
+    const reported = (order: UnionOrder): UnionOrder =>
+      opt?.orderScene === 1 && (order.attr_params?.relation_id ?? null) === null
+        ? Object.freeze({ ...order, relation_unreported: true as const })
+        : order;
     if (ctx?.rowErrors === 'collect') {
       return {
         ...collectOrderRows(
           rows,
           meta.rawPayloadId,
-          (row) => requireTaobaoSlotOrder(row, meta, this.#orderWarn),
+          (row) => reported(requireTaobaoSlotOrder(row, meta, this.#orderWarn)),
           (row) => taobaoRowIdentity(row, meta.like),
         ),
         nextCursor: nextTaobaoOrderCursor(plan, page),
@@ -1613,7 +1701,7 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     const items: UnionOrder[] = [];
     for (const row of rows) {
       const order = mapTaobaoSlotOrder(row, meta, this.#orderWarn);
-      if (order !== null) items.push(order);
+      if (order !== null) items.push(reported(order));
     }
     return { items, nextCursor: nextTaobaoOrderCursor(plan, page) };
   }

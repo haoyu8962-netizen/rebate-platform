@@ -100,6 +100,7 @@ export type UnionBindingExchangeResult =
       readonly relationId: string;
       /** 补丁 3 ①: read back after a duplicate filing; accepted only against binding history. */
       readonly fromDuplicateLookup?: true;
+      /** B1-04zzzzt: the id is the union account's own (BindResult.accountVerified). */
       readonly accountVerified?: true;
     }
   | { readonly kind: 'credential_invalid' };
@@ -193,7 +194,12 @@ export class UnionBindingExchanger {
         throw new Error('linking: the channel filing returned no relation id');
       }
       return result.fromDuplicateLookup === true
-        ? { kind: 'bound', relationId: result.relationId, fromDuplicateLookup: true }
+        ? {
+            kind: 'bound',
+            relationId: result.relationId,
+            fromDuplicateLookup: true,
+            ...(result.accountVerified === true ? { accountVerified: true } : {}),
+          }
         : { kind: 'bound', relationId: result.relationId };
     } catch (error) {
       // r5 (D10-2972): a duplicate filing whose read-back failed goes up as it is (the flag kept).

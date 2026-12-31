@@ -3,10 +3,11 @@
 // - 请求：queryType 由 OrderQueryOpt.timeBasis 定（update 4 默认 / pay 2 / settle 3 / create 1）；
 //   startTime / endTime 是北京时间「YYYY-MM-DD HH:MM:SS」（由 TimeWindow 换算：from 向下、to 向上取整到秒，
 //   与注入时钟无关），窗口 > 3 小时按 3 小时顺序切窗；每窗首页不带 positionIndex，续页原样带上一页的
-//   position_index 并带 jumpType=1（B1-04zz，02 §7.1），直到 has_next 不为 true；pageSize 100，orderScene 1。
+//   position_index 并带 jumpType=1（B1-04zz，02 §7.1），直到 has_next 不为 true；pageSize 100；orderScene 由
+//   OrderQueryOpt.orderScene 定（缺省 1；订单同步按 TAOBAO_ORDER_SCENES 先 2 后 1，B1-04zzzzt）。
 //   每个上游请求经 CallCtx.gateUpstream 各取一个配额（per_request）。
-// - 一次 listOrders 取一个上游页；nextCursor 是不透明串，承载查询口径、整个窗口、当前窗起点与
-//   position_index。游标与本次的口径或窗口不符 → invalid_dto（不按游标里的窗口去查）。
+// - 一次 listOrders 取一个上游页；nextCursor 是不透明串，承载查询口径、场景、整个窗口、当前窗起点与
+//   position_index。游标与本次的口径、场景或窗口不符 → invalid_dto（不按游标里的窗口去查）。
 // - has_next 为 true 但 position_index 缺失 / 空串 / 与本次所带相同 → upstream_unavailable（不得不带位点
 //   重拉首页，也不得原地打转）。
 // - 推广位过滤：只留 adzone_id 属于 TaobaoOrderSlotReader 给出的推广位（mm_ 形式取最后一段、纯数字取其本身，
@@ -71,6 +72,7 @@ import {
   UnionError,
   type CallCtx,
   type OrderQueryOpt,
+  type OrderScene,
   type TaobaoOrderFields,
   type TimeWindow,
   type UnionOrder,
@@ -123,7 +125,13 @@ export interface TaobaoOrderWarning {
 export const TAOBAO_ORDER_PATH = '/api/tb-service/get-order-details';
 export const TAOBAO_ORDER_VERSION = 'v1.0.0';
 export const TAOBAO_ORDER_PAGE_SIZE = 100;
-export const TAOBAO_ORDER_SCENE = 1;
+/** orderScene without OrderQueryOpt.orderScene. */
+export const TAOBAO_ORDER_SCENE: OrderScene = 1;
+/**
+ * B1-04zzzzt: the order sync fetches a window as channel orders first (the only rows with
+ * relation_id), then as every order (those without a channel are only there).
+ */
+export const TAOBAO_ORDER_SCENES: readonly OrderScene[] = Object.freeze([2, 1] as const);
 /** 续页的翻页方向：沿上一页 position_index 往后（大淘客文档）。 */
 export const TAOBAO_ORDER_JUMP_TYPE = 1;
 /** 大淘客单次查询的时间跨度上限：3 小时。 */
@@ -214,6 +222,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /** One upstream request: the sub-window [subStart, subEnd] and the position to continue from. */
 export interface TaobaoOrderPlan {
   readonly queryType: number;
+  readonly orderScene: OrderScene;
   /** Whole window in Unix seconds (from floored, to ceiled). */
   readonly start: number;
   readonly end: number;
@@ -228,6 +237,12 @@ function queryTypeOf(basis: unknown): number {
   const queryType = typeof basis === 'string' && Object.hasOwn(QUERY_TYPES, basis);
   if (!queryType) throw invalid('unknown timeBasis');
   return QUERY_TYPES[basis as string]!;
+}
+
+function orderSceneOf(scene: unknown): OrderScene {
+  if (scene === undefined) return TAOBAO_ORDER_SCENE;
+  if (scene !== 1 && scene !== 2) throw invalid('unknown orderScene');
+  return scene;
 }
 
 /** Seconds of the window: validated on the millisecond values, then rounded outward. */
@@ -249,14 +264,16 @@ function subEndOf(subStart: number, end: number): number {
 }
 
 /*
- * 游标编码（不透明，调用方原样回传）：`tbo1.<queryType>.<start>.<end>.<subStart>.<position>`，
+ * 游标编码（不透明，调用方原样回传）：`tbo<orderScene>.<queryType>.<start>.<end>.<subStart>.<position>`，
  * start / end 是整个窗口（秒），subStart 是当前窗起点，position 是 position_index 的 base64url
- * （空 = 该窗首页）。格式不对、口径或窗口与本次调用不符、subStart 不在切窗网格上 → invalid_dto。
+ * （空 = 该窗首页）。格式不对、口径、场景或窗口与本次调用不符、subStart 不在切窗网格上 → invalid_dto。
  */
 const CURSOR =
-  /^tbo1\.([1-4])\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.([A-Za-z0-9_-]*)$/;
+  /^tbo([12])\.([1-4])\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.([A-Za-z0-9_-]*)$/;
 
 export function taobaoOrderCursor(plan: {
+  /** Omitted = 1. */
+  readonly orderScene?: OrderScene;
   readonly queryType: number;
   readonly start: number;
   readonly end: number;
@@ -265,7 +282,8 @@ export function taobaoOrderCursor(plan: {
 }): string {
   const position =
     plan.position === null ? '' : Buffer.from(plan.position, 'utf8').toString('base64url');
-  return `tbo1.${plan.queryType}.${plan.start}.${plan.end}.${plan.subStart}.${position}`;
+  const scene = plan.orderScene ?? TAOBAO_ORDER_SCENE;
+  return `tbo${scene}.${plan.queryType}.${plan.start}.${plan.end}.${plan.subStart}.${position}`;
 }
 
 function cursorPosition(encoded: string): string | null {
@@ -281,18 +299,28 @@ function cursorPosition(encoded: string): string | null {
 /** The request this listOrders call makes; every check here precedes slots, credentials, I/O. */
 export function planTaobaoOrders(win: TimeWindow, opt: OrderQueryOpt): TaobaoOrderPlan {
   const queryType = queryTypeOf(opt?.timeBasis);
+  const orderScene = orderSceneOf(opt?.orderScene);
   const { start, end } = windowSeconds(win);
   const cursor: unknown = opt?.cursor;
   if (cursor === undefined) {
-    return { queryType, start, end, subStart: start, subEnd: subEndOf(start, end), position: null };
+    return {
+      queryType,
+      orderScene,
+      start,
+      end,
+      subStart: start,
+      subEnd: subEndOf(start, end),
+      position: null,
+    };
   }
   const match = typeof cursor === 'string' ? CURSOR.exec(cursor) : null;
   if (match === null) throw invalid('cursor is not a taobao order cursor');
-  if (Number(match[1]) !== queryType) throw invalid('cursor belongs to another timeBasis');
-  if (Number(match[2]) !== start || Number(match[3]) !== end) {
+  if (Number(match[1]) !== orderScene) throw invalid('cursor belongs to another orderScene');
+  if (Number(match[2]) !== queryType) throw invalid('cursor belongs to another timeBasis');
+  if (Number(match[3]) !== start || Number(match[4]) !== end) {
     throw invalid('cursor belongs to another time window');
   }
-  const subStart = Number(match[4]);
+  const subStart = Number(match[5]);
   if (
     subStart < start ||
     subStart >= end ||
@@ -302,11 +330,12 @@ export function planTaobaoOrders(win: TimeWindow, opt: OrderQueryOpt): TaobaoOrd
   }
   return {
     queryType,
+    orderScene,
     start,
     end,
     subStart,
     subEnd: subEndOf(subStart, end),
-    position: cursorPosition(match[5]!),
+    position: cursorPosition(match[6]!),
   };
 }
 
@@ -345,7 +374,7 @@ export function taobaoOrderParameters(
     startTime: beijingText(plan.subStart),
     endTime: beijingText(plan.subEnd),
     pageSize: TAOBAO_ORDER_PAGE_SIZE,
-    orderScene: TAOBAO_ORDER_SCENE,
+    orderScene: plan.orderScene,
     ...(plan.position === null
       ? {}
       : { positionIndex: plan.position, jumpType: TAOBAO_ORDER_JUMP_TYPE }),
