@@ -93,13 +93,13 @@ async function trustOnly(f: Setup, origins: readonly string[]) {
   f.clock.advanceMs(120 * SECOND);
 }
 
-it('[AC-F1-18a#21] 名单里去掉 h5_base_url 的来源后，跳它的专题页 banner 新保存、旧草稿立即发布与定时发布都 20001 并指到该条目的跳转，库与日志不变、不留定时与到点任务；跳仍在名单里的来源可存可发布', async () => {
+it('[AC-F1-18a#21] 名单缩成只剩 h5_base_url 的来源后，跳已移出的第二个来源的专题页 banner 新保存、旧草稿立即发布与定时发布都 20001 并指到该条目的跳转，库与日志不变、不留定时与到点任务，页面仍未发布；跳 h5_base_url 的来源可存可发布', async () => {
   const f = await setup(h, [H5_ORIGIN, TOPICS_ORIGIN]);
-  const removed = targetCase('h5_base_url 的来源', web(`${H5_ORIGIN}/topic/autumn`));
+  const removed = targetCase('已移出名单的第二个来源', web(`${TOPICS_ORIGIN}/autumn`));
   const draft = await save(f, PAGE, 0, removed.sections);
   expect(draft).toMatchObject({ version: 1, status: 'draft' });
 
-  await trustOnly(f, [TOPICS_ORIGIN]);
+  await trustOnly(f, [H5_ORIGIN]);
   const before = await snapshot(h, f.appId);
   const body = { version: 1, gray_percent: 100, expected_revision: 1 };
   const publish_at = new Date(f.clock.now().getTime() + HOUR).toISOString();
@@ -121,6 +121,6 @@ it('[AC-F1-18a#21] 名单里去掉 h5_base_url 的来源后，跳它的专题页
     scheduled: null,
   });
 
-  const kept = targetCase('仍在名单里的来源', web(`${TOPICS_ORIGIN}/autumn`));
+  const kept = targetCase('h5_base_url 的来源', web(`${H5_ORIGIN}/topic/autumn`));
   await accepted(f, PAGE, 1, kept.sections);
 });
