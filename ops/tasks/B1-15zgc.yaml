@@ -1,0 +1,40 @@
+id: B1-15zgc
+repo: rebate-platform
+title: 'B1-15zgc：邀请海报出图队列与接入——worker 处理 poster 队列，按「模板版本 + 内容哈希」缓存；GET /v1/invites/me 的 poster_url 命中直接返回，未命中限时等 3 秒，其余为 null'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 B1-15zg 行、02「海报出图」）。
+# 接口侧：事务结束后才读启用中的背景图、线上字典五句文案并算内容哈希；没有背景图、不可邀请、未成年、分享域名缺失都为 null 且不发任务；任何失败都不影响接口其他字段。
+# 内容哈希字段写死：app_id、背景图摘要、landing_url、邀请码、五句文案。结果缓存 30 天；占位 60 秒与失败标记 300 秒是同一个键；3 秒等待。都是工程默认值。
+# worker：在现有 ContentWorkerModule 追加处理器，不新建模块；画图库 canvaskit-wasm 只在处理 poster 任务时动态加载。确定性失败记日志、写失败标记、正常结束；其他错误交队列重试。
+#   先后重复不再出图；并发重复时结果地址相同。媒体存储加读能力（现有只写接口不变）。
+# 观察项：渲染同步阻塞 worker 事件循环约 0.15 秒一张，首次出图后常驻内存约增 150 MB 以上（本机试画的数，服务器没测）。
+# 任务数据带邀请码与落地链接，在队列表按现有保留期保留（未执行 14 天、完成后 7 天）；日志不带。
+# 不做：改契约与 H5、商品分享海报、对象存储适配器（B1-30b）、预先出图、写代码降并发（用现有环境变量）。
+# 已知：测试环境与生产没有对象存储适配器，暂时出不了图；iOS 只接受分享域名或可信来源下的海报地址；安卓主干没有原生预览与系统分享。都不挡开发，挡启用。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。couli#226 合入并更新 SPEC_REF 后，refs_hash 要重算。
+refs: [BR-INV-18, BR-INV-19, BR-TEXT-12, BR-ID-33]
+refs_hash:
+  BR-INV-18: 43f04e4d0951
+  BR-INV-19: ae0ccc6cc588
+  BR-TEXT-12: 98094e9d2f49
+  BR-ID-33: c076ad3517fa
+deps: [B1-15zg, B1-15zgb, B1-11j]
+paths:
+  - 'apps/api/src/modules/platform/media/**'
+  - 'apps/api/src/modules/content/**'
+  - 'apps/api/src/modules/growth/application/{my-invite,my-invite.test}.ts'
+  - 'apps/api/src/app.module.ts'
+test_paths:
+  - 'test/spec/content/poster-jobs/**' # 新目录
+  - 'test/spec/growth/invites-me-poster/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/poster-jobs/**'
+  - 'test/spec/growth/invites-me-poster/**'
+  - 'test/spec/growth/invites-me/**'
+  - 'test/spec/content/pages-schedule/**'
+  - 'test/spec/platform/media/**'
+status: todo
+pr: null

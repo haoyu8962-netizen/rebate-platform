@@ -1,0 +1,30 @@
+id: B1-15zga
+repo: rebate-platform
+title: 'B1-15zga：依赖：apps/api 加画图库 canvaskit-wasm 0.42.0（精确版本），供邀请海报服务端出图；只改 dependencies 与锁文件，附第三方组件声明'
+type: deps
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 B1-15zg 行）。
+# 选型（统筹者 2026-12-31 裁定）：npm 层面只增 canvaskit-wasm 与 @webgpu/types 0.1.21，都是 BSD-3-Clause、发布满 7 天；无平台二进制、无安装脚本。
+#   使用方入口必须是 canvaskit-wasm/full，默认入口没有 JPEG 编码。0.43.1 未满 7 天，不取。二维码用已有的 qrcode 1.5.4。
+# 落选：原选型 @napi-rs/canvas 含 MPL-2.0 组件（cssparser、selectors）且去不掉；pureimage 内存过高（两个字体加载后约 431 MB）。
+# 编译进 wasm 的组件：没有查到只能按 GPL / LGPL / AGPL / MPL 使用的。已认可范围内：BSD-3-Clause、MIT、Apache-2.0。
+# 新认可六种宽松许可证，只用于本依赖（照 B1-30 注释里 BlueOak-1.0.0 的编排裁定先例，事后向负责人报告）：
+#   FTL（FreeType，双许可证取 FTL）、Unicode-3.0（ICU）、IJG（libjpeg-turbo）、libpng-2.0（libpng）、
+#   Zlib（zlib、libjpeg-turbo 的 SIMD 部分）、SIL OFL 1.1（内嵌 Noto Mono 字体）。
+# 一并认可：libc++ / compiler-rt 的 Apache-2.0 加 LLVM 例外（原文本次未逐字核对）；ICU、FreeType 许可证文件随附的宽松条款（BSD 类、MIT 类、X Window 类、公有领域）。
+# 停止条件：出现 GPL / LGPL / AGPL / MPL、上述以外的新许可证或查不清的组件，停下报告。
+# 包内不带第三方声明，所以加 apps/api/THIRD_PARTY_NOTICES.md，逐个组件写许可证标识、出处与署名（不抄全文）；升级该包时一并更新。
+# 验收含：测试机 linux-x64 验证镜像里实际加载并出一张图；锁文件只增两个包；体积约 25 MB。
+# 不改 scripts、不改 pnpm-workspace.yaml。安装由主会话在沙箱外执行。实现见 B1-15zgb、B1-15zgc。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'apps/api/package.json'
+  - 'apps/api/THIRD_PARTY_NOTICES.md'
+  - 'pnpm-lock.yaml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
+pr: null
