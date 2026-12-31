@@ -1,5 +1,10 @@
 import type { JudgementLists } from '../../application/judgement.ts';
-import type { ChannelBillLine, QueryResult, TransferResult } from '../../domain/channel-result.ts';
+import type {
+  BalanceResult,
+  ChannelBillLine,
+  QueryResult,
+  TransferResult,
+} from '../../domain/channel-result.ts';
 
 export type PayoutChannelName = 'alipay' | 'bank_card' | 'wechat';
 
@@ -32,4 +37,6 @@ export interface PayoutChannel {
    * without it has no bill: the reconciliation treats that as unavailable too.
    */
   billDetails?(appId: string, billDate: string): Promise<readonly ChannelBillLine[]>;
+  /** B2-06n (BR-WDR-18): the payer account's available balance; one request, never a retry. */
+  availableBalance?(): Promise<BalanceResult>;
 }

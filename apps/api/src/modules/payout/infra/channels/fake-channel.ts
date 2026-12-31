@@ -2,10 +2,12 @@
 // credentials). It never touches the network, records every call, judges scripted responses with
 // the same lists as the real adapter and answers unknown whenever the script has nothing to say
 // (fail closed: no scripted success is ever repeated).
+import { SystemClock, type Clock } from '../../../platform/index.ts';
 import { judgeQuery, judgeTransfer, type JudgementLists } from '../../application/judgement.ts';
 import {
   PayoutBillUnavailableError,
   PayoutModeMustBeDryRunError,
+  type BalanceResult,
   type ChannelBillLine,
   type ChannelRaw,
   type QueryResult,
@@ -34,6 +36,10 @@ export interface FakeChannelOptions {
   lists: JudgementLists;
   script: Readonly<Record<string, { transfer?: readonly FakeStep[]; query?: readonly FakeStep[] }>>;
   bills?: FakeBills;
+  /** B2-06n: the payer balance answered (default ¥100,000). */
+  balanceFen?: bigint;
+  /** B2-06n: t_W of the answered balance (default the system clock). */
+  clock?: Clock;
 }
 
 export type FakeCall =
@@ -41,6 +47,8 @@ export type FakeCall =
   | { kind: 'query'; outBizNo: string }
   | { kind: 'bill'; appId: string; billDate: string };
 
+/** ¥100,000: enough for a test environment's withdrawals. */
+const DEFAULT_BALANCE_FEN = 10_000_000n;
 const NO_SCRIPT: ChannelRaw = { code: 'FAKE_NO_SCRIPT' };
 
 export class FakeChannel implements PayoutChannel {
@@ -48,12 +56,16 @@ export class FakeChannel implements PayoutChannel {
   private readonly log: FakeCall[] = [];
   private readonly lists: JudgementLists;
   private readonly bills: FakeBills;
+  private readonly balanceFen: bigint;
+  private readonly clock: Clock;
   private readonly queues = new Map<string, { transfer: FakeStep[]; query: FakeStep[] }>();
 
   constructor(options: FakeChannelOptions) {
     if (options.mode !== 'dry_run') throw new PayoutModeMustBeDryRunError();
     this.lists = options.lists;
     this.bills = options.bills ?? {};
+    this.balanceFen = options.balanceFen ?? DEFAULT_BALANCE_FEN;
+    this.clock = options.clock ?? new SystemClock();
     this.calls = this.log;
     for (const [outBizNo, steps] of Object.entries(options.script)) {
       this.queues.set(outBizNo, {
@@ -97,6 +109,15 @@ export class FakeChannel implements PayoutChannel {
     if (step.channelOrderId !== undefined) result.channelOrderId = step.channelOrderId;
     if (result.kind === 'success' && step.paidAt !== undefined) result.paidAt = step.paidAt;
     return Promise.resolve(result);
+  }
+
+  /** B2-06n: the injected balance, as often as asked; no money is behind it. */
+  availableBalance(): Promise<BalanceResult> {
+    return Promise.resolve({
+      kind: 'ok',
+      availableFen: this.balanceFen,
+      measuredAt: this.clock.now(),
+    });
   }
 
   /**
