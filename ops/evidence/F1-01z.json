@@ -1,0 +1,135 @@
+{
+  "task": "F1-01z",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "9b4e9f3b8b3b506df88aef2b4397675ea1bac078",
+  "red_tests": [
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为 false 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为字符串 \"true\" 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为数字 1 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为 null 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 里没有 ui.grayscale 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；features 里没有 flags 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 是字符串 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 是 null 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；values 里没有 features 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；values 是空对象 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；app.getConfig 返回 90500 时不变灰，页面内容正常、没有未处理的错误",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#7] 值为 true 时变灰；桥没有声明 app.getConfig 时不变灰，也不调用它",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#8] 值为 true 时变灰；没有桥（App 外打开）时不变灰，页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#9] 值为 true 时变灰；app.getConfig 一直不返回时页面内容照常出现，不变灰",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#10] 第一次打开为 true 变灰，关闭后没有滤镜；值改成 false 再打开，不变灰",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#11] 第一次打开为 false 不变灰；值改成 true 再打开，变灰",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#12] 值为 true 时变灰；读取还没返回就关闭外壳，之后才返回 true，没有滤镜",
+    "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#13] App 页值为 true 时变灰；同样的桥下渲染分享中间页，不变灰，也不读 app.getConfig",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /find-order，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /ledger，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /messages，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /invite，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /rules，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /help，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /notice，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /agreement，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /earnings，整页变灰且页面内容正常",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#2] 开关为 true：外壳容器内与容器外（弹层所在的 body 下）的纯红色块，截图里都是灰色；关闭外壳后恢复红色",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#3] 开关为 true：长页面滚动后打开 Sheet，面板贴住视口底边、遮罩铺满视口，整页仍是灰的",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#4] 开关为 true：从 /rules 换到 /help 仍是灰的，换路由不再调 app.getConfig",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#5] 开关为 true：在 /rules 收到 auth.changed（先退出、再登录），仍是灰的",
+    "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#5] 开关为 true：在 /ledger 收到 auth.changed（先退出、再登录），仍是灰的"
+  ],
+  "risk_note": "F1-01z（F-CFG-05，没有对应的 BR 条目，台账 refs 为空）。App 内 H5 的外壳挂载时经桥 app.getConfig 读一次 features.flags 的 ui.grayscale，只有布尔 true 才在根元素上加置灰滤镜，app 入口的所有路由和弹层一起变灰；读取失败、没有该键、值不是 true、没有桥或桥没有声明该方法时保持彩色；卸载后迟到的结果作废。不订阅 app.resume 与 page.visible，配置更新后重新打开页面才按新值显示。分享中间页等其他入口不受影响。后台配置中心「首页置灰」的说明同步写明作用范围。改了 app-shell.tsx、index.css、config-center.ts 和两个源码旁单测，没有改契约、服务端、三端、金额、分录与订单归属。规划依据在规划 PR couli#226，整理本文件时尚未合入规划主干，spec_ref 里还没有这次的范围回写。主会话（Claude Fable 5.2）统筹，实现由 Claude Opus 5.6 子代理写。实际运行过的：规则测试提交 9b4e9f3b8 上的先红运行 red/2（见 runs，两个新文件 32 条全红，类型检查通过）。实现提交 b2f41f3fd（除本证据文件外的分支头）在测试机上：指定目录的非浏览器冻结用例 22 个文件 100 条全绿，跑过两次（tests/1、tests/2）；相关用例 540 个文件 2908 条全绿（related/1）。浏览器整套没有取得为绿的本地结果：同一提交跑了 6 轮（browser/1 至 browser/6，每轮 71 个文件），每轮退出码都是 1，都因 Chromium 页面崩溃或浏览器连接断开而中断，没有断言失败，但每轮都有用例没跑完。中断时正在跑的文件是 admin-motion/reduced-motion、h5-grayscale/grayscale-off（第 2、3 两轮，本任务自己的规则测试，18 条里跑过 8 条）、admin-motion/dashboard-hover、admin-adjustment-recheck-read/pages、admin-recon/pages。本任务 32 条规则测试在第 1、4、6 轮全部通过；第 5 轮 grayscale-off 没有跑到，grayscale-on 的 14 条六轮都通过。没有本改动的其他任务留存的 10 轮整套记录里 8 轮同样中断、1 轮有一条用例超时失败、1 轮全绿，所以中断不是本改动才有，但没有查明原因，也没有排除本改动影响中断的频率。浏览器整套是否全绿以 PR 的必过检查为准。真实浏览器自查：桌面 Chrome 159 无头，开发服务器，本地假接口与假桥。后台说明文字、版式、保存请求正常，1280 与 1440 两个宽度；H5 的 /help、/invite、/find-order 在 375、1280、1440 三个宽度下，返回 true 时 42 张置灰截图（含弹层、遮罩、吸底按钮、图片）彩色像素为 0，与彩色版相比没有元素移位；false、字符串 true、缺键、没有 features、抛错、拒绝、错误码、没有声明方法、没有桥时都没有置灰。发现一条极轻现象，未改：滚过头回弹时露出的空白区没有变灰（RGB 最大差 3），停稳后全灰。体积是本机构建的数，不是测试机或 CI 的：对主干 0d1843c65 与本分支各构建一次，每条路由入口增加 116 至 128 字节，最大的 pages/earnings/index.ts 为 147446 字节，距上限 148480 字节余 1034 字节。类型检查只用临时 tsconfig 对 apps/h5 与 apps/admin 的 src 跑过，0 错误。体积与这次类型检查只有主会话的记录，没有留存原始日志。没有验证的：iOS、安卓、鸿蒙 WebView 真容器走查（根元素滤镜对固定定位、弹层、键盘、长列表的影响，真桥能否读到新值），台账要求合并前三端各走查一遍；其余 6 条路由、深色模式、生产构建产物没有在浏览器里看；后台开启后 H5 读到新值的整条链路；Gemini 把关没有做；仓库正式的 tsc -b、整套 pnpm verify 与长跑没有跑，留给 PR 的必过检查。遗留的非阻断意见两条，都没有改：开发环境 StrictMode 下外壳会读两次配置，若第一次为 true、第二次失败，页面保持彩色，生产构建不触发；规则测试没有卡住「只读一次」，读取次数由源码旁单测 u1、u5、u8 检查。",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "9b4e9f3b8b3b506df88aef2b4397675ea1bac078",
+      "tree": "81272605482d0b17f6ca11e0f7b4029f18ef925f",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T04:25:19Z",
+      "finished_at": "2026-12-31T04:28:38Z",
+      "red_tests": [
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为 false 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为字符串 \"true\" 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为数字 1 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；值为 null 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 里没有 ui.grayscale 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；features 里没有 flags 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 是字符串 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；flags 是 null 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；values 里没有 features 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；values 是空对象 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#6] 值为 true 时变灰；app.getConfig 返回 90500 时不变灰，页面内容正常、没有未处理的错误",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#7] 值为 true 时变灰；桥没有声明 app.getConfig 时不变灰，也不调用它",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#8] 值为 true 时变灰；没有桥（App 外打开）时不变灰，页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#9] 值为 true 时变灰；app.getConfig 一直不返回时页面内容照常出现，不变灰",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#10] 第一次打开为 true 变灰，关闭后没有滤镜；值改成 false 再打开，不变灰",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#11] 第一次打开为 false 不变灰；值改成 true 再打开，变灰",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#12] 值为 true 时变灰；读取还没返回就关闭外壳，之后才返回 true，没有滤镜",
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts > [AC-F1-01z#13] App 页值为 true 时变灰；同样的桥下渲染分享中间页，不变灰，也不读 app.getConfig",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /find-order，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /ledger，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /messages，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /invite，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /rules，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /help，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /notice，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /agreement，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#1] 开关为 true：打开契约 h5 路由 /earnings，整页变灰且页面内容正常",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#2] 开关为 true：外壳容器内与容器外（弹层所在的 body 下）的纯红色块，截图里都是灰色；关闭外壳后恢复红色",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#3] 开关为 true：长页面滚动后打开 Sheet，面板贴住视口底边、遮罩铺满视口，整页仍是灰的",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#4] 开关为 true：从 /rules 换到 /help 仍是灰的，换路由不再调 app.getConfig",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#5] 开关为 true：在 /rules 收到 auth.changed（先退出、再登录），仍是灰的",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts > [AC-F1-01z#5] 开关为 true：在 /ledger 收到 auth.changed（先退出、再登录），仍是灰的"
+      ],
+      "expected": [
+        "test/spec/frontend/h5-grayscale/grayscale-off.browser.test.ts",
+        "test/spec/frontend/h5-grayscale/grayscale-on.browser.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-browser.json",
+          "sha256": "48ead54565e8fe36742d76a2cec6a01ee61a14a8d313802a0efa7a22dcd342f7"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "general",
+      "round": 1,
+      "note": "tools/agent/codex-run.sh review（general 表单，推理强度 low，新的只读会话，全面审，评审方没有运行测试）。共 1 轮，在常规上限内，没有追加轮。第 1 轮，评审头 b2f41f3fd（除本证据文件外的分支头）：pass，没有 S0 / S1，1 条 S2 不阻断：开发环境 StrictMode 下外壳会读两次配置，若第一次为 true、第二次失败，页面保持彩色，生产构建不触发。主会话决定不改：只在开发环境出现，不为它加缓存。general 表单没有资金清单项，评审输出的 checklist 为空，本改动不涉及资金与订单归属。评审之后只加了本证据文件。"
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "规则测试由独立 Claude（claude-opus-5-6）经 tools/agent/claude-run.sh 分 2 次写成，没有 shell，没有看过实现。第 1 次的提交 1b160f903 先红通过，但类型检查失败（grayscale-kit.ts 一处 TS2345，red/1 退出码 1），没有送评审；第 2 次只修这一处，提交 9b4e9f3b8，先红与类型检查都通过（red/2）。Codex 经 tools/agent/codex-run.sh 评审（spec-test，推理强度 low，只读，没有运行测试）共 1 轮，没有追加轮，评审头 9b4e9f3b8：pass，没有阻断意见；另记一条范围外的 S2：规则测试没有卡住「只读一次」，外壳每次挂载连读两次也能通过，未改，读取次数由源码旁单测 u1、u5、u8 检查。台账没有 modify_existing、renames、expected_values、red_exempt，没有需要逐项确认的条目。"
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "870e9149ebd1385b76b10b3d609026d68650fb3f",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
