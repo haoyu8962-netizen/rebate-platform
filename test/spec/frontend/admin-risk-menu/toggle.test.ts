@@ -1,21 +1,20 @@
 // @vitest-environment jsdom
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { BASE_URL, LIST, createServer, ok } from '../admin-risk-rules/fixtures.ts';
+import { BASE_URL, LIST, VERIFY, createServer } from '../admin-risk-rules/fixtures.ts';
 import {
   FLOW_TIMEOUT,
   action,
-  button,
   click,
+  confirmChange,
   enabled,
   loaded,
   settled,
-  verify,
 } from '../admin-risk-rules/helpers.ts';
 import { mountAt } from '../admin-route-status-param/helpers.ts';
 
 it(
-  '[AC-F1-10fb#4] 只持 config.risk 的普通账号从侧栏进入风控，能分别停用和启用规则',
+  '[AC-F1-10fb#4] 只持 config.risk 的普通账号从侧栏进入风控，停用和启用规则均确认即提交，不做二次验证',
   { timeout: FLOW_TIMEOUT },
   async () => {
     const server = createServer();
@@ -33,36 +32,30 @@ it(
     for (const [index, { rule, operation, status }] of changes.entries()) {
       const { rule_id: id, version } = rule;
       const path = `${LIST}/${id}/${operation}`;
-      // 旧替身默认强制校验动态码凭证，启停契约只要求 config.risk。
-      server.once('POST', path, () => {
-        rule.status = status;
-        rule.version = version + 1;
-        return ok(rule);
-      });
 
       enabled(operation === 'disable', id);
       const toggle = action(operation, id);
       expect(toggle.matches(':disabled, [aria-disabled="true"]')).toBe(false);
       await click(toggle);
       const confirmation = await screen.findByRole('dialog');
+      expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);
+      expect(server.requests('POST', VERIFY)).toHaveLength(0);
       expect(server.writes()).toHaveLength(index);
-      await click(button(confirmation, /确认/));
-
-      // 确认后可能直接提交，也可能先显示动态码弹窗。
-      const challenge = await waitFor(() => {
-        if (server.writes().length > index) return null;
-        return screen.getByRole('dialog', { name: /动态码/ });
-      });
-      if (challenge !== null) await verify(challenge);
-
+      await confirmChange(confirmation);
       await waitFor(() => enabled(status === 'enabled', id));
       await settled(server);
+      expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+      expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);
+      expect(server.requests('POST', VERIFY)).toHaveLength(0);
       expect(server.writes()).toHaveLength(index + 1);
-      expect(server.writes()[index]).toMatchObject({
+      const request = server.writes()[index]!;
+      expect(request).toMatchObject({
         method: 'POST',
         path,
         body: { expected_version: version },
       });
+      expect(request.headers.has('X-Step-Up-Token')).toBe(false);
+      expect(request.headers.has('Idempotency-Key')).toBe(false);
     }
   },
 );

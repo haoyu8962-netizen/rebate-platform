@@ -140,7 +140,7 @@ it('[AC-F1-10fa-BROWSER#1] 真实路由可见规则清单与全部字段，开�
   expect(server.requests('POST')).toEqual([]);
 });
 
-it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确认后才带各自凭据写入', async () => {
+it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都先确认再写入，全程不弹动态码、不带凭据', async () => {
   await page.viewport(1440, 1000);
   const { server } = await show();
   await expect
@@ -158,7 +158,7 @@ it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确�
       .poll(() => named.elements().length + toggle.elements().length, FIRST)
       .toBeGreaterThan(0);
     await named.or(toggle).click();
-    let modal = page.getByRole('dialog');
+    const modal = page.getByRole('dialog');
     await expect.element(modal, FIRST).toBeVisible();
     // Let the dialog's opening animation finish before clicking inside it: a click while the
     // box is still zooming in can land beside the moved button and be lost.
@@ -170,24 +170,21 @@ it('[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确�
       .not.toHaveClass(
         /(?:^|\s)ant-(?:zoom|fade|move|slide)\b|-(?:appear|enter|leave)(?:-|\s|$)|-motion\b|-motion-/,
       );
-    if (modal.getByLabelText('动态码', { exact: true }).elements().length === 0) {
-      await modal.getByRole('button', { name: /确认|验证并|继续/ }).click();
-    }
-    modal = page.getByRole('dialog', { name: '二次验证 · 动态码', exact: true });
-    await expect.element(modal, FIRST).toBeVisible();
+    const code = page.getByLabelText(/动态码/);
+    expect(code.elements()).toHaveLength(0);
     expect(server.writes()).toHaveLength(index);
-    expect(server.requests('POST', VERIFY)).toHaveLength(index);
-    await modal.getByLabelText('动态码', { exact: true }).fill('123456');
-    await modal.getByRole('button', { name: '验证并继续', exact: true }).click();
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
+    const name = operation === 'disable' ? '确认停用' : '确认启用';
+    await modal.getByRole('button', { name, exact: true }).click();
+    expect(code.elements()).toHaveLength(0);
+    expect(page.getByRole('dialog', { name: /二次验证|动态码/ }).elements()).toHaveLength(0);
     await expect.poll(() => server.writes().length, FIRST).toBe(index + 1);
     await expect.element(modal, FIRST).not.toBeInTheDocument();
     await expect.poll(() => server.pending, FIRST).toBe(0);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
     expect(server.writes()[index]!.body).toEqual({ expected_version: 7 + index });
   }
   expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);
-  expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([
-    'test-totp-1',
-    'test-totp-2',
-  ]);
+  expect(server.writes().every((request) => !request.headers.has('X-Step-Up-Token'))).toBe(true);
   expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);
 }, 40_000);
