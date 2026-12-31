@@ -111,6 +111,14 @@ export class ExportStoreUnavailableError extends Error {
   }
 }
 
+/** No time is left for a link: the caller answers as for an expired file. */
+export class ExportLinkExpiredError extends RangeError {
+  constructor() {
+    super('export expiresAt must be later than the current time');
+    this.name = 'ExportLinkExpiredError';
+  }
+}
+
 // app_id: contracts/openapi.yaml AppId (^[a-z0-9_]+$, 1..32); export_id: [A-Za-z0-9_-]{1,128}.
 const EXPORT_KEY = /^[a-z0-9_]{1,32}\/[A-Za-z0-9_-]{1,128}\.csv$/;
 // A copy key: `data-copies/<app_id>/<copy uuid>/<run>.zip` (B1-27h). Its first segment has a hyphen,
@@ -210,7 +218,7 @@ export class MemoryExportStore implements ExportStore {
         throw new TypeError('export expiresAt must be a valid Date');
       const ms = input.expiresAt.getTime();
       if (ms <= this.#clock.now().getTime()) {
-        throw new RangeError('export expiresAt must be later than the current time');
+        throw new ExportLinkExpiredError();
       }
       const url = `${this.#baseUrl}/${input.key}?expires=${ms}&signature=${this.#sign(input.key, ms)}`;
       this.#logger.debug({ event: 'export_store_signed', key: input.key }, 'export link signed');
@@ -345,7 +353,7 @@ class OssExportStore implements ExportStore {
     // Rounded down, and asked again around the signing: the link never outlives expiresAt.
     const secondsLeft = () => {
       const seconds = Math.floor((expiresAt.getTime() - this.#clock.now().getTime()) / 1000);
-      if (seconds < 1) throw new RangeError('export expiresAt must be later than the current time');
+      if (seconds < 1) throw new ExportLinkExpiredError();
       return seconds;
     };
     secondsLeft();
@@ -369,7 +377,7 @@ class OssExportStore implements ExportStore {
     try {
       return await request();
     } catch (error) {
-      if (error instanceof RangeError) throw error;
+      if (error instanceof ExportLinkExpiredError) throw error;
       throw new ExportStoreUnavailableError();
     }
   }
