@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { sendManual } from '../admin-step-up-tiers/unknown-manual.ts';
 import {
   ADMIN_ID,
   AT,
@@ -16,38 +17,20 @@ import {
   GRANTS,
   MANUAL,
   approvedRows,
-  confirm,
-  fillRows,
   main,
   notice,
-  open,
   paid,
   reply,
   rowsOf,
-  select,
   serverFor,
   settled,
-  verify,
   writes,
-  type Server,
-  type Withdrawal,
 } from '../admin-withdrawal-manual-paid/helpers.ts';
 import { BASE_URL } from '../admin-withdrawals/fixtures.ts';
 import { AFTER_ANSWERS, UNKNOWN_AT, dismissBanner, expectStoredMarker } from './helpers.ts';
 
 const ACCOUNT = accountOf('finance-jia', ADMIN_ID.first, GRANTS);
 const PAGE = 'withdrawals';
-
-async function send(server: Server, row: Withdrawal): Promise<HTMLElement> {
-  const before = writes(server).length;
-  await select([row]);
-  const dialog = await open();
-  await fillRows(dialog, [row]);
-  await confirm(server, dialog);
-  await verify();
-  await waitFor(() => expect(writes(server)).toHaveLength(before + 1));
-  return dialog;
-}
 
 // 主干上红在最后的三项存储断言，ManualPaid 卸载后丢掉 A 的断网回答，关闭旧提示后没有新标记。
 it('[AC-F1-08atb-MANUAL#1] 批量手动打款 A 提交在途时离页，返回关闭旧提示后 A 断网；另一张单 B 录入成功后仍保留 A 的结果未知标记', async () => {
@@ -67,7 +50,7 @@ it('[AC-F1-08atb-MANUAL#1] 批量手动打款 A 提交在途时离页，返回�
   server.once('POST', MANUAL, () => {
     throw new Error('连接中断，未收到旧提交回答');
   });
-  const earlier = await send(server, earlierRow);
+  const earlier = await sendManual(server, earlierRow);
   await notice('上次提交结果未知', earlier);
   expectStoredMarker(PAGE, AT);
   cleanup();
@@ -76,7 +59,7 @@ it('[AC-F1-08atb-MANUAL#1] 批量手动打款 A 提交在途时离页，返回�
 
   const pending = Promise.withResolvers<Response>();
   server.once('POST', MANUAL, () => pending.promise);
-  await send(server, firstRow);
+  await sendManual(server, firstRow);
   cleanup();
   await app.render(PAGE);
   await waitFor(() => expect(rowsOf(main(), secondRow.out_biz_no)).toHaveLength(1));
@@ -91,7 +74,7 @@ it('[AC-F1-08atb-MANUAL#1] 批量手动打款 A 提交在途时离页，返回�
 
   moveClock(AFTER_ANSWERS);
   server.once('POST', MANUAL, () => reply(server, paid([secondRow])));
-  const second = await send(server, secondRow);
+  const second = await sendManual(server, secondRow);
   await notice('已录入 1 张，跳过 0 张', second);
   await settled(server);
   expect(writes(server)).toHaveLength(3);

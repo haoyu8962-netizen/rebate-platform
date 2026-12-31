@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { expectUnknownManualAfterLeaving } from '../admin-step-up-tiers/leave-detail.ts';
 import {
   ADMIN_ID,
   AT,
@@ -18,19 +19,16 @@ import {
 import {
   BATCHES,
   EXECUTE,
-  MANUAL,
   MANUAL_ENTRY,
   NAME,
   NUMBER,
   TEXT,
   WID,
   approved,
-  fillEntry,
   main,
   networkDown,
   notice,
   openExecute,
-  openManual,
   serverFor,
   settled,
   submit,
@@ -123,13 +121,5 @@ it('[AC-F1-08atb-DETAIL#1] 详情页执行打款在途时离页，返回提现�
 
 // 主干上红在重新登录后的三项存储断言，详情的手动成功离页后忽略断网回答，旧提示关闭后没有新标记。
 it('[AC-F1-08atb-DETAIL#2] 详情页手动成功在途时离页，返回提现审核关闭旧提示后断网，重新登录显示该笔及断网时刻', async () => {
-  await expectUnknownAfterLeaving(
-    MANUAL,
-    async (server) => {
-      const dialog = await openManual(server);
-      await fillEntry(dialog);
-      return dialog;
-    },
-    NAME.manualSubmit,
-  );
+  await expectUnknownManualAfterLeaving(ACCOUNT, EARLIER);
 }, 180_000);
