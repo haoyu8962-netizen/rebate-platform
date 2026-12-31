@@ -11,7 +11,7 @@ refs_hash:
   BR-WDR-05: 6a923df9c54f
   BR-WDR-10: cc2b291be1fd
   BR-TEXT-08: b3178ff2da40
-  BR-ID-34: 5ad290aef9c7
+  BR-ID-34: 781dd24dcf8f
 deps: []
 paths:
   - 'apps/admin/src/pages/withdrawals/**'

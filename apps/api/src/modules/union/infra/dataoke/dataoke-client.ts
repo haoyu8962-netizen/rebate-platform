@@ -87,6 +87,8 @@ export interface DataokeRequestOptions {
    * DataokeUnwrapOptions.missingData). Absent: upstream_unavailable as before.
    */
   readonly missingData?: UnionErrorCode;
+  /** B1-38: `data` may be an array (see response.ts DataokeUnwrapOptions.arrayData). */
+  readonly arrayData?: true;
   /**
    * B1-04zzzzo: rides on the transport request as `archiveOmitParams` (business parameter names the
    * archiving transport leaves out of the stored request summary); never on the wire, and the
@@ -152,6 +154,7 @@ function unwrapOptions(options: DataokeRequestOptions): DataokeUnwrapOptions {
   return {
     ...(options.outerCodes === undefined ? {} : { outerCodes: options.outerCodes }),
     ...(options.missingData === undefined ? {} : { missingData: options.missingData }),
+    ...(options.arrayData === undefined ? {} : { arrayData: options.arrayData }),
   };
 }
 

@@ -8,7 +8,7 @@ type: impl
 refs: [BR-ATTR-27, BR-ATTR-10, BR-ATTR-13, BR-PRICE-12]
 refs_hash:
   BR-ATTR-27: 5c5056ba4e38
-  BR-ATTR-10: 502bad521da3
+  BR-ATTR-10: 09a07abc33fd
   BR-ATTR-13: 11733a77e52c
   BR-PRICE-12: 6aa98fc3ce46
 deps: [B1-05q, B1-04d, B1-06ze]

@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../App.tsx';
+import { reportsTexts } from '../texts/reports.ts';
 import { shellTexts } from '../texts/shell.ts';
 import { withdrawalsTexts } from '../texts/withdrawals.ts';
-import { UNCONNECTED_MENUS } from './menu-link.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -69,20 +69,16 @@ it('[AC-ADMUI-SH1-UNIT#2] 子页的面包屑里菜单那一级是链接，点它
   expect(within(crumbs).queryByRole('link')).toBeNull();
 });
 
-it.each([...UNCONNECTED_MENUS])(
-  '[AC-ADMUI-SH1-UNIT#3] 没接入的菜单 %s：侧栏标出，页面是占位',
-  async (id) => {
-    await mount(id);
-    const nav = screen.getByRole('navigation', { name: shellTexts.mainNavigation });
-    const marked = within(nav)
-      .getAllByRole('link')
-      .filter((link) => link.title === shellTexts.unconnected);
-    expect(marked.map((link) => link.getAttribute('href')?.slice(1)).sort()).toEqual(
-      [...UNCONNECTED_MENUS].sort(),
-    );
-    expect(screen.getByRole('main').textContent).toContain(shellTexts.pagePendingDescription);
-  },
-);
+it('[AC-ADMUI-SH1-UNIT#3] 菜单都已接入：侧栏没有未接入标记，报表打开的是页面而不是占位', async () => {
+  await mount('reports', undefined, ['user.lookup']);
+  const nav = screen.getByRole('navigation', { name: shellTexts.mainNavigation });
+  const links = within(nav).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toContain('/reports');
+  expect(links.filter((link) => link.title === shellTexts.unconnected)).toEqual([]);
+  const main = screen.getByRole('main');
+  expect(main.textContent).toContain(reportsTexts.notYet);
+  expect(main.textContent).not.toContain(shellTexts.pagePendingDescription);
+});
 
 it('[AC-ADMUI-SH1-UNIT#4] 没有提现审核菜单的账号打开提现单：面包屑和标签页写提现单详情，菜单名不是链接', async () => {
   await mount('withdrawals/0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a01', undefined, ['fund.view']);

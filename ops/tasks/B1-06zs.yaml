@@ -17,8 +17,8 @@ type: test-change
 # FU-PDD-SHARE-TWO-ACCOUNTS-SPEC，两个拼多多联盟账号时分享备案按绑定所属账号的分享位判，补规则测试；接入第二个拼多多联盟账号之前做完。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
-  BR-ATTR-05: d6cb12ff34c5
-  BR-ATTR-10: 502bad521da3
+  BR-ATTR-05: a09a610dfef9
+  BR-ATTR-10: 09a07abc33fd
   BR-ID-20: 45ff2acf482e
   BR-ID-22: 67a5efb590fa
   BR-PRICE-21: 99d092496ab9

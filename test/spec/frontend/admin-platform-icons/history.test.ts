@@ -74,7 +74,6 @@ it(
     expectText(
       drawer,
       'alipay',
-      '发布即生效，不分灰度',
       '当前生效',
       '版本 2',
       '最近变更',
@@ -83,6 +82,8 @@ it(
       '共 3 个',
       '版本（新的在前）',
     );
+    // The publish and rollback dialogs say this; the drawer does not repeat it.
+    expect(drawer.textContent).not.toContain('发布即生效');
     expect(drawer.textContent).not.toContain('content.platform_icon');
     expect(button(drawer, '上传新版本').disabled).toBe(false);
     expect(button(drawer, '恢复内置').disabled).toBe(false);

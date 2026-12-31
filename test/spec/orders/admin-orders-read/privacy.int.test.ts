@@ -56,6 +56,7 @@ it('[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_i
     relation_id: `relation-secret-${randomUUID()}`,
     sub_union_id: `union-secret-${randomUUID()}`,
     custom_params: `params-secret-${randomUUID()}`,
+    shop_name: `name-secret-${randomUUID()}`,
     shop_id: `shop-secret-${randomUUID()}`,
   };
   const o = await order(s, { ...secrets, link_id: linkId, raw_payload_id: 987654321n });
@@ -69,12 +70,19 @@ it('[AC-B1-10i#44] 不下发原始报文与归因内部字段（pid、relation_i
   const p = await page(await s.get());
   const d = await detail(await s.get({}, o.order_id));
   expect(d.link_logs).toEqual([{ at: '2026-10-05T01:00:00.000Z', event: 'open', scene: 'detail' }]);
-  const exposed = JSON.stringify([p, d, s.f.lines]);
+  const { pid, shop_id, shop_name, union_user_param, ...rest } = d;
+  expect({ pid, shop_id, shop_name, union_user_param }).toEqual({
+    pid: secrets.pid,
+    shop_id: secrets.shop_id,
+    shop_name: secrets.shop_name,
+    union_user_param: secrets.sub_union_id,
+  });
+  const exposed = JSON.stringify([p, rest, s.f.lines]);
   for (const value of [...Object.values(secrets), ...Object.values(linked)]) {
     expect(exposed.includes(value), value).toBe(false);
   }
-  expect(JSON.stringify([p, d])).not.toMatch(
-    /"(?:raw_payload|raw_payload_id|union_raw_payloads|pid|relation_id|custom_params|shop_id)"\s*:/,
+  expect(JSON.stringify([p, rest])).not.toMatch(
+    /"(?:raw_payload|raw_payload_id|union_raw_payloads|pid|relation_id|custom_params|shop_id|shop_name|sub_union_id|union_user_param)"\s*:/,
   );
 });
 

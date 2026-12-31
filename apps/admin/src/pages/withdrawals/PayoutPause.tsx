@@ -375,6 +375,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         onSubmit={verify}
         onClose={cancelVerify}
         onVerified={onVerified}
+        confirmed={!again}
       />
     </>
   );

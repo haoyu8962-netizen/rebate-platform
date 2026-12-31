@@ -16,7 +16,9 @@ import type { UnionTransportResponse } from '../replay.ts';
 export interface PddWarning {
   readonly error_code: string;
   readonly type: string;
-  readonly event?: 'PRICE_ANOMALY' | PddOrderAlert;
+  readonly event?: 'PRICE_ANOMALY' | 'pdd_order_foreign_slot' | PddOrderAlert;
+  /** B1-38c：只 pdd_order_foreign_slot 带，这一页里映射不了而去掉的别家推广位行数。 */
+  readonly count?: number;
   /**
    * B1-04zgd（D10-1069 / D10-1096）：拼多多订单告警（order_status 4 / 10 按失效）与 event 同值；
    * 只订单告警带。
@@ -51,6 +53,8 @@ const ENVELOPES: ReadonlyMap<string, string> = new Map([
   ['pdd.ddk.url.short.parse', 'url'],
   // B1-04h：转链的 probe 实测外层键（authority / rp 两个沿用上表 §3.4 的登记）。
   ['pdd.ddk.goods.promotion.url.generate', 'goods_promotion_url_generate_response'],
+  // B1-38：活动列表，外层键照官方文档，未实测。
+  ['pdd.ddk.tmc.activity.list', 'tmc_aty_list_response'],
 ]);
 
 const CLASSIFICATION: ReadonlyMap<string, UnionErrorCode> = new Map<string, UnionErrorCode>([
@@ -124,6 +128,8 @@ export function unwrapPddResponse(
   method: string,
   response: UnionTransportResponse,
   warn?: (event: PddWarning) => void,
+  /** `error_code/sub_code` 只在这一次调用里有的含义，优先于两张通用表。 */
+  own?: ReadonlyMap<string, UnionErrorCode>,
 ): unknown {
   const key = pddEnvelopeKey(method);
   if (key === undefined) throw unregistered(method);
@@ -144,6 +150,7 @@ export function unwrapPddResponse(
     const errorCode = codeText(failure.error_code);
     const subCode = codeText(failure.sub_code);
     const code =
+      own?.get(`${errorCode}/${subCode}`) ??
       SUB_CLASSIFICATION.get(`${errorCode}/${subCode}`) ??
       CLASSIFICATION.get(errorCode) ??
       'upstream_rejected';

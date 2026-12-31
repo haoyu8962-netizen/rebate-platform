@@ -7,6 +7,7 @@ type: impl
 # 依赖还差一张：把草稿生效时间改为可空、比例上限放宽到 100% 的契约单（还没入账、没有编号，等 couli #152 合并）。入账后由台账补丁补进 deps；在那之前不写「发布后立即生效」相关用例，本单也不落地。本单落地前整页不晋升。
 # 例子只用 packages/money 的函数，不引入 @couli/domain；规则测试里用 splitCommission 对照。发布、试算不弹二次验证。
 # 规则决定每单分账，按资金页面评审（money）。画板与截图不入公开仓库。SPEC_REF 升级后 refs_hash 重算。
+# 2026-12-27 置 void：内容与规则测试目录并入 F1-08cj，同一个 PR 落地（编排 D10-4646）。编号保留，不复用。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-07, BR-CALC-05, BR-CALC-02]
 refs_hash:
   BR-CALC-22: ba2b83da6596
@@ -26,4 +27,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-commission-rules-publish/**'
-status: todo
+status: void

@@ -104,7 +104,9 @@ it(
 );
 
 it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard', async () => {
-  const server = createServer();
+  const { AGREEMENTS, agreementsShown, serverWithAgreements } =
+    await import('../admin-console-complete/dashboard-stubs.ts');
+  const server = serverWithAgreements(createServer());
   await mount(server, {
     permissionsProvider: async () => ({
       isSuper: false,
@@ -112,17 +114,23 @@ it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准
     }),
   });
   await waitFor(() => expect(window.location.pathname).toBe('/content'));
-  expect(mainElement().textContent).toContain('尚未接入');
+  await agreementsShown();
   expect(
     within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {
       name: '工作台',
     }),
   ).toBeNull();
-  expect(server.log).toEqual([]);
+  await settled(server);
+  // Only the page's own reads: never the dashboard.
+  expect([...new Set(server.log.map(({ method, path }) => `${method} ${path}`))]).toEqual([
+    `GET ${AGREEMENTS}`,
+  ]);
 });
 
 it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环', async () => {
-  const server = createServer();
+  const { AGREEMENTS, agreementsShown, serverWithAgreements } =
+    await import('../admin-console-complete/dashboard-stubs.ts');
+  const server = serverWithAgreements(createServer());
   server.once(() => failure(10403, { reason: 'admin_permission_denied' }));
   await mount(server, {
     permissionsProvider: async () => ({
@@ -131,8 +139,14 @@ it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首�
     }),
   });
   await waitFor(() => expect(window.location.pathname).toBe('/content'));
-  expect(mainElement().textContent).toContain('尚未接入');
+  await agreementsShown();
   await settled(server);
-  expect(server.log.map(({ path }) => path)).toEqual([ENDPOINT]);
+  expect(server.log.map(({ path }) => path).filter((path) => path !== AGREEMENTS)).toEqual([
+    ENDPOINT,
+  ]);
+  // The agreements are read once each, not over and over.
+  const reads = server.log.filter(({ path }) => path === AGREEMENTS).map(({ search }) => search);
+  expect(reads.length).toBeGreaterThan(0);
+  expect(new Set(reads).size).toBe(reads.length);
   expect(within(mainElement()).queryByRole('button', { name: '重试' })).toBeNull();
 });

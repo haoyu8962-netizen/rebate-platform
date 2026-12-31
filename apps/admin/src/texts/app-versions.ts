@@ -37,8 +37,8 @@ export const appVersionsTexts = {
 
   editor: {
     crumb: '编辑版本',
-    title: (target: string): string => `编辑版本 · ${target}`,
-    newTitle: (target: string): string => `新增版本 · ${target}`,
+    title: (target: string): string => `编辑版本：${target}`,
+    newTitle: (target: string): string => `新增版本：${target}`,
     back: '返回列表',
     leave: '返回',
     missing: '该端与渠道尚未登记版本信息，填写后保存即新建。',

@@ -8,7 +8,7 @@ interface ColorLeaf {
 const { tokens } = JSON.parse(tokenSource) as {
   tokens: {
     color: {
-      brand: Record<'primary' | 'subtle', ColorLeaf>;
+      brand: Record<'primary' | 'emphasis' | 'subtle', ColorLeaf>;
       text: Record<'primary' | 'secondary' | 'link', ColorLeaf>;
       background: Record<'admin-canvas' | 'surface' | 'muted', ColorLeaf>;
       border: Record<'control' | 'subtle', ColorLeaf>;
@@ -18,25 +18,37 @@ const { tokens } = JSON.parse(tokenSource) as {
 };
 export const color = tokens.color;
 
-// Independent acceptance mapping: expectations come from the contract, never theme.ts.
+// Independent acceptance mapping: expectations come from the contract, never theme.ts. Only the
+// brand colours are ours; every other colour is antd's own (后台界面标准 §2, owner 2026-12-26).
 export const mapping = [
   ['colorPrimary', '--color-brand-primary', color.brand.primary],
   ['colorLink', '--color-text-link', color.text.link],
-  ['colorText', '--color-text-primary', color.text.primary],
-  ['colorTextSecondary', '--color-text-secondary', color.text.secondary],
-  ['colorBorder', '--color-border-control', color.border.control],
-  ['colorBorderSecondary', '--color-border-subtle', color.border.subtle],
-  ['colorBgLayout', '--color-background-admin-canvas', color.background['admin-canvas']],
-  ['colorBgContainer', '--color-background-surface', color.background.surface],
-  ['colorSuccess', '--color-status-success-text', color.status.success.text],
-  ['colorWarning', '--color-status-warning-text', color.status.warning.text],
-  ['colorError', '--color-status-error-text', color.status.error.text],
-  ['colorInfo', '--color-text-secondary', color.text.secondary],
-  ['colorInfoHover', '--color-text-secondary', color.text.secondary],
-  ['colorInfoText', '--color-text-secondary', color.text.secondary],
-  ['colorInfoBg', '--color-background-muted', color.background.muted],
-  ['colorInfoBorder', '--color-background-muted', color.background.muted],
-  ['colorInfoBorderHover', '--color-background-muted', color.background.muted],
+  // The keyboard focus outline: antd's own tint is under 2:1.
+  ['colorPrimaryBorder', '--color-brand-emphasis', color.brand.emphasis],
+] as const;
+
+/** Selected menu and tab text: antd's own in light, the brand's readable shade in dark. */
+export const selectedText = { light: undefined, dark: color.brand.emphasis.dark } as const;
+
+/** Colours the theme must leave to antd. */
+export const antdOwn = [
+  'colorText',
+  'colorTextSecondary',
+  'colorBorder',
+  'colorBorderSecondary',
+  'colorBgLayout',
+  'colorBgContainer',
+  'colorSuccess',
+  'colorWarning',
+  'colorWarningBg',
+  'colorWarningBorder',
+  'colorError',
+  'colorInfo',
+  'colorInfoBg',
+  'colorInfoHover',
+  'colorInfoText',
+  'colorInfoBorder',
+  'colorInfoBorderHover',
 ] as const;
 
 /** Same CSS rules as the system media block, only the media condition is removed.

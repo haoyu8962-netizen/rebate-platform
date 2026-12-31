@@ -203,3 +203,59 @@ it.each([
     }
   },
 );
+
+it('[AC-B1-34x-UNIT#13] me/permissions hands the waiver to the service and sends the two flags only when set', async () => {
+  const callers: AdminCaller[] = [];
+  const service = {
+    me: (caller: AdminCaller) => {
+      callers.push(caller);
+      return Promise.resolve({
+        code: 0,
+        me: {
+          admin_id: caller.adminId,
+          username: 'ops',
+          is_super: false,
+          verify_phone_masked: null,
+          permissions: [],
+          ...(caller.stepUpWaived === true ? { two_factor_off: true, step_up_waived: true } : {}),
+        },
+      });
+    },
+  } as unknown as AdminStepUpService;
+  const controller = new AdminStepUpController(service);
+  const me = (principal: object) =>
+    controller.me({ id: TRACE, ip: '127.0.0.1', adminPrincipal: principal } as never);
+  const base = {
+    admin_id: PRINCIPAL.adminId,
+    username: 'ops',
+    is_super: false,
+    verify_phone_masked: null,
+    permissions: [],
+  };
+  expect((await me(PRINCIPAL)).data).toEqual(base);
+  expect((await me({ ...PRINCIPAL, stepUpWaived: true })).data).toEqual({
+    ...base,
+    two_factor_off: true,
+    step_up_waived: true,
+  });
+  expect(callers.map((caller) => caller.stepUpWaived)).toEqual([undefined, true]);
+});
+
+it('[AC-B1-34y-UNIT#2] me/permissions sends totp_unbound only when the service says so', async () => {
+  const answers = [{}, { totp_unbound: true }];
+  const own = {
+    admin_id: PRINCIPAL.adminId,
+    username: 'ops',
+    is_super: false,
+    verify_phone_masked: null,
+    permissions: [],
+  };
+  const service = {
+    me: () => Promise.resolve({ code: 0, me: { ...own, ...answers.shift() } }),
+  } as unknown as AdminStepUpService;
+  const controller = new AdminStepUpController(service);
+  const read = async () =>
+    (await controller.me({ id: TRACE, ip: '127.0.0.1', adminPrincipal: PRINCIPAL } as never)).data;
+  expect(await read()).toEqual(own);
+  expect(await read()).toEqual({ ...own, totp_unbound: true });
+});

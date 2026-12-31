@@ -83,7 +83,7 @@ import { storedLinkCode } from '../infra/link-code.ts';
 import { hasPddPidFiling, recordPddPidFiling } from '../infra/pdd-pid-filings.ts';
 import { insertShareMaterial } from '../infra/share-material-store.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertPausedData } from './convert-paused.ts';
+import { convertEnabled, convertPausedData } from './convert-paused.ts';
 import { detailFailure } from './link-convert.ts';
 import { LinkingUnionIdentity, itemRefOf } from './link-open-conversion.ts';
 import { withOpenReads } from './link-open-reads.ts';
@@ -481,11 +481,7 @@ class ComposedShares extends SharesService {
     if (isIdentifiedMinor(birthDate, clock.now())) {
       return fail(refused(30413, { reason: 'self_minor' }));
     }
-    const switchValue = await this.#options.config.configValue(
-      caller.appId,
-      `convert.enabled.${platform}`,
-    );
-    if (!isSwitchOn(switchValue?.value)) {
+    if (!(await convertEnabled(this.#options.config, caller.appId, platform))) {
       // B1-06zl (D10-1139): reason = convert.off_reason.<platform>, as features.platform_status.
       const paused = await convertPausedData(this.#options.config, caller.appId, platform);
       return fail(

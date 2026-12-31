@@ -7,6 +7,7 @@
 //
 // Pure module (no decorators, erasable syntax).
 import type { Clock, FieldCrypto } from '../../platform/index.ts';
+import { loginSecondFactorOff } from '../domain/login-policy.ts';
 import { isAdminId, lockInForce, visiblePermissions } from '../domain/admin-view.ts';
 import { maskVerifyPhone, verifyPhoneContext } from '../domain/step-up-policy.ts';
 import type { AdminPermission } from '@couli/contracts-ts';
@@ -20,6 +21,8 @@ export interface AdminAccountView {
   readonly isSuper: boolean;
   readonly status: string;
   readonly totpBound: boolean;
+  /** Present, and true, only while the login second step is off for the account here. */
+  readonly twoFactorOff?: true;
   readonly verifyPhoneMasked: string | null;
   readonly lockedUntil: Date | null;
   readonly permissions: AdminPermission[];
@@ -42,11 +45,15 @@ export interface AdminAccountsReader {
   get(appId: string, adminId: string): Promise<AdminAccountView | undefined>;
 }
 
-/** The account as the console sees it; only the verify phone's mask leaves this function. */
+/**
+ * The account as the console sees it; only the verify phone's mask leaves this function. `appEnv`
+ * (APP_ENV) decides whether a switched-off second step has any effect; absent: it has none.
+ */
 export function toAccountView(
   row: AdminDirectoryRow,
   now: Date,
   crypto: Pick<FieldCrypto, 'decrypt'>,
+  appEnv?: string,
 ): AdminAccountView {
   return {
     adminId: row.id,
@@ -55,6 +62,7 @@ export function toAccountView(
     isSuper: row.isSuper,
     status: row.status,
     totpBound: row.totpBoundAt !== null,
+    ...(loginSecondFactorOff(appEnv, row.login2faEnabled) ? { twoFactorOff: true as const } : {}),
     verifyPhoneMasked:
       row.verifyPhoneCipher === null
         ? null
@@ -75,11 +83,13 @@ export function createAdminAccountsReader(deps: {
   readonly clock: Clock;
   readonly directory: AdminDirectory;
   readonly crypto: Pick<FieldCrypto, 'decrypt'>;
+  /** APP_ENV, for toAccountView. */
+  readonly appEnv?: string;
 }): AdminAccountsReader {
   const { clock, directory, crypto } = deps;
 
   const view = (row: AdminDirectoryRow, now: Date): AdminAccountView =>
-    toAccountView(row, now, crypto);
+    toAccountView(row, now, crypto, deps.appEnv);
 
   return {
     async list(appId, page, pageSize) {

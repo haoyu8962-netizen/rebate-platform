@@ -8,19 +8,28 @@
 //
 // Also compiled by the `test` project: erasable syntax only, `import type` for type-only imports.
 import { createHash } from 'node:crypto';
-import ajvFormats from 'ajv-formats';
 import type { Schema } from '@couli/contracts-ts';
 import { addFen, parseFen, subFen } from '@couli/money';
 import { effectiveAiConsentVersion, type AiConsentVersionKey } from './ai-consent-version.ts';
+import {
+  dictOf,
+  hasExactly,
+  isHelpLinks,
+  isKf,
+  isNonEmptyString,
+  isPlainObject,
+  isUriString,
+  type Check,
+} from './client-config-shapes.ts';
 import type { ConfigReport, ConfigValues } from './config-values.ts';
 import { isDedicatedConfigKey } from './dedicated-config-keys.ts';
 import { deriveInviteEligibilityDays } from './invite-eligibility.ts';
+import { killSwitchDescriptor } from './kill-switch.ts';
 
 export type ClientConfig = Schema<'Config'>;
 type PlatformCode = Schema<'PlatformCode'>;
 type PurchaseStatus = Schema<'PlatformPurchaseStatus'>;
 type SearchStatus = Schema<'PlatformSearchStatus'>;
-type HelpLinkTarget = Schema<'HelpLinkTarget'>;
 
 /** Every PlatformCode of the contract: both derived maps cover all of them. */
 export const PLATFORM_CODES = [
@@ -45,12 +54,25 @@ export const REQUIRED_CONFIG_KEYS = [
   'legal.agreement.version',
 ] as const;
 
+/**
+ * F1-02zzzj: client flags the configuration center edits one by one (F-CFG-05; BR-ID-16
+ * 细则「服务端开关」). A boolean row wins over the same-named entry of features.flags; without a row
+ * nothing is filled in. clipboard.auto_read.<client> is not one of them (F1-02j).
+ */
+const FLAG_ROW_KEYS = [
+  'ui.grayscale',
+  'clipboard.enabled.taobao',
+  'clipboard.enabled.jd',
+  'clipboard.enabled.pdd',
+] as const;
+
 /** Keys that fall back to their default when absent or of the wrong shape. */
 const OPTIONAL_CONFIG_KEYS = [
   'h5_release.canary',
   'share_domains',
   'dict_version',
   'features.flags',
+  ...FLAG_ROW_KEYS,
   'texts',
   'invite.backfill_hours',
   'invite.bind_phone_guide',
@@ -203,29 +225,14 @@ export interface ClientConfigInput {
 }
 
 // ---- shape checks (the contract schema of the part each key fills) ----
+// Those shared with the configuration center's save check are in ./client-config-shapes.ts.
 
-// The contract's `format: uri`, exactly as ajv-formats (the response validator) reads it.
-const isUri = ajvFormats.default.get('uri') as (value: string) => boolean;
-
-type Check<T> = (value: unknown) => value is T;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-function hasExactly(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  const own = Object.keys(value);
-  return own.length === keys.length && keys.every((k) => Object.hasOwn(value, k));
-}
 function intIn(min: number, max: number): Check<number> {
   return (value): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 const isString: Check<string> = (value): value is string => typeof value === 'string';
-const isNonEmptyString: Check<string> = (value): value is string =>
-  typeof value === 'string' && value !== '';
 const isBoolean: Check<boolean> = (value): value is boolean => typeof value === 'boolean';
-const isUriString: Check<string> = (value): value is string =>
-  typeof value === 'string' && isUri(value);
 const isFreeForm: Check<Record<string, unknown>> = isPlainObject;
 // Contract ConfigClipboard: an object whose consent_version, when present, is a string of 1..64
 // characters counted as Unicode code points (as ajv's minLength / maxLength count them).
@@ -244,19 +251,6 @@ const isConfigClipboard: Check<Record<string, unknown>> = (
 function arrayOf<T>(item: Check<T>): Check<T[]> {
   return (value): value is T[] => Array.isArray(value) && value.every((v) => item(v));
 }
-function dictOf<T>(item: Check<T>): Check<Record<string, T>> {
-  return (value): value is Record<string, T> =>
-    isPlainObject(value) && Object.values(value).every((v) => item(v));
-}
-const isKf: Check<{ url: string }> = (value): value is { url: string } =>
-  isPlainObject(value) && hasExactly(value, ['url']) && isUriString(value['url']);
-const isHelpLinkTarget: Check<HelpLinkTarget> = (value): value is HelpLinkTarget =>
-  isPlainObject(value) &&
-  hasExactly(value, ['route', 'params']) &&
-  value['route'] === 'Help' &&
-  isPlainObject(value['params']) &&
-  hasExactly(value['params'], ['article_id']) &&
-  isNonEmptyString(value['params']['article_id']);
 
 interface Canary {
   readonly version: string;
@@ -298,7 +292,10 @@ export function isSwitchOn(value: unknown): boolean {
   return value === true || value === 'on';
 }
 
-/** on when convert is on; else maintenance only for off_reason exactly 'maintenance'. */
+/**
+ * on when convert is on; else maintenance only for off_reason exactly 'maintenance'. `enabled` is
+ * the value in effect: the caller resolves an absent key to its registered default first.
+ */
 export function purchaseStatus(enabled: unknown, offReason: unknown): PurchaseStatus {
   if (isSwitchOn(enabled)) return 'on';
   return offReason === 'maintenance' ? 'maintenance' : 'not_launched';
@@ -414,6 +411,16 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
     return value;
   }
 
+  /** The FLAG_ROW_KEYS rows holding a boolean; any other value is reported and ignored. */
+  function flagRows(): Record<string, boolean> {
+    const rows: Record<string, boolean> = {};
+    for (const key of FLAG_ROW_KEYS) {
+      const value = optional<boolean | undefined>(key, isBoolean, undefined);
+      if (value !== undefined) rows[key] = value;
+    }
+    return rows;
+  }
+
   const h5BaseUrl = required('h5_base_url', isUriString);
   const stable = required('h5_release.stable', isNonEmptyString);
   const kf = required('kf', isKf);
@@ -444,8 +451,12 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
   const platformStatus = {} as Record<PlatformCode, PurchaseStatus>;
   const searchStatuses = {} as Record<PlatformCode, SearchStatus>;
   for (const platform of PLATFORM_CODES) {
+    // B1-06zz (BR-PROD-10): an absent key takes its registered default; an invalid value is off.
+    const convertKey = `convert.enabled.${platform}`;
     platformStatus[platform] = purchaseStatus(
-      switchValue(`convert.enabled.${platform}`, (v) => isBoolean(v) || v === 'on'),
+      values.has(convertKey)
+        ? switchValue(convertKey, (v) => isBoolean(v) || v === 'on')
+        : killSwitchDescriptor(convertKey)?.default,
       switchValue(
         `convert.off_reason.${platform}`,
         (v) => v === 'maintenance' || v === 'not_launched',
@@ -458,6 +469,7 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
   const entry = agentEntry(values, viewer.userId);
   const flags: Record<string, boolean> = {
     ...optional('features.flags', dictOf(isBoolean), {}),
+    ...flagRows(),
     // Derived keys win over a same-named entry of the base dictionary.
     'external_page.union_host_block': switchValue('external_page.union_host_block') !== false,
     'earnings.dashboard.visible': switchValue('earnings.dashboard.enabled') !== false,
@@ -537,7 +549,7 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
     app_update: {
       recheck_interval_sec: optional('app_update.recheck_interval_sec', intIn(1, INT32_MAX), 1800),
     },
-    help_links: optional('help_links', dictOf(isHelpLinkTarget), {}),
+    help_links: optional('help_links', isHelpLinks, {}),
     claim: { window_days: windowDays(hours) },
     lkg_max_age_sec: optional(
       'config.lkg_max_age_sec',

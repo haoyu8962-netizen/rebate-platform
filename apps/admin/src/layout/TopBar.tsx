@@ -1,5 +1,5 @@
-import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
-import { Breadcrumb, Button, Flex, Layout, Tag, Typography, theme } from 'antd';
+import { DownOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
+import { Breadcrumb, Button, Dropdown, Flex, Layout, Tag, Typography, theme } from 'antd';
 import type { AdminSearchHitType } from '@couli/contracts-ts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
@@ -17,10 +17,18 @@ export interface Crumb {
   readonly path?: string | undefined;
 }
 
+export interface AccountAction {
+  readonly key: string;
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 export interface TopBarProps {
   readonly crumbs: readonly Crumb[];
   readonly environment: AdminEnvironment;
   readonly displayName: string;
+  /** What the signed-in account can do for itself; without any, only its name shows. */
+  readonly accountActions?: readonly AccountAction[] | undefined;
   /** A returned promise keeps 【退出】 disabled until the request ends (success, failure, timeout). */
   readonly onLogout: () => void | Promise<unknown>;
   /** Shows the top-bar search (pages with permission keys only); opens a hit's detail. */
@@ -31,7 +39,14 @@ export interface TopBarProps {
  * Sidebar toggle and breadcrumb on the left; search, environment tag, account and logout on the
  * right (antd Layout.Header).
  */
-export function TopBar({ crumbs, environment, displayName, onLogout, onOpenHit }: TopBarProps) {
+export function TopBar({
+  crumbs,
+  environment,
+  displayName,
+  accountActions = [],
+  onLogout,
+  onOpenHit,
+}: TopBarProps) {
   const guardLeave = useLeaveGuard();
   const follow = useMenuLink();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -110,7 +125,21 @@ export function TopBar({ crumbs, environment, displayName, onLogout, onOpenHit }
               {shellTexts.nonProductionEnvironment}
             </Tag>
           )}
-          <Typography.Text>{displayName}</Typography.Text>
+          {accountActions.length === 0 ? (
+            <Typography.Text>{displayName}</Typography.Text>
+          ) : (
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: accountActions.map(({ key, label, onClick }) => ({ key, label, onClick })),
+              }}
+            >
+              <Button type="text" autoInsertSpace={false} aria-haspopup>
+                {displayName}
+                <DownOutlined aria-hidden />
+              </Button>
+            </Dropdown>
+          )}
           <Button
             type="link"
             autoInsertSpace={false}

@@ -1,5 +1,5 @@
-/* Six visual cells 44 × 48 (design-hifi AdmStepUp); the transparent antd Input on top is the only
-   control. Colours come from @couli/ui-tokens variables. */
+/* Six visual cells 44 × 48; the transparent antd Input on top is the only control. Colours come
+   from the antd token (OtpInput.tsx). */
 .otp-input-field {
   position: relative;
 }
@@ -17,19 +17,19 @@
   height: 48px;
   display: grid;
   place-items: center;
-  border: var(--component-control-border-width) solid var(--color-border-control);
+  border: var(--component-control-border-width) solid var(--otp-border);
   border-radius: var(--radius-small);
-  background-color: var(--color-background-surface);
+  background-color: var(--otp-background);
   font-size: 20px;
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .otp-input-cell[data-active] {
-  border: var(--focus-width) solid var(--color-focus-ring);
+  border: var(--focus-width) solid var(--otp-focus);
 }
 /* After the focus rule: the cell to retype is thicker, and red like the others. */
 .otp-input-cell[data-invalid] {
-  border-color: var(--color-status-error-text);
+  border-color: var(--otp-error);
 }
 .otp-input-field .otp-input-control {
   position: absolute;

@@ -92,13 +92,14 @@ export const admin_step_up_method = [
 export type AdminStepUpMethod = (typeof admin_step_up_method)[number];
 
 /**
- * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；两步都完成才签发 admin_token
+ * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；完成这一步才签发 admin_token（change_password 之后还有下一步）
  * Source: 规划/08 BR-ID-34 细则「首次绑定身份验证器」、BR-ID-43「首次登录强制改密码」；规划/04 §6.6 auth（CT-02f） (contracts/enums/admin.yaml).
  */
 export const admin_login_step = [
   "totp", // 已绑定身份验证器，输入动态码
   "change_password", // 仍在用初始密码，先改密码
   "bind_totp", // 未绑定身份验证器，先绑定
+  "session", // 该账号已关闭两步验证（只在本地和测试环境生效；正式环境以及判断不出是哪种环境时不生效），没有下一步，凭 login_ticket 直接换取 admin_token（POST /admin/v1/auth/session）
 ] as const;
 export type AdminLoginStep = (typeof admin_login_step)[number];
 
@@ -1385,6 +1386,7 @@ export const notify_template_code = [
   "UNION_AUTH_EXPIRED", // 站长授权已过期（短信）
   "DATA_COPY_READY", // 个人信息副本已生成（推送 + 站内信）
   "DATA_COPY_CODE", // 个人信息副本提取码（短信，发到绑定手机号）
+  "CAMPAIGN_STARTING", // 活动即将开始（只发站内信，用户自己订阅）
 ] as const;
 export type NotifyTemplateCode = (typeof notify_template_code)[number];
 
@@ -1499,6 +1501,37 @@ export const watch_event_status = [
   "sent", // 已发送
 ] as const;
 export type WatchEventStatus = (typeof watch_event_status)[number];
+
+/**
+ * 营销活动所处阶段，由服务端时钟现算，不落库
+ * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
+ */
+export const campaign_phase = [
+  "upcoming", // 未开始
+  "ongoing", // 进行中
+  "ended", // 已结束
+] as const;
+export type CampaignPhase = (typeof campaign_phase)[number];
+
+/**
+ * campaign_source
+ * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
+ */
+export const campaign_source = [
+  "api", // 联盟接口采集
+  "manual", // 后台录入
+] as const;
+export type CampaignSource = (typeof campaign_source)[number];
+
+/**
+ * campaign_hidden_reason
+ * Source: 规划/04 §2.5；BR-WATCH-22 (contracts/enums/ops.yaml).
+ */
+export const campaign_hidden_reason = [
+  "text_blocked", // 文字命中禁用词，采集时自动隐藏
+  "admin", // 后台隐藏
+] as const;
+export type CampaignHiddenReason = (typeof campaign_hidden_reason)[number];
 
 /**
  * 联盟订单状态，唯一写者 order-sync；SETTLED 只表示联盟结算，不表示回款或我方入账
@@ -2338,6 +2371,9 @@ export const enums = {
   agent_finish_reason,
   watch_status,
   watch_event_status,
+  campaign_phase,
+  campaign_source,
+  campaign_hidden_reason,
   platform_status,
   rebate_status,
   display_status,

@@ -13,7 +13,7 @@ refs_hash:
   BR-FUND-13: ad7aad8f8846
   BR-FUND-15: 76fbc2d754e4
   BR-FUND-16: 493ff1223801
-  BR-INV-24: 1b984112f045
+  BR-INV-24: b2903759e731
 deps: [B2-01l]
 paths:
   - 'specs/ledger-templates.csv'

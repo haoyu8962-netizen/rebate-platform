@@ -1,8 +1,18 @@
 // Tests for dispatch.sh and post-run.sh (规划/11 §2.2, §2.3 steps 5-6, §2.5). The CLIs of other
 // packages (tools/ops, tools/guard) are stubs under a fixture trusted root; Codex is the fake.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, relative } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
   AGENT_DIR,
@@ -19,6 +29,7 @@ import {
   type StubRule,
   stubCalls,
   TASK,
+  TOOLS_DIR,
   trustedState,
   trustedTaskState,
   writeStub,
@@ -549,6 +560,92 @@ it('post-run: protected class 3 goes to ask, a path violation is a failed attemp
   });
 });
 
+it(
+  '[AC-CT-06zzzzzzzzf#5] post-run: after a rule-test run a frozen test declared in the ledger at HEAD is released as in CI; an undeclared one, and any after an implementation, is out of bounds',
+  LONG,
+  () => {
+    const fx = fixture('post-declared', {
+      state: [{ when: ['get'], stdout: stateJson({ attempts: { test: 1, impl: 1 } }) }],
+    });
+    // The real guards of the trusted root instead of the stubs.
+    cpSync(join(TOOLS_DIR, 'guard'), join(fx.trusted, 'tools', 'guard'), { recursive: true });
+    const declared = 'test/spec/fixture/a.test.ts';
+    const other = 'test/spec/fixture/b.test.ts';
+    const ledgerFile = `ops/tasks/${TASK}.yaml`;
+    const put = (root: string, file: string, text: string): void => {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), text);
+    };
+    const frozen = (value: number): string =>
+      `import { expect, it } from 'vitest';\nit('frozen', () => expect(1).toBe(${value}));\n`;
+    const ledger = (files: readonly string[]): string =>
+      [
+        `id: ${TASK}`,
+        'repo: rebate-platform',
+        'title: fixture task',
+        'type: impl',
+        'refs: []',
+        'refs_hash: {}',
+        'deps: []',
+        'paths: ["src/**"]',
+        'test_paths: ["test/spec/fixture/**"]',
+        'modify_existing:',
+        ...files.flatMap((file) => [
+          `  - file: "${file}"`,
+          '    test: "frozen"',
+          '    reason: tighten_only',
+          '    note: "The fixture changes this frozen test on purpose"',
+        ]),
+        'impl: claude',
+        'tester: codex',
+        'accept: [pnpm verify:fast]',
+        'status: todo',
+        '',
+      ].join('\n');
+    for (const file of [declared, other]) put(fx.main, file, frozen(1));
+    gitIn(fx.main, ['add', '.']);
+    gitIn(fx.main, ['commit', '-q', '-m', 'frozen tests']);
+    gitIn(fx.worktree, ['merge', '-q', '--ff-only', 'main']);
+    put(fx.trusted, ledgerFile, ledger([declared]));
+    put(fx.worktree, ledgerFile, ledger([declared]));
+    gitIn(fx.worktree, ['add', ledgerFile]);
+    gitIn(fx.worktree, ['commit', '-q', '-m', 'ledger']);
+    const postRun = (phase: string): Record<string, unknown> => {
+      writeMeta(fx, { phase });
+      writeImpl(fx);
+      const res = runScript('post-run.sh', [TASK], fx.env);
+      expect(res.status, res.stderr).toBe(0);
+      return lastJsonLine(res.stdout);
+    };
+
+    put(fx.worktree, declared, frozen(2));
+    expect(postRun('test')).toMatchObject({ action: 'red-check' });
+    // The guard's own output still names the hit.
+    expect(readJson(join(fx.run, 'post-run', 'protected-paths.json'))).toMatchObject({
+      ok: false,
+      class1: [declared],
+    });
+
+    // An undeclared frozen test fails, and an edit of the ledger that is not at HEAD declares none.
+    put(fx.worktree, other, frozen(2));
+    put(fx.worktree, ledgerFile, ledger([declared, other]));
+    expect(postRun('test')).toMatchObject({
+      action: 'retry',
+      reason: 'out-of-bounds',
+      protected_class1: [{ path: other, class: 1 }],
+    });
+
+    // Nothing is released once the tests are frozen again.
+    put(fx.worktree, other, frozen(1));
+    put(fx.worktree, ledgerFile, ledger([declared]));
+    expect(postRun('impl')).toMatchObject({
+      action: 'retry',
+      reason: 'out-of-bounds',
+      protected_class1: [{ path: declared, class: 1 }],
+    });
+  },
+);
+
 it('post-run: a crashed guard blocks; a missing guard is an error', LONG, () => {
   const fx = fixture('post-guard-error', { pathGuard: [{ exit: 2 }] });
   writeMeta(fx, {});
@@ -786,6 +883,30 @@ it(
     });
     expect(stubCalls(fx, 'state').some((call) => call[1] === 'bump-attempt')).toBe(false);
     expect(existsSync(join(fx.run, 'dispatch.log'))).toBe(false);
+  },
+);
+
+it(
+  '[CT-06flow] dispatch: a plain task is pointed to the direct entry before anything is claimed or counted; a strict one is dispatched as before',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-direct');
+    const plan = join(fx.trusted, 'tools', 'ops', 'delivery-plan.ts');
+    const answer = (direct: boolean): void =>
+      writeStub(plan, 'plan', [{ stdout: JSON.stringify({ delivery: { direct } }) }]);
+    answer(true);
+    const res = runScript('dispatch.sh', [TASK], fx.env);
+    expect(res.status, res.stderr).toBe(1);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'none', reason: 'direct-delivery' });
+    expect(stubCalls(fx, 'plan')).toEqual([['plan', TASK, '--worktree', fx.worktree, '--json']]);
+    expect(stubCalls(fx, 'state')).toEqual([]);
+    expect(existsSync(join(fx.run, 'dispatch.lock'))).toBe(false);
+
+    answer(false);
+    const strict = runScript('dispatch.sh', [TASK], fx.env);
+    expect(strict.status, strict.stderr).toBe(0);
+    expect(lastJsonLine(strict.stdout)).toMatchObject({ action: 'dispatched', phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0 });
   },
 );
 
@@ -1275,5 +1396,88 @@ it.each([
     ).toHaveLength(1);
     expect(res.status).toBe(1);
     expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'none', task: TASK });
+  },
+);
+
+/**
+ * [AC-CT-06zzzzzzzzf#6]: a dispatch with the real state.ts, one round counted before, and every other
+ * CLI of the trusted root logging its calls, so an empty log says that none of them ran.
+ */
+function identityFixture(name: string): Fixture {
+  const fx = fixture(name);
+  installLoggedState(fx);
+  writeStub(join(fx.trusted, 'tools', 'ops', 'delivery-plan.ts'), 'plan', [
+    { stdout: JSON.stringify({ delivery: { direct: false } }) },
+  ]);
+  const older = trustedState(fx, ['bump-attempt', TASK, 'test']);
+  expect(older.status, older.stderr).toBe(0);
+  return fx;
+}
+
+it.each([
+  [
+    'the default worktree is a link to the trusted checkout',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      symlinkSync(fx.trusted, fx.worktree);
+      return fx.trusted;
+    },
+  ],
+  [
+    'the trusted checkout lies at the default worktree itself, COULI_TRUSTED_ROOT is a link to it',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      renameSync(fx.trusted, fx.worktree);
+      symlinkSync(fx.worktree, fx.trusted);
+      return fx.worktree;
+    },
+  ],
+] as [string, (fx: Fixture) => string][])(
+  '[AC-CT-06zzzzzzzzf#6] dispatch: %s: refused before anything of the trusted root runs, nothing claimed, counted or started',
+  LONG,
+  (_label, arrange) => {
+    const fx = identityFixture('dispatch-trusted-is-worktree');
+    const checkout = arrange(fx);
+    // Everything later steps ask for is there: only the identity check can stop this dispatch.
+    mkdirSync(join(checkout, 'node_modules'), { recursive: true });
+    const stateFile = join(fx.runs, 'state', `${TASK}.json`);
+    const before = readFileSync(stateFile, 'utf8');
+    // As in practice dispatch.sh is the one of the trusted checkout; one of another checkout too.
+    const own = relative(AGENT_DIR, join(checkout, 'tools', 'agent', 'dispatch.sh'));
+    for (const script of [own, 'dispatch.sh']) {
+      for (const args of [[TASK], [TASK, '--handover']]) {
+        const res = runScript(script, args, fx.env);
+        expect(stubCalls(fx), res.stderr).toEqual([]);
+        expect(readFileSync(stateFile, 'utf8')).toBe(before);
+        expect(trustedTaskState(fx)?.attempts['test']).toBe(1);
+        expect(res.status, res.stderr).toBe(2);
+        const out = lastJsonLine(res.stdout);
+        expect(out).toMatchObject({ action: 'none', reason: 'worktree-is-trusted-root' });
+        expect(out['detail']).toContain('the trusted root is the worktree under test');
+        // codex-run.sh was not started, and the lock is gone.
+        expect(existsSync(join(fx.run, 'dispatch.log'))).toBe(false);
+        expect(existsSync(join(fx.run, 'dispatch.lock'))).toBe(false);
+        expect(observed(fx)).toEqual({});
+      }
+    }
+  },
+);
+
+it(
+  '[AC-CT-06zzzzzzzzf#6] dispatch: a worktree of its own is dispatched as before, also through a link',
+  LONG,
+  () => {
+    const fx = identityFixture('dispatch-own-worktree');
+    const place = join(fx.root, 'elsewhere');
+    gitIn(fx.main, ['worktree', 'move', fx.worktree, place]);
+    symlinkSync(place, fx.worktree);
+    const res = runScript('dispatch.sh', [TASK], fx.env);
+    expect(res.status, res.stderr).toBe(0);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'dispatched', phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0, worktree: place });
+    // The delivery plan is asked first, then the claim, as before.
+    expect(stubCalls(fx)[0]).toEqual(['plan', TASK, '--worktree', fx.worktree, '--json']);
+    expect(stubCalls(fx)[1]?.slice(0, 2)).toEqual(['state', 'claim']);
+    expect(trustedTaskState(fx)?.attempts['test']).toBe(2);
   },
 );

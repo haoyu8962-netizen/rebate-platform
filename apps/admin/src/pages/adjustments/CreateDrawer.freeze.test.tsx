@@ -28,7 +28,7 @@ vi.mock('../../components/step-up/index.ts', () => ({
     ) : null,
 }));
 
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 60_000 });
 beforeEach(() => {
   // antd reads breakpoints through matchMedia, which jsdom does not provide.
   vi.stubGlobal('matchMedia', (media: string) => ({

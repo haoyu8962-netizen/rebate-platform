@@ -178,9 +178,9 @@ it('[AC-CT-24zzw#2] 共用版本头、状态枚举和比例范围', () => {
   expect(Object.keys(statusCatalog).toSorted()).toEqual(statuses.toSorted());
 
   expect(field(doc, header, 'rule_version_id')['type']).toBe('string');
-  for (const name of ['effective_from', 'created_at']) {
-    expect(field(doc, header, name), name).toMatchObject(dateTime);
-  }
+  required(header, ['effective_from']);
+  accepts(doc, field(doc, header, 'effective_from'), [null, timestamp], [1, false, 'not-a-date']);
+  expect(field(doc, header, 'created_at'), 'created_at').toMatchObject(dateTime);
   for (const name of ['indirect_enabled', 'in_effect']) {
     expect(field(doc, header, name), name).toMatchObject({ type: 'boolean' });
   }
@@ -200,7 +200,7 @@ it('[AC-CT-24zzw#3] 起草的必填字段和六类保存异常', () => {
   const schema = body(doc, collection);
   required(schema, ['effective_from', 'base_version_id', 'indirect_enabled', 'rules', 'reserves']);
   expect(list(schema['required'])).not.toContain('note');
-  expect(field(doc, schema, 'effective_from')).toMatchObject(dateTime);
+  accepts(doc, field(doc, schema, 'effective_from'), [null, timestamp], [1, false, 'not-a-date']);
   ratios(doc, field(doc, schema, 'rules'), field(doc, schema, 'reserves'));
   note(doc, schema);
   // 缺整行规则和预留是校验问题，仍可保存草稿。
@@ -225,8 +225,9 @@ it('[AC-CT-24zzw#3] 起草的必填字段和六类保存异常', () => {
   accepts(
     doc,
     schema,
-    [draft],
+    [draft, { ...draft, effective_from: null }],
     [
+      without(draft, 'effective_from'),
       { ...draft, rules: [{ ...rule, order_type: 'shared' }] },
       { ...draft, rules: [{ ...rule, level: 4 }] },
       { ...draft, rules: [without(rule, 'platform')] },
@@ -420,8 +421,8 @@ it('[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值', () => {
   const doc = contract();
   const catalog = list(yaml('contracts/error-codes.yaml')['codes']).map(object);
   const existingCodes = new Set(catalog.map((entry) => entry['code']));
-  // 任务分支基线的码值数量。
-  expect(existingCodes.size).toBe(111);
+  // 基线 111 个错误码，加上 B1-38 新增的 30149。
+  expect(existingCodes.size).toBe(112);
   expect(catalog).toHaveLength(existingCodes.size);
   const validationError = catalog.find((entry) => entry['code'] === 20001);
   const badInput = at(validationError, 'data');

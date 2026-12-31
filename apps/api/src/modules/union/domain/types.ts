@@ -3,6 +3,7 @@
 // data, never an upstream response format.
 import type { components } from '@couli/contracts-ts';
 import type { QuotaPurpose } from '../../platform/index.ts';
+import type { UnionOrderDisplay } from './order-display.ts';
 import type { PriceAnomalyReason } from './taobao-price.ts';
 
 export type Platform = components['schemas']['PlatformCode'];
@@ -622,8 +623,8 @@ export interface UnionOrderNeutralFields {
 /**
  * B1-08zi（FU-REFUNDED-QUANTITY-WRITER，D10-814）：子订单的件数与已退件数，非负整数（≤ int4 上限）。
  * 只有京东映射给出（skuNum → quantity、skuReturnNum → refunded_quantity，同一行即同一 skuId）；
- * 京东本行缺字段或 JSON null 为 null。淘宝 / 拼多多不给（缺键），也不由 refund_tag / item_num /
- * return_status 推算。null 与缺键都表示「平台这次没给」：orders 沿用库内值。
+ * 京东本行缺字段或 JSON null 为 null。淘宝 / 拼多多不给（缺键）：它们的购买件数只供展示，走
+ * display.quantity（B1-08zzp）；已退件数没有字段，也不由 refund_tag / return_status 推算。null 与缺键都表示「平台这次没给」：orders 沿用库内值。
  */
 export interface UnionOrderQuantityFields {
   readonly quantity?: number | null;
@@ -662,6 +663,8 @@ export interface UnionOrder
    * est / settle）；报文分不开补贴的平台（京东、拼多多）为 null 或不给。没有值是 null，不是 0。
    */
   readonly subsidy_commission_fen?: bigint | null;
+  /** B1-08zzp：只供展示的字段（标题、图、店铺名、件数、佣金比例）；不参与归因、金额与内容哈希。 */
+  readonly display?: UnionOrderDisplay;
 }
 
 export interface OrderInput extends ItemRef {
@@ -901,6 +904,37 @@ export interface ShopConvertResult {
 /** B1-04zzt: where an adapter converts shops (UnionAdapter.shopConvertSources). */
 export type ShopConvertSources = readonly ['dataoke'];
 
+/**
+ * B1-38: one marketing activity (会场) the union lists. activityId is the union's own id as text
+ * (17-digit Taobao ids never pass through a number). targetRef is what convertActivity takes to
+ * make a promotion link (jd: the venue URL; taobao: the activity material id; pdd: `tmc:<id>`),
+ * null when the union gives none. Instants are ISO 8601 with offset, startAt before endAt.
+ */
+export interface UnionActivity {
+  readonly activityId: string;
+  readonly title: string;
+  readonly summary: string | null;
+  readonly rules: string | null;
+  readonly coverUrl: string | null;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly targetRef: string | null;
+}
+
+/** B1-38: one venue to convert; targetRef exactly as listActivities returned it. */
+export interface ActivityConvertReq {
+  readonly targetRef: string;
+}
+
+/**
+ * B1-38: the venue's promotion link carrying the identity's attribution parameters. `url` is https;
+ * `schemaUrl` is the app address the union returned with it (Pinduoduo only), absent when none.
+ */
+export interface ActivityConvertResult {
+  readonly url: string;
+  readonly schemaUrl?: string;
+}
+
 export interface BindReq {
   /** The credential (web_code: the authorization code; sdk_token: the SDK access token). */
   readonly authorizationCode: string;
@@ -1090,6 +1124,23 @@ export interface UnionAdapter {
     identity: UnionIdentity,
     ctx: CallCtx,
   ): Promise<ShopConvertResult>;
+  /**
+   * B1-38 (BR-WATCH-22): the activities the union lists now and for the coming days, every page of
+   * them. Always metered per upstream request through CallCtx.gateUpstream. Any failed page fails
+   * the whole call. Absent on a platform whose union has no activity list.
+   */
+  listActivities?(ctx: CallCtx): Promise<readonly UnionActivity[]>;
+  /**
+   * B1-38 (BR-ATTR-05, BR-ATTR-29): the venue promotion link of the server-built identity. A write
+   * (governed online, never retried). There is no no-rebate path: an identity without the
+   * platform's user parameter is refused before any request, and no address without promotion
+   * parameters is ever returned. The union refusing this venue is item_unavailable.
+   */
+  convertActivity?(
+    req: ActivityConvertReq,
+    identity: UnionIdentity,
+    ctx: CallCtx,
+  ): Promise<ActivityConvertResult>;
   bindPublisher?(req: BindReq, ctx: CallCtx): Promise<BindResult>;
   listOrders(win: TimeWindow, opt: OrderQueryOpt, ctx: CallCtx): Promise<OrderPage>;
   /**

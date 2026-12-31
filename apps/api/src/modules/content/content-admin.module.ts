@@ -5,6 +5,8 @@
 // Page configuration /admin/v1/pages* (F1-09f): drafts, publish, gray, rollback and their reads.
 // Popup asset upload POST /admin/v1/pages/popup-assets (F1-09r): checked Lottie JSON or picture to
 // MEDIA_STORE under its digest, one audit row on the primary handle; no page is touched.
+// Operations picture upload POST /admin/v1/image-assets/{purpose} (B1-36b): the same store and audit
+// handle; no page is touched.
 // Agreement versions /admin/v1/agreements* (F1-02p): list, one version, publish (totp step-up).
 // Dictionary editing /admin/v1/dict-items* (F1-02t): list, save-and-publish, history, rollback;
 // its keys are the union of contracts/texts.default.json and texts.admin.default.json (F1-02zd).
@@ -13,6 +15,8 @@
 // Version settings /admin/v1/app-versions* (F1-02zc): list, one platform and channel, save (the
 // totp tier only when the save raises min_supported_version). Saves take effect in the api
 // entry's version gate and /v1/app-versions/check as its cache refreshes (≤ CONTENT_CACHE_TTL_MS).
+// Search settings /admin/v1/search/{settings,hot-words,keyword-routes,default-word} (B1-36,
+// content.page): three config items, written through ConfigItemAdmin.
 // app.module imports this module on the admin entry only; the api and stream entries do not
 // serve /admin/v1. Permission checks go through platform's AdminOperationGuard, which the admin
 // module provides globally on the admin entry (content never imports admin).
@@ -84,6 +88,12 @@ import { bridgeOriginsSaveCheck } from './application/bridge-origins-save-check.
 import { defaultAvatarSaveCheck } from './application/default-avatar-save-check.ts';
 import { laborAgreementSaveCheck } from './application/labor-agreement-save-check.ts';
 import { aiConsentVersionSaveCheck } from './application/ai-consent-version-save-check.ts';
+import { searchDefaultWordSaveCheck } from './application/search-default-word-save-check.ts';
+import {
+  SearchSettingsAdmin,
+  type SearchSettingsFields,
+} from './application/search-settings-admin.ts';
+import { AdminSearchSettingsController } from './http/admin/search-settings.controller.ts';
 import { AdminConfigItemsController } from './http/admin/config-items.controller.ts';
 import { createKyselyConfigItemStore } from './infra/kysely-config-item-store.ts';
 import { PagePreviewService, type PagePreviewStore } from './application/page-preview.ts';
@@ -99,6 +109,8 @@ import type { PoolSourceTagsNormalizer } from './domain/pages/pool-source-tags.t
 import { AdminPagesController } from './http/admin/pages.controller.ts';
 import { PopupAssetUploader } from './application/popup-asset-uploader.ts';
 import { AdminPopupAssetsController } from './http/admin/popup-assets.controller.ts';
+import { ImageAssetUploader } from './application/image-asset-uploader.ts';
+import { AdminImageAssetsController } from './http/admin/image-assets.controller.ts';
 import { homeSectionsSchema } from './infra/home-schema.ts';
 import { createKyselyPageConfigStore } from './infra/kysely-page-config-store.ts';
 import { DictItemAdmin, type DictItemStore } from './application/dict-item-admin.ts';
@@ -146,6 +158,11 @@ export interface ContentAdminOptions {
    * carries such tags fails (50001) instead of normalizing them some other way.
    */
   readonly normalizePoolTags?: PoolSourceTagsNormalizer;
+  /**
+   * B1-36: which entry of a refused hot word or keyword shortcut list is wrong — catalog's, whose
+   * save check (configItemChecks) refused it; absent, the refusal names the list only.
+   */
+  readonly searchSettingsFields?: SearchSettingsFields;
 }
 
 const NO_POOL_TAGS_NORMALIZER: PoolSourceTagsNormalizer = () => {
@@ -237,7 +254,7 @@ const NO_DATABASE_APP_VERSIONS: AppVersionAdminStore = {
 };
 
 const NO_DATABASE_AUDIT: AuditPort = {
-  append: () => Promise.reject(new Error('content: popup asset uploads need the database')),
+  append: () => Promise.reject(new Error('content: picture uploads need the database')),
 };
 
 /** Monotonic milliseconds for the SVG conversion budget (not business time). */
@@ -246,7 +263,7 @@ const monotonicMs = (): number => performance.now();
 /**
  * F1-02zzzb: content's own save checks run first (bridge_origins, then B2-03w's
  * me.default_avatar_url, then B2-03x's six labor agreement keys, then B1-22zb's
- * legal.ai_third_party.version), then the assembler's checks.
+ * legal.ai_third_party.version, then B1-36's search.default_word), then the assembler's checks.
  */
 function withContentSaveChecks(checks: ConfigItemAdminChecks | undefined): ConfigItemAdminChecks {
   const save = checks?.save;
@@ -255,6 +272,7 @@ function withContentSaveChecks(checks: ConfigItemAdminChecks | undefined): Confi
     defaultAvatarSaveCheck(),
     laborAgreementSaveCheck(),
     aiConsentVersionSaveCheck(),
+    searchDefaultWordSaveCheck(),
   ];
   return {
     ...checks,
@@ -274,9 +292,11 @@ export class ContentAdminModule {
         AdminPlatformIconsController,
         AdminKillSwitchesController,
         AdminConfigItemsController,
+        AdminSearchSettingsController,
         AdminPagePreviewTokensController,
         AdminPagesController,
         AdminPopupAssetsController,
+        AdminImageAssetsController,
         AdminAgreementsController,
         AdminDictItemsController,
         AdminDictController,
@@ -366,11 +386,11 @@ export class ContentAdminModule {
                     queue,
                   ),
               clock,
-              (sections, unionHostBlock) =>
+              (sections, unionHostBlock, page) =>
                 (check ??= createPageSectionsCheck(
                   homeSectionsSchema(),
                   config.mediaPublicBaseUrl,
-                ))(sections, unionHostBlock),
+                ))(sections, unionHostBlock, page),
               options.normalizePoolTags ?? NO_POOL_TAGS_NORMALIZER,
             );
           },
@@ -393,6 +413,24 @@ export class ContentAdminModule {
             }),
         },
         {
+          provide: ImageAssetUploader,
+          inject: [APP_CONFIG, CLOCK, MEDIA_STORE, ROOT_LOGGER, { token: DB, optional: true }],
+          useFactory: (
+            config: AppConfig,
+            clock: Clock,
+            media: MediaStore,
+            logger: Logger,
+            db?: Kysely<Database>,
+          ): ImageAssetUploader =>
+            new ImageAssetUploader({
+              media,
+              audit: db === undefined ? NO_DATABASE_AUDIT : options.auditWriter(db, clock),
+              mediaPublicBaseUrl: config.mediaPublicBaseUrl,
+              logger: logger.child({ module: 'content' }),
+              monotonicMs,
+            }),
+        },
+        {
           provide: ConfigItemAdmin,
           inject: [CLOCK, ROOT_LOGGER, { token: DB, optional: true }],
           useFactory: (clock: Clock, logger: Logger, db?: Kysely<Database>): ConfigItemAdmin =>
@@ -404,6 +442,12 @@ export class ContentAdminModule {
               logger,
               withContentSaveChecks(options.configItemChecks),
             ),
+        },
+        {
+          provide: SearchSettingsAdmin,
+          inject: [ConfigItemAdmin],
+          useFactory: (items: ConfigItemAdmin): SearchSettingsAdmin =>
+            new SearchSettingsAdmin(items, options.searchSettingsFields),
         },
         {
           // F1-02t /admin/v1/dict-items*: the keys are both default files together (F1-02zd W5),

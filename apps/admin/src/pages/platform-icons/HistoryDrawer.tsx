@@ -97,7 +97,7 @@ export function HistoryDrawer({
           {t.historyTitle(platform)}
           <div>
             <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
-              {t.historySubtitle(icon.key)}
+              {icon.key}
             </Typography.Text>
           </div>
         </>

@@ -1,0 +1,65 @@
+id: F1-08gb
+repo: rebate-platform
+title: 'F1-08gb：后台「报表」页接上资金看板——已入账未回款、负余额、待打款笔数、垫资水位四张卡，只用已有读接口；漏斗与 Agent 两张看板写明尚未接入'
+type: impl
+# 2026-12-29 负责人在规划仓库的桌面会话直接指派（规划仓库 docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226；01 F-ADM-20）。纯前端，不改契约与后端。
+# 数据：已入账未回款（按平台与合计，可为负、照实显示）、负余额（金额与人数）、垫资水位来自 GET /admin/v1/fund-ledger（权限 fund.view）；
+#   待打款只显示笔数，取 GET /admin/v1/withdrawals?status=APPROVED&page_size=1 的 total，并链到打款队列；不显示金额。
+# 行为：进页各读一次、不轮询；【刷新】重读两个接口，读取中再点不重发。两个请求各自失败、各自【重试】，失败后不留旧数、不显示 0；10403 显示无权限。
+#   水位分开写：未录入、已过期、水位低、正常；缺预计提现时不说成已过期。资金三张卡标「截至 <时刻>｜实时」。
+#   没有 fund.view：不渲染资金区、不发这两个请求，只看到「转链与成交漏斗、Agent 看板尚未接入。」「报表」菜单的可见条件不变。
+# 目录：页面放 apps/admin/src/pages/fund-report/（根 .gitignore、eslint 与测试机同步都忽略名为 reports 的目录，所以不用 pages/reports/）；菜单 id 与地址 /reports 不变。
+# 冻结用例：下面五块把「报表」当占位页或断言进页零请求，随页面接入过时，只改这部分，其余断言不动。
+# 不做：趋势图、图表库、导出、负余额用户表、日期筛选、Grafana 入口、缓存。
+# 严格档（App.tsx 与资金页面不在普通页面名单）：规则测试由没有看过实现的独立 Claude 写，Codex 评审规则测试与代码。
+refs: [BR-FUND-20, BR-FUND-18, BR-WDR-18]
+refs_hash:
+  BR-FUND-20: c29dae35777c
+  BR-FUND-18: c7ebd23ee75e
+  BR-WDR-18: 9247640dde57
+deps: [F1-10n]
+paths:
+  - 'apps/admin/src/pages/fund-report/**'
+  - 'apps/admin/src/texts/reports.ts'
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/layout/{menu-link.ts,shell-links.test.tsx}'
+test_paths:
+  - 'test/spec/frontend/admin-fund-report/**' # 新目录
+  - 'test/spec/frontend/admin-admins/list.test.ts'
+  - 'test/spec/frontend/admin-platform-icons/menu.test.ts'
+  - 'test/spec/frontend/admin-antd/pages.test.ts'
+  - 'test/spec/frontend/admin-console-complete/operations.test.ts'
+  - 'test/spec/frontend/admin-commission-rules/access.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-admins/list.test.ts'
+    test: '[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调用方 renderPage 与其余占位页'
+    reason: rule_change
+    br: [BR-FUND-20]
+    note: '超管打开「报表」现在是真实页面，会读资金台账与待打款笔数两个接口：块里拿「报表」当占位页、断言零请求的部分随之过时。默认接线只对超管 admins 生效、保留调用方 renderPage 的断言不动'
+  - file: 'test/spec/frontend/admin-platform-icons/menu.test.ts'
+    test: '[AC-F1-06zd-MENU#4] 默认页接线不顶替调用方 renderPage，也不影响其余菜单的占位页'
+    reason: rule_change
+    br: [BR-FUND-20]
+    note: '同上：块里拿「报表」当占位页、断言零请求的部分随之过时；不顶替调用方 renderPage 的断言不动'
+  - file: 'test/spec/frontend/admin-antd/pages.test.ts'
+    test: '[AC-F1-06p-PAGES#3] 尚未接入页面用 antd 反馈组件呈现'
+    reason: rule_change
+    br: [BR-FUND-20]
+    note: '「报表」不再是占位页，占位原文「该页面尚未接入，接入后在这里显示。」在这一页不再出现：改核报表页里「转链与成交漏斗、Agent 看板尚未接入」的说明仍用 antd 反馈组件呈现'
+  - file: 'test/spec/frontend/admin-console-complete/operations.test.ts'
+    test: '[AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入'
+    reason: rule_change
+    br: [BR-FUND-20]
+    note: '「报表」接上资金看板后也是真实页面：侧栏不再有未接入标记，报表页不再是整页占位；漏斗与 Agent 两张看板仍如实写尚未接入'
+  - file: 'test/spec/frontend/admin-commission-rules/access.test.ts'
+    test: '[AC-F1-08cj-001#1] [AC-F1-08cj-001#2] 规则发布者、财务和超管有分佣规则菜单，运营没有'
+    reason: rule_change
+    br: [BR-FUND-20]
+    note: '用例把账号落在「报表」页再看菜单：有 fund.view 的账号现在会在这一页读资金台账与待打款笔数，夹具要认得这两个请求。菜单有无的断言不动'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-fund-report/**'
+status: done
+pr: 1450

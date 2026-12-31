@@ -1,0 +1,38 @@
+id: CT-06zzzzzzzze
+repo: rebate-platform
+title: '合并排队：写测提交只要求是分支分出点的后代，资金与归属任务仍接主干最新一步（规划/11 §7.3 第 28 项）'
+type: guard-change
+# 2026-12-27 入账（approvals 305）。来由：guard-git 要求证据文件的 spec_commit 是 --base（主干最新一步）的后代，主干每合进一张改动，在途任务都要重接、重出证据、重跑约 45 分钟检查；2026-12-26 一张任务因此重接两次。负责人 2026-12-27 选 A。
+# 做：
+# (1) tools/guard/lib/spec-base.ts：spec_commit 只要求是 merge-base(--base, 头提交) 的后代、头提交的祖先。
+# (2) 严格档不放宽：分出点到头提交的改动命中 MONEY_PATHS（tools/lib/task-file.ts）时，仍要求 spec_commit 是 --base 的后代，原因写进报错。判不出改动清单时按严格档处理。
+# (3) tools/guard/run.ts：path-guard-author 的范围从分出点算到 spec_commit，不再从 --base 算（--base 领先分支时，两点差异会把主干新合进的改动算成作者的）。
+# (4) 同步 tools/README.md 的说明。
+# 不做：ledger-overwrite、protected-paths、test-guard 已按分出点判（CT-06zzzzg），不动；migration-sequence 仍按主干最新一步判；先红、证据文件、独立评审、必过检查都不变。
+# 台账随本 PR 走，保护路径按下面的 protected_paths 放行，不加标签（CT-06zzzzzzzzd 之后的第一张门禁任务）。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/guard/lib/spec-base.ts'
+  - 'tools/guard/lib/spec-base.test.ts'
+  - 'tools/guard/run.ts'
+  - 'tools/guard/guard-cli.test.ts'
+  - 'tools/guard/lib/approvals.test.ts'
+  - 'tools/README.md'
+  - 'ops/approvals.yaml'
+  - 'ops/evidence/README.md'
+test_paths:
+  - 'test/spec/ci/spec-commit-fork-point/**'
+protected_paths:
+  - 'tools/guard/lib/spec-base.ts'
+  - 'tools/guard/lib/spec-base.test.ts'
+  - 'tools/guard/run.ts'
+  - 'tools/guard/guard-cli.test.ts'
+  - 'tools/guard/lib/approvals.test.ts'
+  - 'tools/README.md'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify:fast'
+status: done

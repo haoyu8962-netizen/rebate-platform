@@ -117,6 +117,7 @@ export interface AdminUsers {
   id: string;
   is_super: boolean;
   locked_until: Timestamp | null;
+  login_2fa_enabled: Generated<boolean>;
   login_name: string;
   password_hash: string;
   password_must_change: Generated<boolean>;
@@ -493,6 +494,45 @@ export interface Blocklist {
   value: string | null;
   value_hmac: string | null;
   violation_type: string;
+}
+
+export interface CampaignCollectStates {
+  app_id: string;
+  last_error_code: string | null;
+  last_item_count: number | null;
+  last_started_at: Timestamp | null;
+  last_success_at: Timestamp | null;
+  next_run_at: Timestamp;
+  platform: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CampaignReminders {
+  app_id: string;
+  campaign_id: string;
+  created_at: Generated<Timestamp>;
+  id: string;
+  user_id: string;
+}
+
+export interface Campaigns {
+  app_id: string;
+  cover_url: string | null;
+  created_at: Generated<Timestamp>;
+  curated: Generated<boolean>;
+  end_at: Timestamp;
+  hidden_reason: string | null;
+  id: string;
+  last_seen_at: Timestamp | null;
+  platform: string;
+  rules: string | null;
+  source: string;
+  source_ref: string;
+  start_at: Timestamp;
+  summary: string | null;
+  target_ref: string | null;
+  title: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface CategoryBlocklist {
@@ -1245,6 +1285,7 @@ export interface Orders {
   settle_period: string | null;
   settled_at: Timestamp | null;
   shop_id: string | null;
+  shop_name: string | null;
   shop_type: string | null;
   source_match: string | null;
   source_scene: string | null;
@@ -2526,6 +2567,9 @@ export interface DB {
   bad_debt_writeoffs: BadDebtWriteoffs;
   beneficiary_credits: BeneficiaryCredits;
   blocklist: Blocklist;
+  campaign_collect_states: CampaignCollectStates;
+  campaign_reminders: CampaignReminders;
+  campaigns: Campaigns;
   category_blocklist: CategoryBlocklist;
   claim_items: ClaimItems;
   claims: Claims;

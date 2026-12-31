@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { AuditInput, Clock } from '../../platform/index.ts';
 import {
   PageConfigAdmin,
@@ -10,6 +10,7 @@ import {
   type PageConfigStore,
   type PageConfigTx,
   type PageRow,
+  type PageSectionsCheck,
   type PageView,
 } from './page-config-admin.ts';
 
@@ -473,4 +474,32 @@ it('[AC-F1-09p#u7] a due slot whose version is no longer a draft throws and chan
   t.clock.ms = at;
   await expect(t.save(4)).rejects.toThrow('no longer a draft');
   expect(JSON.stringify(t.state())).toBe(before);
+});
+
+it('[AC-B1-36#u22] me / search 的保存与发布都带 page_key，两个来源配置一次读出；首页不读', async () => {
+  const pages: unknown[] = [];
+  const t = setup();
+  const read = vi.fn<NonNullable<PageConfigTx['configValues']>>(
+    async () => new Map([['h5_base_url', 'https://h5.test']]),
+  );
+  const store: PageConfigStore = {
+    ...t.store,
+    transaction: (work) => t.store.transaction((tx) => work({ ...tx, configValues: read })),
+  };
+  const check: PageSectionsCheck = (_sections, _block, page) => {
+    pages.push(page);
+    return [];
+  };
+  const admin = new PageConfigAdmin(store, t.clock, check, noTags);
+  await admin.save(ACTOR, 'me', { sections: [], expected_revision: 0 });
+  await admin.publish(ACTOR, 'me', { version: 1, gray_percent: 100, expected_revision: 1 });
+  const seen = { key: 'me', h5BaseUrl: 'https://h5.test', bridgeOrigins: undefined };
+  expect(pages).toEqual([seen, seen]);
+  expect(read.mock.calls).toEqual([
+    ['a1', ['h5_base_url', 'bridge_origins']],
+    ['a1', ['h5_base_url', 'bridge_origins']],
+  ]);
+  await admin.save(ACTOR, 'home', { sections: [], expected_revision: 2 });
+  expect(pages[2]).toBeUndefined();
+  expect(read).toHaveBeenCalledTimes(2);
 });

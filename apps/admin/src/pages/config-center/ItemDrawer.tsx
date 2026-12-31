@@ -21,6 +21,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { DRAWER, drawerWidth, useDiscard } from '../../components/dialog/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
@@ -124,7 +125,8 @@ export function ItemDrawer({
   const history: HistoryState =
     loaded !== undefined && loaded.id === requestId ? loaded.state : { status: 'loading' };
   const name = displayName(row.key);
-  const stepUp = needsStepUp(row.permission);
+  const waived = useStepUpWaived();
+  const stepUp = needsStepUp(row.permission) && !waived;
   const locked = busy || unconfirmed;
 
   // Versions of the item; read again when the item's version changes (after a re-read).

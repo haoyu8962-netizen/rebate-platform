@@ -33,7 +33,7 @@ it('[AC-B3-03p#8][BR-AI-18] 输出按句审核时限按本 run 的 app 读 agent
     expect(s.configValue.mock.calls.length, `${appId}: read for this run`).toBeGreaterThan(reads);
     expect(s.configValue).toHaveBeenLastCalledWith(appId, TIMEOUT_KEY);
     expect(s.calls.length, `${appId}: one review request`).toBe(sent + 1);
-    expect(requestContent(s.calls[sent]!.init).service).toBe('llm_response_moderation');
+    expect(requestContent(s.calls[sent]!.init).service).toBe('response_security_check');
   }
   expect(s.unexpectedFetch).not.toHaveBeenCalled();
 });
@@ -117,7 +117,7 @@ it.each([
     const port = createStreamOutputReview(s.deps).forRun(APP_A, runSignal());
     expect(await port.review('合成说明。')).toBe(verdict);
     expect(s.calls).toHaveLength(1);
-    expect(requestContent(s.calls[0]!.init).service).toBe('llm_response_moderation');
+    expect(requestContent(s.calls[0]!.init).service).toBe('response_security_check');
     expect(s.configValue).toHaveBeenCalledWith(APP_A, TIMEOUT_KEY);
     expect(s.unexpectedFetch).not.toHaveBeenCalled();
   },

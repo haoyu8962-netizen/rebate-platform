@@ -38,7 +38,7 @@ import { loadUnionEndpoints } from './infra/endpoints.ts';
 import { createUnionHttpTransport } from './infra/http-transport.ts';
 import { checkJdProductKeyMode, type JdProductKeyMode } from './infra/jd/orders.ts';
 import type { JdWarning } from './infra/jd/response.ts';
-import type { PddQueryIdentity } from './infra/pdd/pdd-adapter.ts';
+import type { PddOrderSlotReader, PddQueryIdentity } from './infra/pdd/pdd-adapter.ts';
 import type { PddWarning } from './infra/pdd/response.ts';
 import {
   createUnionRegistry,
@@ -69,6 +69,7 @@ import type { TaobaoSearchFallbackWarning } from './infra/taobao/search-fallback
 import { isTaobaoPublisherAuthWarning } from './infra/taobao/publisher.ts';
 import type { TaobaoWarning } from './infra/taobao/response.ts';
 import { readActivePddQueryPid } from './pids/query-reader.ts';
+import { readPddOrderSlots } from './pids/pdd-order-slots.ts';
 import { readTaobaoOrderSlots } from './pids/taobao-order-slots.ts';
 import { readTaobaoSearchSlot } from './pids/taobao-search-slot.ts';
 
@@ -249,6 +250,13 @@ function logPddWarning(logger: RootLogger, warning: PddWarning): void {
         method: warning.type,
       },
       'pinduoduo service fee configuration warning',
+    );
+    return;
+  }
+  if (warning.event === 'pdd_order_foreign_slot') {
+    logger.warn(
+      { event: warning.event, platform: 'pdd', method: warning.type, count: warning.count },
+      'pinduoduo order page holds unreadable rows of other promotion slots; left out',
     );
     return;
   }
@@ -758,6 +766,24 @@ function pddQueryIdentity(
 }
 
 /**
+ * B1-38c (BR-ATTR-02): the live pdd adapter's order slot reader, every pdd PID of ctx.appId (retired
+ * included), read again on every order call. The rest is as taobaoOrderSlots.
+ */
+function pddOrderSlots(source: QueryPidSource): PddOrderSlotReader {
+  return async (ctx) => {
+    const db = source.db;
+    if (db === undefined) {
+      throw new UnionError(
+        'adapter_unimplemented',
+        'Union adapter for pdd has no database to read the order slots from',
+        'pdd',
+      );
+    }
+    return readPddOrderSlots(db, ctx.appId);
+  };
+}
+
+/**
  * The UNION_REGISTRY factory: only the passed config is read, never process.env. pdd live without
  * PDD_QUERY_CUSTOM_PARAMETERS still starts and warns once with only the variable name.
  */
@@ -802,6 +828,7 @@ async function startUnionRegistry(
       transport: archivedTransport(createUnionHttpTransport(), source, clock, logger),
       warn: (warning: PddWarning) => logPddWarning(logger, warning),
       queryIdentity: pddQueryIdentity(source, customParameters, logger, readScope),
+      orderSlots: pddOrderSlots(source),
     };
   }
   let taobaoLive: TaobaoLiveOptions | undefined;

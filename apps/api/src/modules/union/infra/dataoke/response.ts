@@ -80,6 +80,11 @@ export interface DataokeUnwrapOptions {
    * either way; HTTP faults, non-JSON bodies and non-success codes are not affected.
    */
   readonly missingData?: UnionErrorCode;
+  /**
+   * B1-38: the interface answers `data` as an array (the activity list); it is returned as
+   * `{ list }`. Absent: an array stays upstream_unavailable.
+   */
+  readonly arrayData?: true;
 }
 
 // data 内淘宝 TOP error_response（与 B1-04j taobao/response.ts 同义）。
@@ -146,7 +151,7 @@ export function unwrapDataokeResponse(
   warn?: (event: DataokeWarning) => void,
   options: DataokeUnwrapOptions = {},
 ): Readonly<Record<string, unknown>> {
-  const { outerCodes, missingData } = options;
+  const { outerCodes, missingData, arrayData } = options;
   if (response.status >= 500) {
     throw failure('upstream_unavailable', path, `HTTP ${response.status}`);
   }
@@ -169,6 +174,7 @@ export function unwrapDataokeResponse(
   if ((data === undefined || data === null) && missingData !== undefined) {
     throw failure(missingData, path, 'response has no data');
   }
+  if (arrayData === true && Array.isArray(data)) return { list: data };
   if (!isRecord(data))
     throw failure('upstream_unavailable', path, 'response data is not an object');
   if (Object.hasOwn(data, 'error_response')) throw topFailure(path, data.error_response, warn);

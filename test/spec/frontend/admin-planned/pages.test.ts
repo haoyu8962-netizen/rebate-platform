@@ -148,7 +148,12 @@ it(
     await placeholder();
     await settled(server);
     expect(menuLink('风控').getAttribute('aria-current')).toBe('page');
-    expect(tab('规则清单')).toBeDefined();
+    // Appeals are the page's other part: exactly these two tabs.
+    expect(
+      within(mainElement())
+        .queryAllByRole('tab')
+        .map((node) => node.textContent),
+    ).toEqual(['规则清单', '申诉']);
     expect(server.log).toEqual([]);
     expect(screen.queryAllByRole('table')).toHaveLength(0);
     quiet(onError);

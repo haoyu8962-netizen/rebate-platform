@@ -1,5 +1,6 @@
 // notification's admin console routes (B1-12z): /admin/v1/notify-channels* (CT-24t; 08 BR-TEXT-20
-// 细则「短信渠道登记与后台渠道开关」). app.module imports this module on the admin entry only.
+// 细则「短信渠道登记与后台渠道开关」) and the read-only send log /admin/v1/notify-logs (F1-10q; it
+// needs only the database). app.module imports this module on the admin entry only.
 // Permission and step-up checks go through platform's AdminOperationGuard (notification never
 // imports admin); each write and its audit row share one transaction (`auditWriter`: admin's
 // writer bound to the transaction handle). The ports app.module assembles:
@@ -38,6 +39,10 @@ import {
 } from './admin-channels/sms-test-sender.ts';
 import { createTemplateStore, type TemplateStore } from './admin-channels/store.ts';
 import { AdminNotifyChannelsController } from './http/admin/notify-channels.controller.ts';
+import {
+  ADMIN_NOTIFY_LOGS_DB,
+  AdminNotifyLogsController,
+} from './http/admin/notify-logs.controller.ts';
 import { createNotifyValidators } from './http/admin/notify-channels.validation.ts';
 
 /** D10-341: ordinary until specs/fund-term-keys.yaml registers them (personal data copy). */
@@ -75,8 +80,13 @@ export class NotificationAdminModule {
   static forAdmin(options: NotificationAdminOptions): DynamicModule {
     return {
       module: NotificationAdminModule,
-      controllers: [AdminNotifyChannelsController],
+      controllers: [AdminNotifyChannelsController, AdminNotifyLogsController],
       providers: [
+        {
+          provide: ADMIN_NOTIFY_LOGS_DB,
+          inject: [{ token: DB, optional: true }],
+          useFactory: (db: Kysely<Database> | undefined): Kysely<Database> | null => db ?? null,
+        },
         {
           provide: notifySmsTestSenderToken(),
           inject: [APP_CONFIG, ROOT_LOGGER, CLOCK],

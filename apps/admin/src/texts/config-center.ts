@@ -7,9 +7,20 @@ import { configGroupedNames, configItemNames } from './config-center-names.ts';
 /** F1-08ct: no time is given (D10-4262); why it may take a while is said in drawer.effectText. */
 const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
 
+/**
+ * F1-02zzzj: a switch without its own row keeps the same-named entry of features.flags (client-config.ts
+ * flagRows); the client default applies only when that has no entry either.
+ */
+const flagUnsetNote = (byDefault: '开启' | '关闭'): string =>
+  `未单独设置时沿用基础配置；基础配置里也没有这个键时，默认${byDefault}。`;
+
+/** F1-02zzzj (BR-ID-16 细则「服务端开关」①): one text for the three clipboard.enabled.<platform>. */
+const CLIPBOARD_PLATFORM_DESCRIPTION = `关闭后，App 不再识别剪贴板里这个平台的链接和口令，自动识别和手动粘贴都一样，iOS、Android、鸿蒙均适用。只关闭对这个平台的识别，不会停止读取剪贴板。${flagUnsetNote('开启')}`;
+
 export const configCenterTexts = {
   title: '配置中心',
   history: '变更记录',
+  dictItems: '文案字典',
   object: '配置项',
   groups: {
     withdraw: '提现设置',
@@ -62,6 +73,8 @@ export const configCenterTexts = {
   systemInit: '系统初始化',
   dash: '—',
   builtinDefault: '使用内置默认值',
+  /** Current value of an unset key of baseFlagKeys; short enough for the list's 当前值 column. */
+  baseFlagUnset: '沿用基础配置',
   emptyList: '空列表',
   booleanOn: '开启',
   booleanOff: '关闭',
@@ -77,8 +90,8 @@ export const configCenterTexts = {
   reload: '重新读取',
   retry: '重试',
   drawer: {
-    editTitle: (name: string): string => `编辑配置 · ${name}`,
-    viewTitle: (name: string): string => `查看配置 · ${name}`,
+    editTitle: (name: string): string => `编辑配置：${name}`,
+    viewTitle: (name: string): string => `查看配置：${name}`,
     description: '说明',
     key: '键',
     current: '当前值',
@@ -186,7 +199,7 @@ export const configCenterTexts = {
     rollbackStepUp: '验证并回滚',
   },
   batchDrawer: {
-    title: (group: string): string => `批量修改 · ${group}`,
+    title: (group: string): string => `批量修改：${group}`,
     scope: '修改范围',
     scopes: {
       'config.general': '普通配置',
@@ -273,6 +286,13 @@ export const configCenterTexts = {
     'agent.result_check.provider':
       'AI 找货结果用哪种方式核对。尚未接入，修改不起作用：服务端目前固定按规则核对。',
     external_hosts: '允许打开的外部域名清单。',
+    kf: '用户联系客服时打开的链接，必须以 https:// 开头，地址里不能带账号密码。格式：{"url":"https://客服链接"}，只能有 url 这一项。',
+    help_links:
+      '各页面的帮助入口打开哪篇文章；没写的入口按未配置处理。保存时整体替换，要保留的入口也要写上。格式：{"login_help":{"route":"Help","params":{"article_id":"文章 ID"}}}，route 固定写 Help。可用键名：login_help（登录遇到问题）、price_compare（比价说明）、withdraw_rules（提现规则）、share_rules（分享规则）、invite_rules（邀请页完整规则）、invite_reward_rules（邀请页活动规则）。当前值里已有的其他键名（如 faq.invite_code_bind、claim_guide. 开头的）要保留也须原样写上。保存时不检查文章是否存在，请先核对文章 ID。',
+    'ui.grayscale': `开启后首页显示为灰色。只作用于三端首页，H5 不变灰。${flagUnsetNote('关闭')}`,
+    'clipboard.enabled.taobao': CLIPBOARD_PLATFORM_DESCRIPTION,
+    'clipboard.enabled.jd': CLIPBOARD_PLATFORM_DESCRIPTION,
+    'clipboard.enabled.pdd': CLIPBOARD_PLATFORM_DESCRIPTION,
     'growth.invite_reward.amount_fen':
       '被邀请人首单确认收货并入账后，邀请人与被邀请人各得的奖励金额；开关打开时须至少 1 分。',
     'growth.invite_reward.daily_budget_fen':
@@ -325,6 +345,13 @@ export const configCenterTexts = {
   },
   /** Values the owner has yet to confirm (08): marked 取值待确认. */
   pendingOwnerKeys: ['withdraw.payee_daily_count'] as readonly string[],
+  /** F1-02zzzj: switches that follow features.flags while unset (see flagUnsetNote). */
+  baseFlagKeys: [
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
+  ] as readonly string[],
   countKeys: [
     'withdraw.daily_count_per_user',
     'withdraw.monthly_count_per_user',

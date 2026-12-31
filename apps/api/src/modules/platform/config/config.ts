@@ -26,7 +26,7 @@ import {
   type PriorIdentityKeyringConfig,
 } from './keyring-prior-identity.ts';
 import { readExportStoreConfig } from './export-store.ts';
-import { readMediaConfig } from './media.ts';
+import { readMediaConfig, readMediaOssConfig, type MediaOssConfig } from './media.ts';
 import { readPddConfig, type PddClientConfig } from './pdd.ts';
 import { readPddQueryConfig } from './pdd-query.ts';
 import type { EntryName } from '../entries.ts';
@@ -198,6 +198,8 @@ export interface AppConfig {
    * and URLs then fail per request). A hand-built config without it counts as unset.
    */
   readonly mediaPublicBaseUrl?: string | undefined;
+  /** B1-30b: the public media bucket, staging / prod only; absent without MEDIA_OSS_* (./media.ts). */
+  readonly mediaOss?: MediaOssConfig | null | undefined;
   /**
    * EXPORT_STORE_BASE_URL / EXPORT_STORE_SIGNING_KEY (./export-store.ts, B1-34d): base and HMAC key
    * of the private export store's signed links. loadConfig gives the local / test defaults when
@@ -535,6 +537,7 @@ export function loadConfig(
     problems.push(...readAdminAuthConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     problems.push(...readMediaConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     problems.push(...readExportStoreConfig(appEnv.success ? appEnv.data : undefined, env).problems);
+    if (appEnv.success) problems.push(...readMediaOssConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readPddConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readTaobaoConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readDataokeConfig(appEnv.data, env).problems);
@@ -580,6 +583,8 @@ export function loadConfig(
   violations.push(...adminProblems);
   const { mediaPublicBaseUrl, problems: mediaProblems } = readMediaConfig(values.APP_ENV, env);
   violations.push(...mediaProblems);
+  const { mediaOss, problems: mediaOssProblems } = readMediaOssConfig(values.APP_ENV, env);
+  violations.push(...mediaOssProblems);
   const {
     exportStoreBaseUrl,
     exportStoreSigningKey,
@@ -671,6 +676,7 @@ export function loadConfig(
     trustedProxies,
     adminAuth,
     mediaPublicBaseUrl,
+    ...(mediaOss === null ? {} : { mediaOss }),
     exportStoreBaseUrl,
     exportStoreSigningKey,
     pdd,

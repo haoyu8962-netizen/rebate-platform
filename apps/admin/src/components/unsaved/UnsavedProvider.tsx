@@ -8,14 +8,15 @@
 // under it, it closes without leaving, and 【放弃修改并离开】 leaves only from that same address.
 import { Button, Modal } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { unsavedTexts as t } from '../../texts/shell.ts';
+import { unsavedTexts } from '../../texts/shell.ts';
 import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
-import { UnsavedContext, type UnsavedRegister } from './context.ts';
+import { UnsavedContext, type LeaveTexts, type UnsavedRegister } from './context.ts';
 
 interface Question {
   readonly proceed: () => void;
   /** The address (path, query, hash) the question was asked at. */
   readonly at: string;
+  readonly texts: LeaveTexts;
 }
 
 /** The address shown now, as the browser has it. */
@@ -23,25 +24,26 @@ const addressNow = (): string =>
   `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
 export function UnsavedProvider({ children }: { readonly children: ReactNode }): ReactElement {
-  const reports = useRef<ReadonlySet<symbol>>(new Set());
+  const reports = useRef<ReadonlyMap<symbol, LeaveTexts>>(new Map());
   const [question, setQuestion] = useState<Question>();
 
   const value = useMemo<UnsavedRegister>(
     () => ({
-      register: () => {
+      register: (texts = unsavedTexts) => {
         const report = Symbol();
-        reports.current = new Set([...reports.current, report]);
+        reports.current = new Map([...reports.current, [report, texts]]);
         return () => {
-          reports.current = new Set([...reports.current].filter((one) => one !== report));
+          reports.current = new Map([...reports.current].filter(([one]) => one !== report));
           // F1-08cy: nothing unsaved any more (the page went away): nothing left to ask about.
           if (reports.current.size === 0) setQuestion(undefined);
         };
       },
       hasUnsaved: () => reports.current.size > 0,
       guard: (proceed) => {
-        if (reports.current.size === 0) proceed();
+        const texts = [...reports.current.values()].at(-1);
+        if (texts === undefined) proceed();
         // One question at a time: asking again while it is open changes nothing.
-        else setQuestion((open) => open ?? { proceed, at: addressNow() });
+        else setQuestion((open) => open ?? { proceed, at: addressNow(), texts });
       },
     }),
     [],
@@ -62,6 +64,7 @@ export function UnsavedProvider({ children }: { readonly children: ReactNode }):
       {children}
       {question === undefined ? null : (
         <LeaveDialog
+          texts={question.texts}
           onStay={() => setQuestion(undefined)}
           onLeave={() => {
             setQuestion(undefined);
@@ -76,12 +79,13 @@ export function UnsavedProvider({ children }: { readonly children: ReactNode }):
 }
 
 interface LeaveDialogProps {
+  readonly texts: LeaveTexts;
   readonly onStay: () => void;
   readonly onLeave: () => void;
 }
 
 /** Esc stays; a press on the mask does nothing. */
-function LeaveDialog({ onStay, onLeave }: LeaveDialogProps): ReactElement {
+function LeaveDialog({ texts: t, onStay, onLeave }: LeaveDialogProps): ReactElement {
   // The dialog goes away by unmounting (no closing step of its own), so the focus is put back here.
   const [focusedBefore] = useState(() => document.activeElement);
   const stayRef = useRef<HTMLButtonElement>(null);

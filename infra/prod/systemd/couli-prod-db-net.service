@@ -1,0 +1,15 @@
+[Unit]
+Description=Couli production: addresses of the database and Redis, on this host only
+Before=etcd.service patroni.service haproxy.service redis-prod-1-6379.service docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Not an address of a Docker bridge: those appear only after Docker has started, and PostgreSQL
+# would not pick them up later.
+ExecStart=/bin/sh -c 'ip link show cproddb0 > /dev/null 2>&1 || ip link add cproddb0 type dummy'
+ExecStart=/bin/sh -c 'ip address replace 10.78.42.1/32 dev cproddb0 && ip address replace 10.78.42.2/32 dev cproddb0 && ip link set cproddb0 up'
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=etcd.service patroni.service haproxy.service redis-prod-1-6379.service

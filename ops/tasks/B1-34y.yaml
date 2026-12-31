@@ -1,0 +1,38 @@
+id: B1-34y
+repo: rebate-platform
+title: '后台一般页面要用的两处契约补充：GET /admin/v1/me/permissions 加 totp_unbound，供验证框只给本人已开启的验证方式（BR-ID-34）；后台字典补协议类型、个人信息副本状态与交付方式三组中文名（BR-TEXT-25）'
+type: impl
+# 2026-12-28 入账（主会话，规划/11 §7.3 第 30 项）。来源：F1-10n 的实现评审第 3 轮与规则测试评审第 1 轮。
+# 现状：契约只下发 verify_phone_masked，页面不知道本人有没有绑定验证器；只开短信的账号仍先看到动态码输入框，填了会被记为输错（连续 5 次锁定 30 分钟）。
+# 做：AdminMe 加可选字段 totp_unbound，只在本人没有绑定验证器时下发且恒为 true；已绑定的账号响应不变。判断口径与 POST /admin/v1/auth/step-up 的动态码分支相同（密钥与绑定时刻都有才算已绑定）。
+# 又做（F1-10n 规则测试评审第 2 轮）：contracts/texts.admin.default.json 按 BR-TEXT-25 取值表补 agreements.type、personal_data_copy_status、personal_data_copy_delivery 共 14 个键，名字逐字照 08；specs/fund-term-keys.yaml 逐键归普通（不涉返利、余额、提现），重出生成物。先例 F1-08czj。
+# 不做：不改登录、锁定、二次验证的判定与清单，不改权限点，不建迁移；页面用上这个字段归 F1-10n（它碰到的两处）与 F1-08czm（其余页面）。
+# 评审：碰后台授权模块，按严格档，独立写测、独立评审。
+refs: [BR-ID-34, BR-TEXT-25, BR-TEXT-12]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+  BR-TEXT-25: 6f69b31ce499
+  BR-TEXT-12: 98094e9d2f49
+deps: [B1-34x]
+paths:
+  - 'contracts/openapi.yaml' # 只加 AdminMe.totp_unbound 与它的说明、示例
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts' # 生成物，随契约重出
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/api/src/modules/admin/application/admin-step-up{,.test}.ts'
+  - 'apps/api/src/modules/admin/http/admin/step-up.controller{,.test}.ts'
+  - 'apps/api/src/modules/admin/infra/admin-profiles{,.test}.ts'
+  - 'contracts/texts.admin.default.json' # 只加 14 个键
+  - 'specs/fund-term-keys.yaml' # 只加 14 个普通键
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts' # 生成物
+test_paths:
+  - 'test/spec/admin/me-totp-unbound/**' # 新建
+  - 'test/spec/content/admin-dict-copies/**' # 新建
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/me-totp-unbound/**'
+  - 'test/spec/content/admin-dict-copies/**'
+status: done
+pr: 1416

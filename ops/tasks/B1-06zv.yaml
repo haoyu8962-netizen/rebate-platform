@@ -16,7 +16,7 @@ type: test-change
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、真 Redis 与假联盟，没有真实京东。
 refs: [BR-ATTR-05]
 refs_hash:
-  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-05: a09a610dfef9
 deps: [B1-06zu]
 paths:
   - 'test/spec/linking/jd-jump-cache/controls.int.test.ts'

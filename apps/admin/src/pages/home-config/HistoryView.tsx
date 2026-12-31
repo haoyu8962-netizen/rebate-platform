@@ -17,6 +17,7 @@ import {
   timeColumn,
 } from '../../components/table-preset/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingTime,
   canRollback,
@@ -62,6 +63,7 @@ export interface HistoryViewProps {
   readonly onAdjust: () => void;
   readonly onFull: () => void;
   readonly onStop: () => void;
+  readonly onCancelSchedule: () => void;
 }
 
 const ROLES = {
@@ -75,6 +77,7 @@ const ROLES = {
 export function HistoryView(props: HistoryViewProps): ReactElement {
   const loadingClock = useLoadingClock();
   const { page, versions } = props;
+  const schedule = page?.scheduled ?? null;
 
   const columns: TableColumnsType<VersionSummary> = [
     {
@@ -145,7 +148,9 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
           {row.status === 'draft' ? (
             <Button
               {...ROW_ACTION}
-              disabled={props.busy || page === null || page.gray_version !== null}
+              disabled={
+                props.busy || page === null || page.gray_version !== null || schedule !== null
+              }
               onClick={() => props.onPublish(row.version)}
             >
               {t.actions.publish}
@@ -176,6 +181,13 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
         back={{ label: t.actions.back, onClick: props.onBack }}
       />
       {props.notice}
+      {schedule === null ? null : (
+        <ScheduleNotice
+          schedule={schedule}
+          disabled={props.busy}
+          onCancel={props.onCancelSchedule}
+        />
+      )}
       <Card size="small">
         <Flex gap={24} align="center" wrap>
           <Figure label={t.history.current}>

@@ -8,8 +8,8 @@ type: impl
 # 开工前在 notices 占契约槽；契约去 planned 时同列 planned-operations.gen.ts（CT-06zxd）。
 refs: [BR-ATTR-10, BR-ATTR-05]
 refs_hash:
-  BR-ATTR-10: 502bad521da3
-  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-10: 09a07abc33fd
+  BR-ATTR-05: a09a610dfef9
 deps: [B1-06j, CT-15f, CT-02h, B2-04zc]
 paths:
   - 'apps/api/src/modules/linking/application/share-page*.ts'

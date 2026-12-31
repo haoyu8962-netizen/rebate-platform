@@ -12,6 +12,8 @@
 //           checks, lint and tests run on the test machine, by the orchestrator (D10-2406)
 //   handover  Codex implements once (规划/11 §2.5): rule tests frozen as in impl
 //   review  the brief as data for a reviewer: read-only
+// CT-06flow: impl and review of a plain task (delivery-plan.ts) are a short brief instead, made from
+// the ledger of this work tree: one session writes the implementation and its tests.
 // Locally every phase runs only prettier --check and eslint on the changed files (D10-2404 /
 // D10-2406): no tsc, no full typecheck or lint, no test. Type checks, lint and every run that
 // executes tests are the orchestrator's, on the test machine (verify-container.sh) or in CI.
@@ -31,6 +33,8 @@ import { matchesAny } from '../lib/glob.ts';
 import { repoRoot, runsDir, specRef, trustedRoot } from '../lib/paths.ts';
 import type { TaskFile } from '../lib/task-file.ts';
 import { assertTaskId, CheckError, runGuard, runMain, UsageError } from './cli.ts';
+import { deliveryPlan, deliverySteps } from './delivery-plan.ts';
+import type { DeliveryPlan } from './delivery-plan.ts';
 import { globsMayOverlap, literalDir } from './overlap.ts';
 import {
   CONTRACTS_FILE,
@@ -47,7 +51,13 @@ import { isCodexFirst, loadCodexImplTasks } from '../lib/codex-impl-tasks.ts';
 import { loadLegacyTasks, ruleTestScope } from '../lib/legacy-tasks.ts';
 import { readState } from './state.ts';
 import type { TaskState } from './state.ts';
-import { CONTRACT_GENERATED, CONTRACT_SOURCE, readTask, riskOfPaths } from './task.ts';
+import {
+  CONTRACT_GENERATED,
+  CONTRACT_SOURCE,
+  readTask,
+  riskOfPaths,
+  taskDelivery,
+} from './task.ts';
 import type { RiskReport } from './task.ts';
 
 /**
@@ -81,14 +91,14 @@ const LOCAL_CHECKS = [
   'pnpm exec eslint <改动的 .ts / .tsx 文件>',
 ] as const;
 const LOCAL_ONLY_NOTE =
-  '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；不跑 tsc、`pnpm typecheck`、`pnpm lint`（全量）、`vitest`、`pnpm test`、`pnpm verify:fast`；类型检查、lint 与测试由编排者在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）。';
+  '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；不跑 tsc、`pnpm typecheck`、`pnpm lint`（全量）、`vitest`、`pnpm test`、`pnpm verify:fast`；类型检查、lint 与测试由负责该任务的主会话在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）。';
 
 export const BRIEF_PHASES = ['test', 'impl', 'handover', 'review'] as const;
 export type BriefPhase = (typeof BRIEF_PHASES)[number];
 
 const PHASE_TEXT: Record<BriefPhase, string> = {
   test: '写规则 / 验收测试（Codex）：只写先红的规则测试和只抛 `NotImplemented` 的函数骨架，不写实现',
-  impl: '实现：规则测试已冻结，不改不删；类型检查、lint 与测试由编排者在测试机上跑',
+  impl: '实现：规则测试已冻结，不改不删；类型检查、lint 与测试由负责该任务的主会话在测试机上跑',
   handover: '换家实现（Codex，一次）：规则测试已冻结，不改不删；沙箱里只做静态检查',
   review: '评审对照（只读）：本任务书是评审的数据，不改任何文件',
 };
@@ -502,27 +512,27 @@ export function renderBrief(input: BriefInput): string {
   }
   const tests = testIds.length === 0 ? '无' : testIds.map((t) => `\`${t}\``).join('、');
   const sandboxNote =
-    'Codex 沙箱里只做不执行测试的静态检查（上面两条，只对改动文件）；任何运行测试的命令（含 `pnpm verify:fast`、`pnpm test`）都由编排者在隔离容器或 CI 里跑，你写的东西不在宿主上运行。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口；需要沙箱外的命令写进 `outside_needed`。';
+    'Codex 沙箱里只做不执行测试的静态检查（上面两条，只对改动文件）；任何运行测试的命令（含 `pnpm verify:fast`、`pnpm test`）都由负责该任务的主会话在隔离容器或 CI 里跑，你写的东西不在宿主上运行。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口；需要沙箱外的命令写进 `outside_needed`。';
   const claudeTesterNote =
-    '你是 Claude 子代理，在任务 worktree 里工作：只做不执行测试的静态检查（上面两条，只对改动文件）；不要在宿主上运行测试（含 `pnpm verify:fast`、`pnpm test`、`vitest`），先红由编排者在隔离容器里跑。不联网、不连库、不起容器、不监听端口；需要沙箱外的命令写进结果的 `outside_needed`。';
+    '你是 Claude 子代理，在任务 worktree 里工作：只做不执行测试的静态检查（上面两条，只对改动文件）；不要在宿主上运行测试（含 `pnpm verify:fast`、`pnpm test`、`vitest`），先红由负责该任务的主会话在隔离容器里跑。不联网、不连库、不起容器、不监听端口；需要沙箱外的命令写进结果的 `outside_needed`。';
   if (phase === 'test') {
     out.push(
-      `本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；新写的规则测试在骨架上全部为红，红的原因只能是断言失败、fast-check 反例或骨架抛出的 \`NotImplemented\`，找不到模块、\`TypeError\`、语法错误的红不算（编排者用 \`tools/ops/verify-container.sh ${task.id} --red\` 在隔离容器里只跑本任务新写的规则测试，\`tools/guard/red-check.ts\` 逐个文件对账；没跑到的文件也算不合格）。规则测试放在：${tests}。${task.tester === 'claude' ? claudeTesterNote : sandboxNote}`,
+      `本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；新写的规则测试在骨架上全部为红，红的原因只能是断言失败、fast-check 反例或骨架抛出的 \`NotImplemented\`，找不到模块、\`TypeError\`、语法错误的红不算（负责该任务的主会话用 \`tools/ops/verify-container.sh ${task.id} --red\` 在隔离容器里只跑本任务新写的规则测试，\`tools/guard/red-check.ts\` 逐个文件对账；没跑到的文件也算不合格）。规则测试放在：${tests}。${task.tester === 'claude' ? claudeTesterNote : sandboxNote}`,
       '',
     );
   } else if (phase === 'handover' || codexFirstImpl) {
     out.push(
-      `必须变绿的规则测试：${tests}（由编排者在隔离容器里验证，验收命令：${commands.length === 0 ? '无' : commands.map((c) => `\`${c}\``).join('、')}）。${sandboxNote}`,
+      `必须变绿的规则测试：${tests}（由负责该任务的主会话在隔离容器里验证，验收命令：${commands.length === 0 ? '无' : commands.map((c) => `\`${c}\``).join('、')}）。${sandboxNote}`,
       '',
     );
   } else if (oldCodexImpl) {
     out.push(
-      `必须变绿的规则测试：${tests}。完整验证由编排者在沙箱外跑。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口：不要跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
+      `必须变绿的规则测试：${tests}。完整验证由负责该任务的主会话在沙箱外跑。沙箱里没有网络，连不上数据库和 Docker，也不能监听端口：不要跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
       '',
     );
   } else {
     out.push(
-      `必须变绿的规则测试：${tests}。上面的验收命令由编排者在测试机上跑，完整验证由编排者在沙箱外跑。不连库、不监听端口，不跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
+      `必须变绿的规则测试：${tests}。上面的验收命令由负责该任务的主会话在测试机上跑，完整验证由负责该任务的主会话在沙箱外跑。不连库、不监听端口，不跑集成测试、迁移和类型生成，需要时写进 \`outside_needed\`。`,
       '',
     );
   }
@@ -552,14 +562,14 @@ export function renderBrief(input: BriefInput): string {
   out.push('| `commands` | 跑过的命令与退出码 |');
   out.push(
     phase === 'test'
-      ? '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑，先红由它核对） |'
+      ? '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑，先红由它核对） |'
       : oldCodexImpl || phase === 'review'
         ? '| `tests_passed` | 验收命令是否通过 |'
-        : '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+        : '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
   );
   out.push('| `deps_needed` | 需要新装的依赖：名称、版本、理由；没有填空数组 |');
   out.push(
-    '| `outside_needed` | 需要编排者在沙箱外跑的命令（迁移、类型生成等）：命令、理由；没有填空数组 |',
+    '| `outside_needed` | 需要负责该任务的主会话在沙箱外跑的命令（迁移、类型生成等）：命令、理由；没有填空数组 |',
   );
   out.push('| `blocked_reason` | 没做完或发现规格冲突时写原因；没有填空串 |');
   out.push('| `notes` | 需要评审方注意的地方，三句以内 |', '');
@@ -580,6 +590,53 @@ export function renderBrief(input: BriefInput): string {
         ? tail.handover
         : tail[phase],
   );
+  return `${out.join('\n')}\n`;
+}
+
+/**
+ * The short brief of a plain task (CT-06flow, delivery-plan.ts), for the session that does all of
+ * it and for its reviewer: the rules in full, the one-hop references by title, the paths, the
+ * nested AGENTS.md files by name and the steps. No red run, no in-flight state, no JSON hand-back.
+ */
+export function renderShortBrief(
+  task: TaskFile,
+  plan: DeliveryPlan,
+  opts: { phase: 'impl' | 'review'; specRef: string; rulesRoot: string; spec?: SpecSource },
+): string {
+  const { delivery } = plan;
+  const review = opts.phase === 'review';
+  const out = [`# 任务 ${task.id}：${task.title}`, ''];
+  out.push(`- 分支：\`task/${task.id}\`；规格版本：\`SPEC_REF=${opts.specRef}\``);
+  out.push(`- 风险级：${plan.risk}；分档：${delivery.tier}；实现：${task.impl}；测试由实现者写`);
+  out.push(
+    `- 本轮阶段：${opts.phase}（${review ? '评审对照（只读）：不改任何文件' : '直接交付：实现与相关测试一轮写完'}）`,
+    '',
+    '## 1. 目标',
+    '',
+    `${task.title}。`,
+    '',
+    '## 2. 规则原文（来自 08，版本同 SPEC_REF）',
+    '',
+  );
+  if (task.refs.length === 0) out.push('（无）', '');
+  for (const ref of task.refs) out.push(...ruleSection(findRule(ref, opts.spec)));
+  const hops = hopRules(task, opts.spec).map((h) => `${h.id} ${hopTitle(h)}`);
+  if (hops.length > 0) out.push(`一跳引用（只列标题）：${hops.join('；')}。`, '');
+  out.push('## 3. 可以改的路径', '', ...task.paths.map((p) => `- \`${p}\``), '');
+  out.push('已有的冻结用例不改不删；保护路径、迁移、契约和工具配置不能碰。', '');
+  const agents = agentsFilesFor(task.paths, opts.rulesRoot);
+  if (agents.length > 0) {
+    out.push(`动手前先读：${agents.map((f) => `\`${f}\``).join('、')}。`, '');
+  }
+  if (review) {
+    out.push('## 4. 评审', '');
+    out.push('只报正确性、安全和契约问题，每条给出失败场景与 `文件:行`；不套资金清单。');
+    if (delivery.files.length > 0) {
+      out.push('', '本次改动：', '', ...delivery.files.map((f) => `- \`${f}\``));
+    }
+  } else {
+    out.push('## 4. 步骤', '', ...deliverySteps(plan).map((s, i) => `${i + 1}. ${s}`));
+  }
   return `${out.join('\n')}\n`;
 }
 
@@ -646,8 +703,21 @@ function runBannedTerms(file: string): { ok: boolean; detail: string } {
 export function generateBrief(id: string, opts: GenerateOptions = {}): string {
   const root = opts.root ?? repoRoot();
   const task = readTask(id, root);
-  const state = readState(id);
   const phase = opts.phase ?? 'impl';
+  // A plain task gets the short brief, unless its changes have become strict.
+  if ((phase === 'impl' || phase === 'review') && taskDelivery(task) !== 'strict') {
+    const plan = deliveryPlan(id, root);
+    if (plan.delivery.tier !== 'strict') {
+      const text = renderShortBrief(task, plan, {
+        phase,
+        specRef: specRef(),
+        rulesRoot: root,
+        ...(opts.spec ? { spec: opts.spec } : {}),
+      });
+      return writeBrief(text, opts.out ?? shortBriefFile(id, root), opts);
+    }
+  }
+  const state = readState(id);
   const legacy = loadLegacyTasks(opts.root ?? trustedRoot()).has(id);
   const codexImpl = isCodexFirst(task, loadCodexImplTasks(opts.root ?? trustedRoot()));
   if (phase === 'test' && task.test_paths.length === 0 && !legacy) {
@@ -685,7 +755,22 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
       ? hopRules(task, opts.spec).map((r) => r.id)
       : [];
   const text = renderBrief({ ...input, compactHops: compacted.length > 0 });
-  const out = opts.out ?? join(runsDir(), id, 'brief.md');
+  const out = writeBrief(text, opts.out ?? join(runsDir(), id, 'brief.md'), opts);
+  const notice = briefSizeNotice(text, compacted);
+  if (notice !== null) opts.notify?.(notice);
+  return out;
+}
+
+/** The run directory of the task; without a run-state directory, the work tree's own `.tmp/`. */
+function shortBriefFile(id: string, root: string): string {
+  try {
+    return join(runsDir(), id, 'brief.md');
+  } catch {
+    return join(root, '.tmp', id, 'brief.md');
+  }
+}
+
+function writeBrief(text: string, out: string, opts: GenerateOptions): string {
   // Check the candidate before it can be picked up under its final name.
   const candidate = `${out}.candidate`;
   writeFileAtomic(candidate, text);
@@ -700,8 +785,6 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
   } finally {
     rmSync(candidate, { force: true });
   }
-  const notice = briefSizeNotice(text, compacted);
-  if (notice !== null) opts.notify?.(notice);
   return out;
 }
 

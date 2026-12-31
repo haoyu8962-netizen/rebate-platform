@@ -11,6 +11,7 @@ export type VersionSummary = Schema<'AdminPageConfigVersionSummary'>;
 export type VersionList = Schema<'AdminPageConfigVersionList'>;
 export type PageList = Schema<'AdminPageConfigList'>;
 export type Section = PageVersion['sections'][number];
+export type PageSchedule = Schema<'AdminPageConfigSchedule'>;
 export type PreviewToken = Schema<'AdminPagePreviewToken'>;
 
 export const HOME_KEY = 'home';
@@ -37,6 +38,11 @@ const ACTION_PATHS = {
 
 export function actionUrl(key: string, action: keyof typeof ACTION_PATHS): string {
   return `${pageUrl(key)}${ACTION_PATHS[action]}`;
+}
+
+/** The page's one pending scheduled publish; `DELETE` cancels it. */
+export function scheduleUrl(key: string): string {
+  return `${pageUrl(key)}/schedule`;
 }
 
 /** home first when it exists, else the first listed page, else home (not saved yet). */
@@ -166,6 +172,19 @@ export function beijingTime(iso: string): string {
 /** The same without seconds, for a time inside a sentence. */
 export function beijingMinute(iso: string): string {
   return beijingTime(iso).replace(/:\d{2}$/, '');
+}
+
+const TYPED_MINUTE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/;
+/** A scheduled publish is at most this far ahead (contract AdminPageConfigPublishRequest). */
+const SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The Beijing minute chosen for a scheduled publish as ISO 8601; undefined when out of range. */
+export function scheduleTime(text: string, now: number): string | undefined {
+  const found = TYPED_MINUTE.exec(text.trim());
+  if (found === null) return undefined;
+  const iso = `${found[1]}T${found[2]}:00+08:00`;
+  const at = Date.parse(iso);
+  return at > now && at <= now + SCHEDULE_MAX_MS ? iso : undefined;
 }
 
 export type VersionRole = 'draft' | 'full' | 'graying' | 'replaced' | 'rolledBack';

@@ -36,6 +36,8 @@
 //   - B1-22y (D10-1314): agent.degraded.route_intents (BR-AI-14 细则「无模型降级」, default on)
 //     joins EXPECTED right after agent.page_guide.enabled, matching its registry position; 04 at
 //     SPEC_REF names it among the §10.1 server keys, and 08 BR-AI-14 calls it a switch.
+//   - B1-38: the three campaign switches join EXPECTED between tlj.enabled and
+//     growth.invite_bind.enabled, keeping watch.enabled.<platform> as EXPECTED's last row.
 import type { DB } from '@couli/db';
 import { expect } from 'vitest';
 import type {
@@ -100,7 +102,9 @@ function entry(
 
 /** Every row of 规划/04 §10.2, in table order. */
 export const EXPECTED: readonly ExpectedSwitch[] = [
-  entry('convert.enabled.<platform>', 'convert.enabled.taobao', BOOL, false, ALL),
+  entry('convert.enabled.<platform>', 'convert.enabled.taobao', BOOL, false, ALL, {
+    defaultOverrides: { taobao: true, jd: true, pdd: true },
+  }),
   entry(
     'convert.off_reason.<platform>',
     'convert.off_reason.pdd',
@@ -154,6 +158,9 @@ export const EXPECTED: readonly ExpectedSwitch[] = [
   entry('order_sync.promo_mode', 'order_sync.promo_mode', BOOL, false, ALL),
   entry('jev.enabled', 'jev.enabled', BOOL, false, ALL),
   entry('tlj.enabled', 'tlj.enabled', BOOL, false, ALL),
+  entry('campaign.collect.enabled.<platform>', 'campaign.collect.enabled.jd', BOOL, false, ALL),
+  entry('campaign.open.enabled.<platform>', 'campaign.open.enabled.jd', BOOL, false, ALL),
+  entry('campaign.remind.enabled', 'campaign.remind.enabled', BOOL, false, ALL),
   entry('growth.invite_bind.enabled', 'growth.invite_bind.enabled', BOOL, true, ALL),
   entry('watch.enabled.<platform>', 'watch.enabled.pdd', BOOL, false, ALL),
 ];

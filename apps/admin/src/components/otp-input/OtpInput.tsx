@@ -5,11 +5,12 @@ import {
   useState,
   type ChangeEvent,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactElement,
   type Ref,
 } from 'react';
-import { Alert, Flex, Input, Typography, type InputRef } from 'antd';
+import { Alert, Flex, Input, Typography, theme, type InputRef } from 'antd';
 import { useDigitCapture } from './useDigitCapture.ts';
 import './otp-input.css';
 
@@ -59,6 +60,14 @@ export function OtpInput(props: OtpInputProps): ReactElement {
     inputRef,
     onEnter,
   } = props;
+  const { token } = theme.useToken();
+  // The cells look like antd's inputs.
+  const cellColors = {
+    '--otp-border': token.colorBorder,
+    '--otp-background': token.colorBgContainer,
+    '--otp-focus': token.colorPrimary,
+    '--otp-error': token.colorError,
+  } as CSSProperties;
   const inputId = useId();
   const hintId = useId();
   const errorId = useId();
@@ -101,6 +110,7 @@ export function OtpInput(props: OtpInputProps): ReactElement {
       gap="small"
       className="otp-input"
       data-block={block ? '' : undefined}
+      style={cellColors}
     >
       <div className="otp-input-field">
         <label htmlFor={inputId} className="otp-input-label">

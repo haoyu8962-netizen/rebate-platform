@@ -1,0 +1,51 @@
+id: B1-15zgd
+repo: rebate-platform
+title: 'B1-15zgd：后台「分享与邀请素材」页加邀请海报背景图部分——上传、列表、看大图、通过并启用、驳回、停用；只有 content.poster 的账号也能进这一页'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 B1-15zg 行、01 F-INV-06）。
+# 页内按权限分部分：邀请文案看 config.general，海报背景图看 content.poster；没有权限的部分不显示、不发请求。
+# 配置中心菜单条件加 content.poster；只有这一个权限的账号打开 /config 转到 /share-materials，不读配置项与字典。
+# 同一账号可以上传并审核（负责人 2026-12-30），页面不为自审加限制或提示。不加二次验证。
+# 不做：新菜单、新权限点、改接口、海报成品预览、删除与重新启用。
+# F1-05ec 的规则测试里「只有 content.poster 的账号显示无权限」会变红；文件合入后才有，开工前取原文补进 modify_existing 与 test_paths。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-INV-18]
+refs_hash:
+  BR-INV-18: 43f04e4d0951
+deps: [B1-15zg, F1-05ec]
+paths:
+  - 'apps/admin/src/pages/share-materials/**'
+  - 'apps/admin/src/pages/config-center/ConfigCenterPage.tsx'
+  - 'apps/admin/src/pages/dict-items/**'
+  - 'apps/admin/src/pages/home-config/slots/AssetUpload.tsx' # 只加可选的按钮文字
+  - 'apps/admin/src/resources/index.ts'
+  - 'apps/admin/src/texts/{share-materials,config-center,dict-items}.ts'
+  - 'apps/admin/src/App.tsx'
+test_paths:
+  - 'test/spec/frontend/admin-poster-backgrounds/**' # 新目录
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+  - 'test/spec/frontend/admin-shell/menu.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-INV-18]
+    note: '只改 MENU 里「配置中心」一行：权限数组末尾加 content.poster。#2 的期望随它变，#4 自动多出 content.poster 一条；其余行与 CASES 不动。'
+  - file: 'test/spec/frontend/admin-shell/menu.test.ts'
+    test: '[AC-F1-06e-MENU#6] 未知 key、相似前缀和菜单名不能授予业务权限'
+    reason: rule_change
+    br: [BR-INV-18]
+    note: 'content.poster 现在能打开配置中心，不再是「不给菜单」的例子：从权限列表里删去这一行，其余各行与断言一字不动。'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-poster-backgrounds/**'
+  - 'test/spec/frontend/admin-share-materials/**'
+  - 'test/spec/frontend/admin-shell/**'
+  - 'test/spec/frontend/admin-config-center/**'
+  - 'test/spec/frontend/admin-console-complete/**'
+  - 'test/spec/frontend/admin-invite-rewards/**'
+  - 'test/spec/frontend/admin-home-config/**'
+status: todo
+pr: null

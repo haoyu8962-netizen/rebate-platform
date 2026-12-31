@@ -10,7 +10,7 @@ type: impl
 refs: [BR-PROD-10, BR-TEXT-14]
 refs_hash:
   BR-PROD-10: 619f14ca3641
-  BR-TEXT-14: 77725438437b
+  BR-TEXT-14: a4858d837887
 deps: []
 paths:
   - 'apps/api/src/modules/linking/application/**'

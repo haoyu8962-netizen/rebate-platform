@@ -6,7 +6,6 @@ import {
   memo,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,10 +19,12 @@ import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Button,
+  Card,
   ConfigProvider,
   Flex,
   Form,
   Input,
+  Layout,
   QRCode,
   Steps,
   Tag,
@@ -47,6 +48,8 @@ export interface LoginPageProps {
   readonly onComplete: () => void;
   /** Why the operator is back here (the session ended by itself), above the account form. */
   readonly signedOutNote?: string | undefined;
+  /** The operator has just switched the own two-step verification off: no 动态码 step is announced. */
+  readonly passwordOnly?: boolean | undefined;
   /** 【换账号】: what was said about the account before (signedOutNote) no longer applies. */
   readonly onSwitchAccount?: (() => void) | undefined;
 }
@@ -424,6 +427,7 @@ export function LoginPage({
   environment,
   onComplete,
   signedOutNote,
+  passwordOnly = false,
   onSwitchAccount,
 }: LoginPageProps): ReactElement {
   const snapshot: LoginSnapshot = useSyncExternalStore(
@@ -439,11 +443,6 @@ export function LoginPage({
     return createAntdTheme(document.documentElement, { reducedMotion });
   });
   useFollowColorScheme(setTheme, reducedMotion);
-  // A button that cannot be pressed yet needs no outline: its grey fill says so.
-  const loginTheme = useMemo(() => {
-    const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
-    return { ...theme, components: { ...theme.components, Button } };
-  }, [theme]);
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -465,9 +464,10 @@ export function LoginPage({
   const cooling = useCooldown(snapshot.error);
 
   // A dynamic-code login stays on its page until the shell takes over; a binding shows its done
-  // page. Both come from the same provider update, so no step flashes in between.
-  const view: View =
-    snapshot.step === 'done' ? (snapshot.bound === true ? 'done' : 'totp') : snapshot.step;
+  // page; a login the password alone finished stays on its password step. All come from the same
+  // provider update, so no step flashes in between.
+  const doneView = snapshot.bound === true ? 'done' : (snapshot.finishedAt ?? 'totp');
+  const view: View = snapshot.step === 'done' ? doneView : snapshot.step;
 
   // 20001: the fields the server named (data.fields) are marked beside their inputs.
   const serverFields = new Set(snapshot.error?.fields ?? []);
@@ -535,6 +535,11 @@ export function LoginPage({
     return new Set(authProvider.getSnapshot().error?.fields ?? []);
   }
 
+  /** The password alone finished the login (two-step verification off): no further screen. */
+  function enterWhenDone(): void {
+    if (authProvider.getSnapshot().step === 'done') enter();
+  }
+
   async function submitCredentials(): Promise<void> {
     if (submitting || cooling) return;
     const username = typed.get('username');
@@ -553,6 +558,7 @@ export function LoginPage({
     const ok = await run(() =>
       authProvider.login({ step: 'credentials', username: username.trim(), password }),
     );
+    if (ok === true) enterWhenDone();
     if (ok !== false) return;
     const rejected = rejectedFields();
     focusFirst([
@@ -577,6 +583,7 @@ export function LoginPage({
       return;
     }
     const ok = await run(() => authProvider.login({ step: 'change_password', newPassword }));
+    if (ok === true) enterWhenDone();
     if (ok !== false) return;
     focusFirst([[newPasswordRef, rejectedFields().has('new_password')]]);
   }
@@ -660,7 +667,9 @@ export function LoginPage({
       titleKey = 'credentials.title';
       body = (
         <>
-          <LoginSteps steps={['steps.credentials', 'steps.totp']} current={0} />
+          {passwordOnly ? null : (
+            <LoginSteps steps={['steps.credentials', 'steps.totp']} current={0} />
+          )}
           {signedOutNote === undefined ? null : (
             // Why they are here, no error: role=note, not alert.
             <Alert type="warning" showIcon role="note" message={signedOutNote} />
@@ -921,27 +930,30 @@ export function LoginPage({
   }
 
   return (
-    <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
-      <Flex vertical align="center" justify="center" className="login-page">
-        <Flex vertical gap="large" className="login-column" data-wide={wide ? '' : undefined}>
-          {view === 'done' ? null : (
-            <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
-              {loginText(titleKey)}
-            </VisuallyHidden>
-          )}
-          <Flex align="center" gap="small">
-            <Typography.Text strong className="login-brand">
-              {loginText('brand')}
-            </Typography.Text>
-            {environment === 'production' ? null : (
-              <Tag color="warning" bordered={false}>
-                {loginText('env.test')}
-              </Tag>
+    <ConfigProvider theme={theme} button={BUTTON_CONFIG}>
+      <Layout className="login-page">
+        <Card variant="borderless" className="login-column" data-wide={wide ? '' : undefined}>
+          <Flex vertical gap="large">
+            {view === 'done' ? null : (
+              <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
+                {loginText(titleKey)}
+              </VisuallyHidden>
             )}
+            <Flex align="center" justify="center" gap="small">
+              <img src="/favicon.svg" alt="" width={32} height={32} />
+              <Typography.Text strong className="login-brand">
+                {loginText('brand')}
+              </Typography.Text>
+              {environment === 'production' ? null : (
+                <Tag color="warning" bordered={false}>
+                  {loginText('env.test')}
+                </Tag>
+              )}
+            </Flex>
+            {body}
           </Flex>
-          {body}
-        </Flex>
-      </Flex>
+        </Card>
+      </Layout>
     </ConfigProvider>
   );
 }

@@ -320,6 +320,7 @@ export function UnknownPayoutActions({
         onSubmit={resolve.verify}
         onClose={resolve.cancel}
         onVerified={resolve.onVerified}
+        confirmed={!resolve.again}
       />
     </>
   );
@@ -492,7 +493,6 @@ function ResolveDialog({
       <Form layout="vertical" component={false}>
         <Flex vertical gap={16} ref={content}>
           <Descriptions
-            bordered
             size="small"
             column={1}
             items={[

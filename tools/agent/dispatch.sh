@@ -19,6 +19,12 @@
 # There is no quota gate: the owner said on 2026-10-02 that the Codex quota is unlimited
 # (ops/approvals.yaml id 15). Only failures stop a task (§2.5), checked in step 2.
 #
+# A plain task (CT-06flow, tools/ops/delivery-plan.ts) is not dispatched: reason `direct-delivery`,
+# before anything is claimed or counted.
+#
+# A task worktree that is the trusted root itself (a link counts) is refused before all of that:
+# reason `worktree-is-trusted-root`, exit 2 (CT-06zzzzzzzzf).
+#
 # Preflight, in this order; the first failure stops everything:
 #   1. claim               node <TRUSTED>/tools/ops/state.ts claim <id> --owner <session>
 #                          The owner is COULI_SESSION when set, else a name unique to this
@@ -164,6 +170,34 @@ on_exit() {
 trap on_exit EXIT
 last_error() { tail -n 1 "$ERR_FILE" 2>/dev/null || true; }
 
+# CT-06zzzzzzzzf: the worktree is never the source of its own gates. codex-run.sh refuses this too,
+# but it is started from that same checkout: it then has no independent state.ts and cannot give the
+# round back. So it is refused here, before a script of the trusted root's tools/ops runs and before
+# anything is claimed or counted. The worktree is resolved as codex-run.sh does it (resolve_worktree
+# and refuse_worktree_as_trusted there: keep the two alike). No such directory: step 4 reports it.
+WT_REAL="$(CDPATH='' cd "$WT" 2>/dev/null && pwd -P)" || WT_REAL=''
+if [ -n "$WT_REAL" ] && [ "$TRUSTED" -ef "$WT_REAL" ]; then
+  stop 2 worktree-is-trusted-root "the trusted root is the worktree under test: $TRUSTED (规划/11 §2.4: gates are never read from the branch under test); nothing was started, claimed or counted. Make $WT a worktree of its own, or set COULI_TRUSTED_ROOT to the main checkout or the trusted copy"
+fi
+
+# CT-06flow: a plain task has no test phase to dispatch. The session that works on it implements it
+# and writes its tests in its own branch (tools/ops/delivery-plan.ts); nothing is claimed or counted.
+# The task's own worktree is asked first, then the trusted ledger.
+if [ "$HANDOVER" = 0 ] && [ -f "$OPS/delivery-plan.ts" ]; then
+  plan_json=''
+  if [ -d "$WT" ]; then
+    plan_json="$(node "$OPS/delivery-plan.ts" "$TASK" --worktree "$WT" --json 2>/dev/null || true)"
+  fi
+  if [ -z "$plan_json" ]; then
+    plan_json="$(node "$OPS/delivery-plan.ts" "$TASK" --json 2>/dev/null || true)"
+  fi
+  direct="$(printf '%s\n' "$plan_json" |
+    node "$SELF_DIR/meta.ts" get --file /dev/stdin delivery.direct 2>/dev/null || true)"
+  if [ "$direct" = true ]; then
+    stop 1 direct-delivery "task $TASK is plain: implement it with its tests in branch task/$TASK, no dispatch needed; steps: node tools/ops/delivery-plan.ts $TASK"
+  fi
+fi
+
 # 1. Claim (规划/11 §2.2 领任务). Every orchestrator session has its own owner name, so a
 # renewal can never ride on another session's claim. Without COULI_SESSION the name is unique
 # to this process: a second dispatch of a task that is still claimed is refused instead.
@@ -219,7 +253,7 @@ legacy=0
 if agent_task_is_legacy "$TRUSTED" "$TASK"; then legacy=1; fi
 if [ "$PHASE" = handover ] && [ "$(task_field impl)" = codex ] && [ "$(task_field tester)" = claude ] &&
   agent_task_is_codex_impl "$TRUSTED" "$TASK"; then
-  stop 1 handover-refused "task $TASK is already a Codex implementation (tools/guard/codex-impl-tasks.json): past its attempts RV0 / RV1 go to an Opus implementation once, recorded by the orchestrator (规划/11 §2.5 Codex 首发实现); RV2 stops"
+  stop 1 handover-refused "task $TASK is already a Codex implementation (tools/guard/codex-impl-tasks.json): past its attempts RV0 / RV1 go to an Opus implementation once, recorded by the session in charge of the task (规划/11 §2.5 Codex 首发实现); RV2 stops"
 elif [ "$PHASE" = handover ]; then
   task_risk="$(task_field risk)"
   case "$task_risk" in

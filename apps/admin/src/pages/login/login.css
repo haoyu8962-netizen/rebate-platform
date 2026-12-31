@@ -1,16 +1,17 @@
-/* Login layout only (规划/03 §9.1): one column on the plain surface; only inputs have a border. */
+/* Login layout only (规划/03 §9.1, 后台界面标准 §14): one antd Card centred on antd's page grey. */
 .login-page {
   min-height: 100vh;
   padding: var(--space-6);
   box-sizing: border-box;
-  background-color: var(--color-background-surface);
+  align-items: center;
+  justify-content: center;
 }
 .login-column {
-  width: 360px;
+  width: 408px;
   max-width: 100%;
 }
 .login-column[data-wide] {
-  width: 480px;
+  width: 528px;
 }
 .login-brand {
   font-size: 20px;

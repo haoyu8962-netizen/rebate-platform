@@ -32,6 +32,9 @@ const commonProperties = {
 // CT-26p（D10-664 S-04）：列表项新增可选的 is_price_compare，不进 required（contracts/README 第 8 条）。
 const summaryProperties = {
   is_price_compare: { type: ['boolean', 'null'] },
+  // B1-08zzp：列表项新增可选的 actual_fen、clawback_fen，没有就不带键，所以不可空、不进 required。
+  actual_fen: { type: 'integer', format: 'int64' },
+  clawback_fen: { type: 'integer', format: 'int64' },
 };
 
 const detailProperties = {

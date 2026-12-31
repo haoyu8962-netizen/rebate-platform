@@ -1,0 +1,39 @@
+id: B1-36b
+repo: rebate-platform
+title: 'B1-36b：运营图片上传接口——POST /admin/v1/image-assets/{purpose}（page_image 轮播等运营图、page_icon 金刚区与「我的 · 更多服务」图标），按用途校验类型、大小与尺寸，存媒体库地址（文件名为 sha256），写操作日志'
+type: impl
+# 2026-12-29 负责人在规划仓库的桌面会话直接指派（「安排多个代理去开发 建议补的」；规划仓库 docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226）。
+# 接口：multipart 只有一个分段 file；purpose 在路径里，先过权限守卫再读请求体。权限点 content.page，不加二次验证。
+#   成功 200：url（<媒体域名>/<sha256>.<扩展名>，同内容同地址）、sha256、bytes，位图另带 width、height；SVG 不带宽高。
+#   拒绝 20001：data.fields=[file]，data.reason 取 format / too_large / dimensions / svg_unconvertible；purpose 不合法时 data.fields=[purpose]；请求体超限 413。
+# 规格：page_image 为 PNG / JPEG，不超过 1,000,000 字节，两边 1–4096 像素；page_icon 为 PNG 正好 120×120，或 SVG 原文件不超过 102,400 字节。
+#   类型按文件头判断，不信扩展名与 Content-Type；尺寸只读 PNG 的 IHDR 与 JPEG 的 SOF，不解码像素。
+#   SVG 入库前用平台图标那套清洗（inspectPlatformIcon，时限 2 秒），sha256 与 bytes 按清洗后的字节算。
+# 日志：先存文件再写操作日志，动作 image_asset_upload（对象类型 image_asset、对象 ID 为 sha256），可见权限 content.page。
+# 不做：建表、媒体库的列表 / 复用 / 审核 / 删除、裁剪压缩、WebP / GIF、公告正文配图；不改弹窗素材与平台图标两个旧上传接口。
+# 已知：测试环境与生产的对象存储适配器还没接（platform/media 在这两个环境返回不可用的存储），本单合入后本地与自动测试可用，这两个环境仍传不了，另行安排。
+# 严格档：规则测试由没有看过实现的独立 Claude 写，Codex 评审规则测试与代码。
+refs: [BR-TEXT-28, BR-TEXT-30]
+refs_hash:
+  BR-TEXT-28: c7df824c5c87
+  BR-TEXT-30: babc5180aaa0
+deps: [CT-27]
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts'
+  - 'apps/api/src/modules/content/**'
+  - 'apps/api/src/modules/admin/domain/{audit-log-view,audit-log-view.test}.ts'
+  - 'apps/admin/src/texts/audit-logs.ts'
+test_paths:
+  - 'test/spec/content/image-assets/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/image-assets/**'
+status: done
+pr: 1447

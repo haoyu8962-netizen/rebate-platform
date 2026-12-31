@@ -9,7 +9,7 @@ type: contract
 # 不做：安卓、鸿蒙、后台、接口其余的找回清理，等负责人定排期。
 refs: [BR-TEXT-14]
 refs_hash:
-  BR-TEXT-14: 77725438437b
+  BR-TEXT-14: a4858d837887
 deps: []
 paths:
   - 'contracts/texts.default.json'

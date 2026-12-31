@@ -4,6 +4,7 @@ import { useRef, type ReactElement, type ReactNode } from 'react';
 import { useRevealNotices } from '../../../components/dialog/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
+import { useStepUpWaived } from '../../../components/step-up/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
 import { REASON_MAX } from '../model.ts';
@@ -81,6 +82,7 @@ export interface ReasonFieldProps {
   readonly value: string;
   readonly error: string | undefined;
   readonly extra?: string | undefined;
+  readonly placeholder?: string | undefined;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
 }
@@ -90,6 +92,7 @@ export function ReasonField({
   value,
   error,
   extra = t.reasonExtra,
+  placeholder = t.reasonPlaceholder,
   disabled,
   onChange,
 }: ReasonFieldProps): ReactElement {
@@ -111,7 +114,7 @@ export function ReasonField({
         disabled={disabled}
         showCount
         count={{ max: REASON_MAX, strategy: rawCodePointLength }}
-        placeholder={t.reasonPlaceholder}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
     </Form.Item>
@@ -130,16 +133,17 @@ export interface DialogFooterProps {
 
 export function DialogFooter({
   busy,
-  submitText = t.submit,
+  submitText,
   danger = false,
   cancel,
   onSubmit,
 }: DialogFooterProps): ReactElement {
+  const waived = useStepUpWaived();
   return (
     <Flex justify="end" gap={8}>
       {cancel}
       <Button type="primary" danger={danger} disabled={busy} onClick={onSubmit}>
-        {submitText}
+        {submitText ?? (waived ? t.submitWaived : t.submit)}
       </Button>
     </Flex>
   );

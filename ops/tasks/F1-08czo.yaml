@@ -1,0 +1,36 @@
+id: F1-08czo
+repo: rebate-platform
+title: '后台字典补三组中文名：buy_type、scene_basis、user_basis；订单详情的购买类型、来源依据、归属依据与分佣快照的订单类型改显示中文名，分佣规则页的同一张名字表改读字典（BR-TEXT-25）'
+type: impl
+# 2026-12-29 入账。规划 couli#222 给 BR-TEXT-25 取值表补了这三行（负责人当日同意合并）。只补后台中文名，不新增、不改写枚举值，不动归因判断。
+# 做：① contracts/texts.admin.default.json 按 BR-TEXT-25 逐字补 9 个键：buy_type 自购 / 分享；scene_basis 推广位 / 推广参数 / 转链记录 / 兜底；
+#     user_basis 推广参数 / 找回 / 管理员。② specs/fund-term-keys.yaml 逐键归普通（说的是归因来源，不说金额、余额或提现），重生成 gen。
+#   ③ 订单详情「归属信息」三项与「分佣快照」的订单类型显示「中文名 编码」，字典没有名字时照旧只显示编码。
+#   ④ 分佣规则页 orderTypes 是同一枚举的另一份名字表，收录后不许并存（AC-F1-08czi#1），改读字典，页面上的字不变。
+# 冻结文件：admin-dict-guard/guard.test.ts 的例外清单里 buy_type 一条写明「收录后删除本例外」，本单删这一条；这是收紧，其余一字不动。
+# 不做：转链来源、受益角色（早已有名）；字典编辑页；用户端文案。
+refs: [BR-TEXT-25, BR-TEXT-12]
+refs_hash:
+  BR-TEXT-25: 6f69b31ce499
+  BR-TEXT-12: 98094e9d2f49
+deps: [B1-08zzp]
+paths:
+  - 'contracts/texts.admin.default.json'
+  - 'specs/fund-term-keys.yaml'
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts' # 生成物
+  - 'apps/admin/src/pages/orders/**'
+  - 'apps/admin/src/pages/commission-rules/model.ts'
+  - 'apps/admin/src/texts/commission-rules.ts'
+test_paths:
+  - 'test/spec/frontend/admin-dict-attribution/**' # 新建
+  - 'test/spec/frontend/admin-dict-guard/guard.test.ts'
+protected_paths:
+  - 'test/spec/frontend/admin-dict-guard/guard.test.ts' # 只删 buy_type 一条例外
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-dict-attribution/**'
+  - 'test/spec/frontend/admin-dict-guard/**'
+status: done
+pr: 1436

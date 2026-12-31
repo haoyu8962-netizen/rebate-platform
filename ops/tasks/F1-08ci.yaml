@@ -11,7 +11,7 @@ type: impl
 # 资金页面（withdrawals、adjustments）RV2：Codex 资金评审，前端其余部分同轮看；真实后台走一遍提现审核通过、驳回、批量通过。
 refs: [BR-ID-34, BR-TEXT-18, BR-TEXT-25]
 refs_hash:
-  BR-ID-34: 5ad290aef9c7
+  BR-ID-34: 781dd24dcf8f
   BR-TEXT-18: 1614256f1cf7
   BR-TEXT-25: 4bcf4eacce62
 deps: []

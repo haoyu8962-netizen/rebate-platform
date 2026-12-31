@@ -1,0 +1,79 @@
+id: B1-34x
+repo: rebate-platform
+title: '后台账号的登录两步验证开关：按账号关闭或开启，关着时密码正确即登录；只在本地与测试环境生效（BR-ID-34、BR-ID-43 修订）'
+type: impl
+# 2026-12-26 入账（编排 D10-4633；负责人 2026-12-26 的决定与分步见规划仓库 docs/changes/20261226-后台登录两步验证可关闭.md）。紧接 CT-24zzzz，中间不晋升生产。
+# 做：迁移加 admin_users.login_2fa_enabled（默认开）；adminLogin、adminChangeInitialPassword 的下一步可为 session，adminOpenSession 凭 login_ticket 换取登录；本人与超管各一对开启、关闭接口——
+#   关闭先过一次 strict，超管改他人必填原因，都写审计，改动后该账号已有登录全部失效；后台账号信息带开关状态；建首个超级管理员可选不开（只限本地与测试环境）；去掉契约里五个 planned 标记并重出生成物。
+#   环境判断：只有明确是本地或测试环境才认开关。正式环境、环境变量读不到或是未知值，一律按正式环境——登录仍要第二步，sudo 与 strict 操作仍回 10003，关闭请求回 50301。
+# 不做：正式环境放开（要先补动钱操作的验证，另行提出由负责人定）；登录第二步用短信；登录防护三样（另单）；不改二次验证清单与金额、归属。
+# 规则测试先写（新目录，Codex 写，不看实现）：上面每条各自成例；重点钉「判断不出环境按正式环境」「正式环境开关不起作用」「关闭必须带 strict 凭证」「改动后旧登录失效」。会话自测留在运行目录 B1-34x/reference-tests，只作场景参考，不提交。
+# 迁移号：0169（D10-4654：按合并先后取，后合的顺延）。
+# 评审：改变后台授权边界，严格档——Claude 新会话 + Codex，开 PR 前过 Gemini 把关；完成标准含测试环境真实走一遍（关着直接进、打开后要绑定验证器），不以单测全绿代替。
+# 台账补丁 1（2026-12-27，编排 D10-4647）：CT-24zzzz 已合并（#1384），它的 [AC-CT-24zzzz#8] 断言五个操作为 planned，本单去掉标记后必然变红——登记 modify_existing，随本单的规则测试提交一起改。
+# 台账补丁 2（2026-12-27，编排 D10-4648）：五条契约层断言（D10-4643 留给本单）本来就成立，门禁不认新文件里出生即绿的用例（测试机先红第 1、2 次实测），改为收紧 CT-24zzzz 的三条已有用例（#11、#12、#13）（tighten_only，只加断言）。
+# 台账补丁 3（2026-12-27，编排 D10-4648 续）：[AC-CT-24zzzz#12] 是能展开的 .each 表，测试机先红第 3 次要求按 Vitest 展开后的全名逐行登记，不认标题模板；改成三行，裁定与范围不变。
+# 2026-12-28 完成：PR #1402 合并（354e36340）；同日按负责人「仅在测试环境部署和验收」的授权由本任务会话部署到测试环境（此前 25f78b752；只换后端，后台网页没换）。
+#   测试环境真实走过（经公网入口的接口，47 项全过；首个超管由负责人要求会话代建）：新账号默认开、首次登录要绑定验证器；本人关闭须先二次验证，关闭后只要密码即登录；恢复后又要动态码；超管代关与代开；改动后旧登录与旧凭证失效；隔 1.5 秒再登录；普通账号越权被拒；审计四条、无敏感值。两个临时账号已停用。
+#   部署核对：迁移 0169 已执行、默认开；五个进程健康、重启 0 次、无错误日志；原有订单、分录、配置行数不变。退回 25f78b752 只在隔离副本上演练过。
+#   没验证：后台页面（开关按钮与没有第二步的登录归 F1-08czm，现有网页登不了关掉两步验证的账号）；「正式环境不认开关」只有规则测试与单测的证据（副本以正式环境身份启动时，本地密钥与假支付通道按设计被拒）。
+refs: [BR-ID-34, BR-ID-43]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-43: 6f33afb1f5db
+deps: [CT-24zzzz]
+paths:
+  - 'apps/api/scripts/admin-bootstrap.ts'
+  - 'apps/api/src/modules/admin/admin-auth.module.ts'
+  - 'apps/api/src/modules/admin/application/**'
+  - 'apps/api/src/modules/admin/domain/{audit-log-view,login-policy}{,.test}.ts'
+  - 'apps/api/src/modules/admin/http/admin/**'
+  - 'apps/api/src/modules/admin/infra/**'
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物，随契约重出
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'contracts/openapi.yaml' # 只去掉五个 planned 标记
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts' # 生成物
+  - 'db/migrations/0169_admin-login-2fa-switch.sql'
+  - 'db/schema.sql'
+  - 'packages/db/src/db.gen.ts' # 生成物
+test_paths:
+  - 'test/spec/admin/two-factor-optional/**' # 新建
+  - 'test/spec/contracts/admin-two-factor-optional/contract.test.ts' # 只改一条，见 modify_existing
+modify_existing:
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致'
+    retitle_to: '[AC-CT-24zzzz#8] 五个操作已由 B1-34x 实现：不再登记为 planned，也不在生成的 planned 清单'
+    reason: rule_change
+    br: [BR-ID-34]
+    ruling: D10-4647
+    note: 'CT-24zzzz 把五个操作登记为 planned、注明由 B1-34x 实现；本单实现后去掉 planned（先例 B1-36 的 [AC-CT-27#15]）。只改这一条的期望：x-implementation 由 planned 改为不存在、planned 清单由含改为不含；同文件其余用例不动，由写规则测试的一方改，不由实现方改'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：x-error-codes 含 10009（锁定照旧）、请求体 schema additionalProperties 为 false；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言，都是 50301 在这五个操作上的契约事实：码表 retry_kind_by_operation 恰为两个关闭操作、值都是 never，整码 retry_kind 仍是 later，生成表 errorRetryKindByOperation 与码表一致（D10-4639）；两个关闭操作的 50301 响应示例不带 data（08 §13.11）；另外三个操作的 x-error-codes 不含 50301。原有断言不动。#2、#3 是展不开的 .each 表，不能登 tighten_only，所以这两点并到本条'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/admin/two-factor-optional/**']
+status: done
+pr: 1402

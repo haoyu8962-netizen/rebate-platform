@@ -1,7 +1,7 @@
 // Generated from specs/step-up.yaml and contracts/openapi.yaml by
 // admin/scripts/generate-step-up.ts. Do not edit by hand; regenerate after changing either.
 export const ADMIN_STEP_UP = {
-  "version": "2",
+  "version": "3",
   "operations": [
     {
       "operation_id": "adminSaveAdminPermissions",
@@ -126,6 +126,18 @@ export const ADMIN_STEP_UP = {
     },
     {
       "operation_id": "adminRegenerateAdminInitialPassword",
+      "tier": "strict",
+      "category": "变更后台账号的验证方式",
+      "permissions": []
+    },
+    {
+      "operation_id": "adminDisableMyTwoFactor",
+      "tier": "strict",
+      "category": "变更后台账号的验证方式",
+      "permissions": []
+    },
+    {
+      "operation_id": "adminDisableAdminTwoFactor",
       "tier": "strict",
       "category": "变更后台账号的验证方式",
       "permissions": []
@@ -296,6 +308,11 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "POST",
+      "path": "/admin/v1/auth/session",
+      "operation_id": "adminOpenSession"
+    },
+    {
+      "method": "POST",
       "path": "/admin/v1/auth/logout",
       "operation_id": "adminLogout"
     },
@@ -313,6 +330,16 @@ export const ADMIN_STEP_UP = {
       "method": "GET",
       "path": "/admin/v1/me/permissions",
       "operation_id": "adminGetMyPermissions"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/me/two-factor/disable",
+      "operation_id": "adminDisableMyTwoFactor"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/me/two-factor/enable",
+      "operation_id": "adminEnableMyTwoFactor"
     },
     {
       "method": "POST",
@@ -368,6 +395,16 @@ export const ADMIN_STEP_UP = {
       "method": "POST",
       "path": "/admin/v1/admins/:admin_id/totp/reset",
       "operation_id": "adminResetAdminTotp"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+      "operation_id": "adminDisableAdminTwoFactor"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/admins/:admin_id/two-factor/enable",
+      "operation_id": "adminEnableAdminTwoFactor"
     },
     {
       "method": "PUT",
@@ -735,6 +772,11 @@ export const ADMIN_STEP_UP = {
       "operation_id": "adminUploadPopupAsset"
     },
     {
+      "method": "POST",
+      "path": "/admin/v1/image-assets/:purpose",
+      "operation_id": "adminUploadImageAsset"
+    },
+    {
       "method": "GET",
       "path": "/admin/v1/pages/:page_key",
       "operation_id": "adminGetPageConfig"
@@ -861,6 +903,21 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "GET",
+      "path": "/admin/v1/campaigns",
+      "operation_id": "adminListCampaigns"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/campaigns",
+      "operation_id": "adminCreateCampaign"
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/v1/campaigns/:campaign_id",
+      "operation_id": "adminUpdateCampaign"
+    },
+    {
+      "method": "GET",
       "path": "/admin/v1/articles",
       "operation_id": "adminListArticles"
     },
@@ -943,6 +1000,11 @@ export const ADMIN_STEP_UP = {
       "method": "POST",
       "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
       "operation_id": "adminEnableNotifySms"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/v1/notify-logs",
+      "operation_id": "adminListNotifyLogs"
     },
     {
       "method": "GET",

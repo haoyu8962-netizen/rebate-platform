@@ -168,7 +168,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
           {t.uploadTitle(t.names[icon.key])}
           <div>
             <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
-              {t.uploadSubtitle(t.names[icon.key], icon.key, currentLabel(icon))}
+              {t.uploadSubtitle(icon.key, currentLabel(icon))}
             </Typography.Text>
           </div>
         </div>
@@ -224,7 +224,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             align="center"
             gap={12}
             style={{
-              border: `${token.lineWidth}px solid ${uploadError ? token.colorError : token.colorBorderSecondary}`,
+              background: uploadError ? token.colorErrorBg : token.colorFillQuaternary,
               borderRadius: token.borderRadius,
               padding: token.paddingSM,
             }}
@@ -249,9 +249,8 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             gap={8}
             style={{
               padding: token.paddingLG,
-              border: `${token.lineWidth}px dashed ${token.colorBorder}`,
               borderRadius: token.borderRadius,
-              background: token.colorBgLayout,
+              background: token.colorFillQuaternary,
             }}
           >
             {chooser}

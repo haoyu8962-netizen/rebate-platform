@@ -1,0 +1,119 @@
+{
+  "task": "B1-07e",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "2d4ff4627075d9958ecd7f285279ebdeeb839535",
+  "red_tests": [
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#11] m.tb.cn 的淘宝分享短链属于推广链接",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#11] e.tb.cn 的淘宝分享短链属于推广链接",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] detail.m.tmall.com 仅商品路径命中商品页",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] h5.m.taobao.com 仅商品路径命中商品页",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] item.m.jd.com 仅商品路径命中商品页",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] jingfen.jd.com 仅商品路径命中商品页",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] mobile.yangkeduo.com 仅商品路径命中商品页",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://u.jd.com/TestJ7 属于 jd 的推广链接",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://3.cn/TestJ8 属于 jd 的推广链接",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://p.pinduoduo.com/TestP9 属于 pdd 的推广链接",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://3.cn.evil.invalid/TestJ8 且识别对应的京东短链",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://evil3.cn/TestJ8 且识别对应的京东短链",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 http://3.cn/TestJ8 且识别对应的京东短链",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://user@3.cn/TestJ8 且识别对应的京东短链",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://3.cn@evil.invalid/TestJ8 且识别对应的京东短链",
+    "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#15] 手机分享链接入表后不再沿用第一版",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://item.m.jd.com/product/900000000003.html?from=Test%2B3&src=share",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://jingfen.jd.com/detail/Test7X.html?src=share",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://u.jd.com/TestJ7?from=Test%2F7",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://3.cn/TestJ8",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 pdd 识别一次，原样传入 https://mobile.yangkeduo.com/goods.html?goods_id=900000000004&src=share",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 pdd 识别一次，原样传入 https://p.pinduoduo.com/TestP9?from=Test%2B9",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#17] 第三方解析关闭时粘贴 https://m.tb.cn/h.Synthetic7?tk=Test9 返回 30132，不出卡、不调用第三方",
+    "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#17] 第三方解析关闭时粘贴 https://e.tb.cn/h.Synthetic8 返回 30132，不出卡、不调用第三方"
+  ],
+  "risk_note": "Attribution (BR-ATTR-29, BR-PROD-03). Data only: the platform link pattern table gains eight rules with a source each and version 2; parsing, union adapters and clients are unchanged. A pasted JD or Pinduoduo share link is now handed to the union once; Taobao short links and the mobile product pages of Taobao and Tmall still end in 30132, because third-party parsing stays off and the adapter reads ids from the desktop pages only. No amount, posting or commission rule changes. An implementation draft existed before the rule tests; the test author worked from main without it. Not verified: the real unions, a phone, staging.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "529e3e52fee024a97b7d036e0823309621e2a678",
+      "tree": "4512cafe049ab2369a1d1df580a5b553d2a07f56",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T08:19:30Z",
+      "finished_at": "2026-12-29T08:21:11Z",
+      "red_tests": [
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#11] m.tb.cn 的淘宝分享短链属于推广链接",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#11] e.tb.cn 的淘宝分享短链属于推广链接",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] detail.m.tmall.com 仅商品路径命中商品页",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] h5.m.taobao.com 仅商品路径命中商品页",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] item.m.jd.com 仅商品路径命中商品页",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] jingfen.jd.com 仅商品路径命中商品页",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#12] mobile.yangkeduo.com 仅商品路径命中商品页",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://u.jd.com/TestJ7 属于 jd 的推广链接",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://3.cn/TestJ8 属于 jd 的推广链接",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#13] https://p.pinduoduo.com/TestP9 属于 pdd 的推广链接",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://3.cn.evil.invalid/TestJ8 且识别对应的京东短链",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://evil3.cn/TestJ8 且识别对应的京东短链",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 http://3.cn/TestJ8 且识别对应的京东短链",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://user@3.cn/TestJ8 且识别对应的京东短链",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#14] 拒绝 https://3.cn@evil.invalid/TestJ8 且识别对应的京东短链",
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts > [AC-B1-07e#15] 手机分享链接入表后不再沿用第一版",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://item.m.jd.com/product/900000000003.html?from=Test%2B3&src=share",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://jingfen.jd.com/detail/Test7X.html?src=share",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://u.jd.com/TestJ7?from=Test%2F7",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 jd 识别一次，原样传入 https://3.cn/TestJ8",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 pdd 识别一次，原样传入 https://mobile.yangkeduo.com/goods.html?goods_id=900000000004&src=share",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#16] 粘贴文案仅交 pdd 识别一次，原样传入 https://p.pinduoduo.com/TestP9?from=Test%2B9",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#17] 第三方解析关闭时粘贴 https://m.tb.cn/h.Synthetic7?tk=Test9 返回 30132，不出卡、不调用第三方",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts > [AC-B1-07e#17] 第三方解析关闭时粘贴 https://e.tb.cn/h.Synthetic8 返回 30132，不出卡、不调用第三方"
+      ],
+      "expected": [
+        "test/spec/parsing/link-patterns-mobile/patterns.test.ts",
+        "test/spec/parsing/link-patterns-mobile/share-links.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "39941f9af8718c0696a1aefb5817af30a6aaa64ba658eee937977b7906ab13c2"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex in new read-only sessions; implementation by a Claude session. Round 1: fail, one S1 about how the native clients read path patterns. It is not caused by this change, version 1 of the table has the same condition, and there is nothing to change in this repository; the native repositories handle it. Round 2: pass, no finding; the point is recorded as out of scope. It read code only and ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra). Reviewed by an independent Claude subagent that wrote neither side and did not see the implementation. Pass; one S2 (paths and hosts only slightly too wide are not refused by the rule tests), covered by twelve near-miss rows in the unit tests of the implementation. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7ef8a5eedd2525c8031c16c2e11ba39988e3da60",
+    "specs": "f3c15e15caed11e746e39d6ec75280609838eda5"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

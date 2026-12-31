@@ -14,7 +14,6 @@ const API = 'https://api.github.invalid';
 const HEAD = 'a'.repeat(40);
 const BASE_TIP = 'b'.repeat(40);
 const MERGE_BASE = 'c'.repeat(40);
-const APPROVAL_LABEL = `owner-approved-${HEAD.slice(0, 12)}`;
 
 /** Lines from `first` to `last` (inclusive bounds chosen by the caller), de-indented. */
 function sliceLines(isFirst: (l: string) => boolean, isLast: (l: string) => boolean): string[] {
@@ -39,13 +38,16 @@ const PROTECTED_PATHS = sliceLines(
   (l) => l.trim() === '# END protected-paths.json',
 ).join('\n');
 
-type ChangedFile = { filename: string; status: string; previous_filename?: string };
+type ChangedFile = {
+  filename: string;
+  status: string;
+  previous_filename?: string;
+  changes?: number;
+};
 type Scenario = {
   files: ChangedFile[];
-  labels?: string[];
-  /** Who added each label according to the issue timeline (default: the owner account `o`). */
-  labeledBy?: Record<string, string>;
   headRef?: string;
+  headRepo?: string;
   /** File contents keyed by `<ref>:<path>`. */
   contents?: Record<string, string>;
   liveHead?: string;
@@ -62,23 +64,14 @@ function run(scenario: Scenario): { status: number | null; hits: string[]; out: 
         head: {
           sha: scenario.liveHead ?? HEAD,
           ref: scenario.headRef ?? 'task/B1-01',
-          repo: { full_name: 'o/r' },
+          repo: { full_name: scenario.headRepo ?? 'o/r' },
         },
         base: { sha: BASE_TIP },
-        labels: (scenario.labels ?? []).map((name) => ({ name })),
       },
     },
     [`/repos/o/r/compare/${BASE_TIP}...${scenario.liveHead ?? HEAD}`]: {
       status: 200,
       body: { merge_base_commit: { sha: MERGE_BASE } },
-    },
-    '/repos/o/r/issues/7/events?per_page=100&page=1': {
-      status: 200,
-      body: (scenario.labels ?? []).map((name) => ({
-        event: 'labeled',
-        label: { name },
-        actor: { login: scenario.labeledBy?.[name] ?? 'o' },
-      })),
     },
   };
   for (let page = 0; page * 100 <= scenario.files.length; page++) {
@@ -89,7 +82,8 @@ function run(scenario: Scenario): { status: number | null; hits: string[]; out: 
   }
   for (const [key, text] of Object.entries(scenario.contents ?? {})) {
     const [ref, path] = key.split(':') as [string, string];
-    routes[`/repos/o/r/contents/${path}?ref=${ref}`] = { status: 200, body: text };
+    const repo = ref === HEAD ? (scenario.headRepo ?? 'o/r') : 'o/r';
+    routes[`/repos/${repo}/contents/${path}?ref=${ref}`] = { status: 200, body: text };
   }
   const routesFile = join(SCRATCH, `routes-${++scenarioCount}.json`);
   writeFileSync(routesFile, JSON.stringify(routes));
@@ -133,10 +127,11 @@ it('the extracted script and list look like what the workflow ships', () => {
   expect(PROTECTED_PATHS.split('\n')[0]).toBe('# BEGIN protected-paths.json');
 }, 60_000);
 
-it('the owner-approval check is the verbatim copy of tools/guard/lib/owner-approval.mjs', () => {
-  const source = readFileSync(join(REPO, 'tools/guard/lib/owner-approval.mjs'), 'utf8');
+it('the release rule is the verbatim copy of tools/guard/lib/declared-release.mjs', () => {
+  const source = readFileSync(join(REPO, 'tools/guard/lib/declared-release.mjs'), 'utf8');
   expect(compareEmbeddedScript(source, WORKFLOW)).toEqual([]);
-  expect(SCRIPT).toContain('const approval = await checkOwnerApproval({');
+  expect(SCRIPT).toContain('const verdicts = judgeHits({');
+  expect(SCRIPT).not.toContain('owner-approved');
 }, 60_000);
 
 it('passes when no protected path is touched', () => {
@@ -186,6 +181,10 @@ it('class 2 and 3: any change fails, including new files and root-level matches'
       { filename: '.github/workflows/ci.yml', status: 'modified' },
       { filename: 'ops/approvals.yaml', status: 'modified' },
     ],
+    contents: {
+      [`${MERGE_BASE}:ops/approvals.yaml`]: 'a: 1\n',
+      [`${HEAD}:ops/approvals.yaml`]: 'a: 2\n',
+    },
   });
   expect([result.status, result.hits]).toEqual([
     1,
@@ -202,16 +201,90 @@ it('class 2 and 3: any change fails, including new files and root-level matches'
   ]);
 }, 60_000);
 
-it('the owner-approval label for this exact head lets a hit pass; a stale label does not', () => {
-  const files = [{ filename: 'turbo.json', status: 'modified' }];
-  const approved = run({ files, labels: [APPROVAL_LABEL] });
-  const stale = run({ files, labels: [`owner-approved-${'d'.repeat(12)}`] });
-  expect([approved.status, approved.hits]).toEqual([0, ['2 turbo.json']]);
-  expect([stale.status, stale.hits]).toEqual([1, ['2 turbo.json']]);
-  // The label counts only when the timeline says the owner account added it.
-  const byBot = run({ files, labels: [APPROVAL_LABEL], labeledBy: { [APPROVAL_LABEL]: 'ci-bot' } });
-  expect([byBot.status, byBot.hits]).toEqual([1, ['2 turbo.json']]);
-  expect(byBot.out).toContain('added by `ci-bot`, not by the owner account');
+it('a hit passes when the ledger of the task branch at the head declares it; a label changes nothing', () => {
+  const files = [
+    { filename: 'turbo.json', status: 'modified' },
+    { filename: 'tools/guard/run.ts', status: 'modified' },
+    { filename: 'test/spec/ledger/a.test.ts', status: 'modified' },
+  ];
+  const ledger = [
+    'id: CT-09',
+    'protected_paths:',
+    '  # why',
+    "  - 'turbo.json'",
+    '  - tools/guard/** # the guards',
+    'modify_existing:',
+    '  - file: test/spec/ledger/a.test.ts',
+    "    test: '[AC-1] x'",
+    'status: todo',
+    '',
+  ].join('\n');
+  const at = (text: string) => ({ [`${HEAD}:ops/tasks/CT-09.yaml`]: text });
+  const declared = run({ files, headRef: 'task/CT-09', contents: at(ledger) });
+  expect([declared.status, declared.hits.length], declared.out).toEqual([0, 3]);
+  // Done on the base: its declarations are spent.
+  const spent = { [`${BASE_TIP}:ops/tasks/CT-09.yaml`]: ledger.replace('todo', 'done') };
+  expect(run({ files, headRef: 'task/CT-09', contents: { ...at(ledger), ...spent } }).status).toBe(
+    1,
+  );
+  // One path less in the ledger, no ledger, another branch, a fork: refused.
+  const less = run({
+    files,
+    headRef: 'task/CT-09',
+    contents: at(ledger.replace("  - 'turbo.json'\n", '')),
+  });
+  expect(less.status).toBe(1);
+  expect(less.out).toContain('`turbo.json` (modified) — REFUSED: not declared in');
+  expect(run({ files, headRef: 'task/CT-09' }).status).toBe(1);
+  expect(run({ files, headRef: 'chore/x', contents: at(ledger) }).status).toBe(1);
+  expect(run({ files, headRef: 'task/CT-09', headRepo: 'x/r', contents: at(ledger) }).status).toBe(
+    1,
+  );
+}, 60_000);
+
+it('a declared lockfile stays refused; .gitleaks.toml needs an approval on the base that names it', () => {
+  const ledger = (extra: string): string =>
+    `id: CT-09\ntype: impl\n${extra}protected_paths:\n  - pnpm-lock.yaml\n  - .gitleaks.toml\n`;
+  const at = (text: string) => ({ [`${HEAD}:ops/tasks/CT-09.yaml`]: text });
+  const lock = [{ filename: 'pnpm-lock.yaml', status: 'modified' }];
+  expect(run({ files: lock, headRef: 'task/CT-09', contents: at(ledger('')) }).status).toBe(1);
+  const entry = "  - id: 9\n    granted: true\n    files: ['.gitleaks.toml']\n";
+  const scan = (extra: string, side: string) =>
+    run({
+      files: [{ filename: '.gitleaks.toml', status: 'modified' }],
+      headRef: 'task/CT-09',
+      contents: { ...at(ledger(extra)), [`${side}:ops/approvals.yaml`]: `approvals:\n${entry}` },
+    }).status;
+  expect(scan('owner_approval: 9\n', MERGE_BASE)).toBe(0);
+  expect(scan('owner_approval: 8\n', MERGE_BASE)).toBe(1);
+  expect(scan('', MERGE_BASE)).toBe(1);
+  // The approval this pull request brings itself does not count.
+  expect(scan('owner_approval: 9\n', HEAD)).toBe(1);
+}, 60_000);
+
+it('approvals only appended and SPEC_REF moved pass on any branch', () => {
+  const change = (path: string, before: string, after: string): number | null =>
+    run({
+      files: [{ filename: path, status: 'modified' }],
+      headRef: 'chore/x',
+      contents: { [`${MERGE_BASE}:${path}`]: before, [`${HEAD}:${path}`]: after },
+    }).status;
+  expect(change('ops/approvals.yaml', 'a: 1\n', 'a: 1\n  - id: 2\n')).toBe(0);
+  expect(change('ops/approvals.yaml', 'a: 1\n', 'a: 2\n  - id: 2\n')).toBe(1);
+  expect(change('SPEC_REF', `${'1'.repeat(40)}\n`, `${'2'.repeat(40)}\n`)).toBe(0);
+  expect(change('SPEC_REF', `${'1'.repeat(40)}\n`, 'main\n')).toBe(1);
+}, 60_000);
+
+it('a colliding migration may be renamed on its hotfix branch only, content unchanged', () => {
+  const file = {
+    filename: 'db/migrations/0005_b.sql',
+    previous_filename: 'db/migrations/0004_b.sql',
+    status: 'renamed',
+  };
+  const headRef = 'fix/migration-0004-collision';
+  expect(run({ files: [{ ...file, changes: 0 }], headRef }).status).toBe(0);
+  expect(run({ files: [{ ...file, changes: 2 }], headRef }).status).toBe(1);
+  expect(run({ files: [{ ...file, changes: 0 }], headRef: 'fix/other' }).status).toBe(1);
 }, 60_000);
 
 it('package.json: only a change of the scripts object counts', () => {

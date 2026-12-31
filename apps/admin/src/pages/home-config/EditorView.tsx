@@ -1,7 +1,7 @@
 // Editor view of the home page configuration (design-hifi AdmHomeConfig): page selector, status
-// tags, the block list (type, id, audience) on the left and the whole-page sections JSON on the
-// right. Only the JSON text is edited. The preview card shows the token, its Beijing expiry and a
-// QR code of the App's HomePreview deep link for this token (drawn as SVG, no icon).
+// tags, the block list (type, id, audience, and the actions of slots/useSlots.tsx) on the left and
+// the whole-page sections JSON on the right, which is what gets saved. The preview card shows the
+// token, its Beijing expiry and a QR code of the App's HomePreview deep link for this token (drawn as SVG, no icon).
 import { HistoryOutlined } from '@ant-design/icons';
 import { tokenValues } from '@couli/ui-tokens';
 import {
@@ -21,6 +21,8 @@ import {
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { searchWordsTexts } from '../../texts/search.ts';
+import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
   beijingTime,
@@ -62,6 +64,12 @@ export interface EditorViewProps {
   readonly onPreview: () => void;
   readonly onClosePreview: () => void;
   readonly onHistory: () => void;
+  readonly onCampaigns: () => void;
+  readonly onSearchWords: () => void;
+  readonly onCancelSchedule: () => void;
+  /** Edit, move and delete of the listed block. */
+  readonly blockActions: (index: number) => ReactNode;
+  readonly addBlock: ReactNode;
 }
 
 export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement {
@@ -72,12 +80,14 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
   const locked = props.busy || props.switching;
 
   const latestNumber = page?.latest_version ?? null;
+  const schedule = page?.scheduled ?? null;
   const publishable =
     page !== null &&
     latest !== null &&
     latest.status === 'draft' &&
     latest.version === latestNumber &&
-    page.gray_version === null;
+    page.gray_version === null &&
+    schedule === null;
   // One primary button: what the state asks for next.
   const saveFirst = props.dirty || latestNumber === null;
 
@@ -123,6 +133,12 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
         }
         extra={
           <>
+            <Button disabled={props.busy} onClick={props.onCampaigns}>
+              {t.actions.campaigns}
+            </Button>
+            <Button disabled={locked} onClick={props.onSearchWords}>
+              {searchWordsTexts.title}
+            </Button>
             <Button
               icon={<HistoryOutlined aria-hidden />}
               disabled={props.switching}
@@ -150,6 +166,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           </>
         }
       />
+      {schedule === null ? null : (
+        <ScheduleNotice schedule={schedule} disabled={locked} onCancel={props.onCancelSchedule} />
+      )}
       {state}
       {props.notice}
       {props.preview === null ? null : (
@@ -160,6 +179,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           size="small"
           style={{ width: 280, flex: 'none' }}
           title={t.blocks.title(props.blocks.length)}
+          extra={props.addBlock}
         >
           <Flex vertical gap={16}>
             {props.blocksStale ? (
@@ -170,7 +190,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
             {props.blocks.length === 0 ? (
               <Typography.Text type="secondary">{t.blocks.empty}</Typography.Text>
             ) : (
-              props.blocks.map((block) => (
+              props.blocks.map((block, index) => (
                 <Flex key={block.key} vertical gap={4} align="flex-start">
                   <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
                     {block.type}
@@ -184,6 +204,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
                   >
                     {block.audience}
                   </Tag>
+                  {props.blockActions(index)}
                 </Flex>
               ))
             )}

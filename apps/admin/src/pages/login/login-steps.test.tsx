@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 /** The provider's store, moved by hand; `login` answers when the test settles it. */
-function mount(first: LoginSnapshot) {
+function mount(first: LoginSnapshot, passwordOnly?: boolean) {
   let snapshot = first;
   const listeners = new Set<() => void>();
   let settle: (success: boolean) => void = () => {};
@@ -36,6 +36,7 @@ function mount(first: LoginSnapshot) {
     },
     getSnapshot: () => snapshot,
     resetLogin: () => {},
+    getToken: () => 'example-admin-token',
     login: (params: unknown) => {
       submitted.push(params);
       return new Promise((resolve) => {
@@ -43,8 +44,22 @@ function mount(first: LoginSnapshot) {
       });
     },
   } as unknown as AdminAuthProvider;
-  render(<LoginPage authProvider={auth} environment="test" onComplete={() => {}} />);
+  const onComplete = vi.fn();
+  render(
+    <LoginPage
+      authProvider={auth}
+      environment="test"
+      passwordOnly={passwordOnly}
+      onComplete={onComplete}
+    />,
+  );
   return {
+    onComplete,
+    succeed: (next: LoginSnapshot) =>
+      act(async () => {
+        move(next);
+        settle(true);
+      }),
     submitted,
     show: (next: LoginSnapshot) => act(async () => move(next)),
     fail: (error: LoginError) =>
@@ -56,7 +71,8 @@ function mount(first: LoginSnapshot) {
 }
 
 const steps = () => {
-  const bar = screen.getByRole('group', { name: loginText('steps.label') });
+  const bar = screen.queryByRole('group', { name: loginText('steps.label') });
+  if (bar === null) return [];
   return Array.from(bar.querySelectorAll('.ant-steps-item'), (item) =>
     item.classList.contains('ant-steps-item-finish')
       ? 'finish'
@@ -76,6 +92,11 @@ it('[AC-ADMUI-SH4-UNIT#1] 首次登录要改密码的是三步，不用改的是
   await page.show({ step: 'credentials', username: 'ops-yi' });
   await page.show({ step: 'bind_totp', username: 'ops-yi' });
   expect(steps()).toEqual(['finish', 'process']);
+});
+
+it('刚关掉两步验证回到第一页：不预告动态码这一步', () => {
+  mount({ step: 'credentials', username: '' }, true);
+  expect(steps()).toEqual([]);
 });
 
 it('[AC-ADMUI-SH4-UNIT#2] 核对动态码时输入框锁定，没通过后光标回到输入框', async () => {
@@ -176,4 +197,32 @@ it('[AC-ADMUI-SH4-UNIT#6] 新密码框下写明要求，被服务端退回时要
   });
   expect(screen.getAllByText(rule)).toHaveLength(1);
   expect(described(loginText('password.new'))).toEqual([loginText('field.invalid'), rule]);
+});
+
+it('只用密码就登录完成的，账号密码步和改密码步都直接进入后台，不出现动态码', async () => {
+  const page = mount({ step: 'credentials', username: '' });
+  const type = (key: Parameters<typeof loginText>[0], value: string) =>
+    fireEvent.change(screen.getByLabelText(loginText(key), { selector: 'input' }), {
+      target: { value },
+    });
+  const next = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: loginText('next') }));
+    });
+  type('credentials.username', 'ops-yi');
+  type('credentials.password', 'p');
+  await next();
+  await page.succeed({ step: 'done', username: 'ops-yi', finishedAt: 'credentials' });
+  expect(page.onComplete).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('textbox', { name: loginText('totp.label') })).toBeNull();
+  expect(screen.getByLabelText(loginText('credentials.username'))).toBeTruthy();
+
+  await page.show({ step: 'change_password', username: 'ops-yi' });
+  expect(page.onComplete).toHaveBeenCalledTimes(1);
+  type('password.new', 'n');
+  type('password.confirm', 'n');
+  await next();
+  await page.succeed({ step: 'done', username: 'ops-yi', finishedAt: 'change_password' });
+  expect(page.onComplete).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('textbox', { name: loginText('totp.label') })).toBeNull();
 });

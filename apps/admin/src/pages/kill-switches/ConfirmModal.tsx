@@ -15,6 +15,7 @@ import {
 } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 import {
@@ -64,6 +65,9 @@ export function ConfirmModal({
   // F1-08ct: nothing reads the switch yet, so no line may say that the change takes effect.
   const unconnected = isUnconnected(row.key);
   const unset = unsetNote(row);
+  const waived = useStepUpWaived();
+  const submitText = waived ? t.submitWaived : t.submit;
+  const submitUnconnected = waived ? t.unconnected.submitWaived : t.unconnected.submit;
   const small = { fontSize: token.fontSizeSM } as const;
   return (
     <Modal
@@ -84,7 +88,7 @@ export function ConfirmModal({
             disabled={tooLong}
             onClick={() => onConfirm(reason.current)}
           >
-            {unconnected ? t.unconnected.submit : t.submit(verbOf(row, next))}
+            {unconnected ? submitUnconnected : submitText(verbOf(row, next))}
           </Button>
         </Flex>
       }
@@ -132,7 +136,11 @@ export function ConfirmModal({
             {
               key: 'effective',
               label: t.effectiveAt,
-              children: unconnected ? t.unconnected.effect : t.effective,
+              children: unconnected
+                ? t.unconnected.effect
+                : waived
+                  ? t.effectiveWaived
+                  : t.effective,
             },
           ]}
         />

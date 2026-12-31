@@ -2,12 +2,14 @@
 // 03 §6.1). Reads the page pointer and the chosen version through per-process TTL caches keyed by
 // (app_id, page_key[, version]) on the injected Clock; the version is picked and the sections are
 // filtered on every request (F1-09b's pure functions), so nothing that depends on the caller is
-// ever cached.
+// ever cached. B1-36 (BR-TEXT-29): sections and entries outside their time range at the injected
+// Clock, and expired badges, are left out the same way, per request, from copies.
 import type { Schema } from '@couli/contracts-ts';
 import type { Clock } from '../../platform/index.ts';
 import { CONTENT_CACHE_TTL_MS } from '../domain/cache-policy.ts';
 import { deliveredSections } from '../domain/pages/delivered-sections.ts';
 import { effectivePage, slotOf } from '../domain/pages/schedule.ts';
+import { sectionAt } from '../domain/pages/time-window.ts';
 import {
   neededAudienceFacts,
   passesVersionGate,
@@ -39,6 +41,14 @@ export interface PageStore {
 interface ServedVersion {
   readonly version: number;
   readonly sections: PageVersion['sections'];
+}
+
+/** BR-TEXT-28 / BR-TEXT-17: the label of the search page's top banner, whatever is stored. */
+const SEARCH_AD_LABEL = '推广';
+
+function labelled(pageKey: string, section: Record<string, unknown>): Record<string, unknown> {
+  if (pageKey !== 'search' || section['type'] !== 'banner') return section;
+  return { ...section, ad_label: SEARCH_AD_LABEL };
 }
 
 function cacheKey(...parts: readonly (string | number)[]): string {
@@ -78,13 +88,21 @@ export class PageReader {
     const served = await this.#served(appId, pageKey, deviceId);
     if (served === null) return null;
     const audience = await this.#audienceOf(appId, userId, viewer, served.sections);
+    const selected = selectSections(
+      served.sections,
+      audience === undefined ? viewer : { ...viewer, audience },
+    ) as Record<string, unknown>[];
+    const now = this.#clock.now();
     return {
       page_key: pageKey,
       version: served.version,
       ttl_sec: PAGE_TTL_SEC,
       // CT-07f: a product_pool source's tags stay on the server (section() still has them).
       sections: deliveredSections(
-        selectSections(served.sections, audience === undefined ? viewer : { ...viewer, audience }),
+        selected.flatMap((section) => {
+          const current = sectionAt(section, now);
+          return current === null ? [] : [labelled(pageKey, current)];
+        }),
       ),
     };
   }
@@ -92,8 +110,8 @@ export class PageReader {
   /**
    * One section of the version `read` would serve this device (B1-05o, contract
    * listPageSectionItems), or null when the page is not deliverable, the version has no such
-   * section, or its min_app_version filters it out. `condition` is not evaluated: the caller got
-   * the section from getPage, which has evaluated it.
+   * section, or its min_app_version or time range filters it out. `condition` is not evaluated: the
+   * caller got the section from getPage, which has evaluated it.
    */
   async section(
     appId: string,
@@ -105,7 +123,9 @@ export class PageReader {
     const served = await this.#served(appId, pageKey, deviceId);
     const section = served?.sections.find((entry) => entry['id'] === sectionId);
     if (section === undefined) return null;
-    return passesVersionGate(section, { ...viewer, loggedIn: false }) ? section : null;
+    return passesVersionGate(section, { ...viewer, loggedIn: false })
+      ? sectionAt(section, this.#clock.now())
+      : null;
   }
 
   /** The version served to this device with its stored sections; null when not deliverable. */

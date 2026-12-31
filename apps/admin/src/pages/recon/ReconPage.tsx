@@ -1698,6 +1698,7 @@ function ReconContent({
         onSubmit={verifyStepUp}
         onClose={cancelStepUp}
         onVerified={(stepUpToken) => void submitWriteOff(stepUpToken)}
+        confirmed={writeOff?.again !== true}
       />
       {clawback === undefined ? null : (
         <ClawbackModal
@@ -1731,6 +1732,7 @@ function ReconContent({
         onSubmit={verifyStepUp}
         onClose={cancelClawbackStepUp}
         onVerified={(stepUpToken) => void submitClawback(stepUpToken)}
+        confirmed={clawback?.again !== true}
       />
       {restore === undefined ? null : (
         <RestoreModal

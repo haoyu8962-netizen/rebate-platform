@@ -11,6 +11,7 @@ import {
   type ConfigItemTx,
   type ConfigItemWrite,
 } from './config-item-admin.ts';
+import { searchDefaultWordSaveCheck } from './search-default-word-save-check.ts';
 
 const AT = new Date('2026-10-01T00:00:00.000Z');
 const clock: Clock = { now: () => AT } as Clock;
@@ -159,7 +160,7 @@ it('[AC-F1-02zj#11] list exposes the enum options of settle.* items', async () =
   const page = await admin.list('couli', { page: 1, page_size: 100 });
   const source = page.items.find((item) => item.key === 'settle.statement_source.taobao');
   expect(source?.options).toStrictEqual(['api', 'upload']);
-  expect(page.total).toBe(191);
+  expect(page.total).toBe(197);
 });
 
 it('[AC-B1-05m] combined save checks run only for their own written keys and read only their keys', () => {
@@ -316,4 +317,60 @@ it('[AC-B1-34s#6] batch lists only the calendar keys whose dates fail and writes
     ),
   ).toStrictEqual(['calendar.cn_holidays.2028', 'calendar.cn_makeup_workdays.2028']);
   expect([writes, audits]).toStrictEqual([[], []]);
+});
+
+const WORD = 'search.default_word';
+
+it('[AC-B1-36#u30] 默认词经单条、批量、回滚都可写成 null，写入与审计里就是 null', async () => {
+  const f = fake({ [WORD]: row(WORD, '洗衣液', 3) }, { [`${WORD}@1`]: null });
+  const admin = f.admin.withChecks({ save: searchDefaultWordSaveCheck() });
+  const change = { value: null, expected_version: 3 };
+  expect(await admin.update(actor, WORD, change)).toMatchObject({ value: null, version: 4 });
+  await admin.batch(actor, { items: [{ key: WORD, ...change }] });
+  await admin.rollback(actor, WORD, { to_version: 1, expected_version: 3 });
+  expect(f.writes.map((write) => write.value)).toStrictEqual([null, null, null]);
+  for (const audit of f.audits) {
+    expect(audit).toMatchObject({ before: { value: '洗衣液' }, after: { value: null } });
+  }
+});
+
+it('[AC-B1-36#u31] 默认词写空串经单条、批量、回滚都拒绝，不写', async () => {
+  const f = fake({ [WORD]: row(WORD, '洗衣液', 3) }, { [`${WORD}@1`]: '' });
+  const admin = f.admin.withChecks({ save: searchDefaultWordSaveCheck() });
+  const change = { value: '', expected_version: 3 };
+  expect(await fieldsOf(admin.update(actor, WORD, change))).toStrictEqual(['value']);
+  expect(await fieldsOf(admin.batch(actor, { items: [{ key: WORD, ...change }] }))).toStrictEqual([
+    WORD,
+  ]);
+  expect(
+    await fieldsOf(admin.rollback(actor, WORD, { to_version: 1, expected_version: 3 })),
+  ).toStrictEqual(['to_version']);
+  expect([f.writes, f.audits]).toStrictEqual([[], []]);
+});
+
+it('[AC-F1-02zzzj#u5] a malformed kf or help_links is refused by PUT, batch and rollback with no write', async () => {
+  const good = { url: 'https://kf.example.test/chat' };
+  const bad = { url: 'http://kf.example.test/chat' };
+  const { admin, writes, audits } = fake({ kf: row('kf', good, 3) }, { 'kf@2': bad, 'kf@1': good });
+  expect(
+    await fieldsOf(admin.update(actor, 'kf', { value: bad, expected_version: 3 })),
+  ).toStrictEqual(['value']);
+  expect(
+    await fieldsOf(
+      admin.batch(actor, {
+        items: [
+          { key: 'kf', value: bad, expected_version: 3 },
+          { key: 'help_links', value: { login_help: 'article-1' }, expected_version: 0 },
+          { key: 'ui.grayscale', value: true, expected_version: 0 },
+        ],
+      }),
+    ),
+  ).toStrictEqual(['kf', 'help_links']);
+  expect(
+    await fieldsOf(admin.rollback(actor, 'kf', { to_version: 2, expected_version: 3 })),
+  ).toStrictEqual(['to_version']);
+  expect([writes, audits]).toStrictEqual([[], []]);
+  const item = await admin.rollback(actor, 'kf', { to_version: 1, expected_version: 3 });
+  expect(item.value).toStrictEqual(good);
+  expect(writes).toHaveLength(1);
 });

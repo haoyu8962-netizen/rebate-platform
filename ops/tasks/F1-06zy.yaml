@@ -19,7 +19,7 @@ type: impl
 # 规则测试：Codex 写 test/spec/admin/step-up-reset/**（集成测试，复用 auth、step-up 两个 kit），按附页分「主干先红」与「护栏」。RV2，Claude + Codex 评审。
 refs: [BR-ID-34]
 refs_hash:
-  BR-ID-34: 5ad290aef9c7
+  BR-ID-34: 781dd24dcf8f
 deps: [F1-06l]
 paths:
   - 'apps/api/src/modules/admin/infra/admin-accounts.ts'

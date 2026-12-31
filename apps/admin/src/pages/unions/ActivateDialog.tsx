@@ -8,6 +8,7 @@ import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'ant
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -58,6 +59,7 @@ export function ActivateDialog({
   onRefresh,
 }: ActivateDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
+  const waived = useStepUpWaived();
   const timeId = useId();
   const fileId = useId();
   const reasonId = useId();
@@ -158,7 +160,7 @@ export function ActivateDialog({
     if (Object.keys(next).length > 0) return;
     if (typeof confirmedAt !== 'string' || evidence === undefined) return;
     const activation: Activation = { confirmedAt, evidence, reason: note };
-    stepUp.ask({ operation, run: (token) => void send(activation, token) });
+    stepUp.ask({ operation, confirmed: true, run: (token) => void send(activation, token) });
   };
 
   const choose = (file: File) => {
@@ -201,7 +203,7 @@ export function ActivateDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {t.pids.activateSubmit}
+            {waived ? t.pids.activateSubmitWaived : t.pids.activateSubmit}
           </Button>
         </Flex>
       }

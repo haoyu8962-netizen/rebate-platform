@@ -1,0 +1,91 @@
+id: F1-02zzzj
+repo: rebate-platform
+title: 'F1-02zzzj：客服链接、帮助链接、一键置灰、按平台的剪贴板识别开关登记进配置中心（六项，config.general），四个开关的单独配置行覆盖 features.flags 的同名键'
+type: impl
+# 2026-12-29 负责人在规划仓库的桌面会话直接指派（规划仓库 docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226；01 F-CFG-05、F-ADM-12）。
+# 登记：kf（object）、help_links（object）、ui.grayscale（boolean）、clipboard.enabled.taobao / jd / pdd（boolean），都是 config.general、可编辑，
+#   紧跟 search.default_word、在 Agent 那组之前；总数 191 → 197。不加种子、迁移、契约与页面。
+# 下发（GET /v1/config）：kf、help_links 照旧按整键读。四个开关有合法布尔值的单独行时，覆盖 features.flags 里的同名键；没有行就不补键；
+#   值不是布尔就忽略并记一条 warn；features.flags 整块写坏时单独行照样生效。
+# 保存校验（单条、批量、回滚都经过）：kf 必须恰好是 {url} 且是能解析出主机的 https 地址（读取侧不收紧）；help_links 只校形状；越界 20001，data.fields 照现有做法。
+# config.general 的写入不要求二次验证（specs/step-up.yaml、specs/permissions.yaml 现状，不改）。
+# 不登记：clipboard.auto_read.<端>（三端读取位置与契约不一致；冻结用例 [AC-F1-02j#7] 也要求不读单独行）、features.flags 整块、「新手教程链接」。
+# 冻结清单用例：下面十块写死了整表清单、顺序或计数，只在 search.default_word 之后补这六项、计数随之变，其余键与断言不动（先例 B1-36a、B2-19a）。
+# 严格档：规则测试由没有看过实现的独立 Claude 写，Codex 评审规则测试与代码。
+refs: [BR-ID-16]
+refs_hash:
+  BR-ID-16: 7629202e72a7
+deps: [B1-36a]
+paths:
+  - 'apps/api/src/modules/content/domain/{client-config-shapes,config-registry,config-registry.test,client-config,client-config.test}.ts'
+  - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
+  - 'apps/admin/src/texts/{config-center-names,config-center}.ts'
+  - 'apps/admin/src/pages/config-center/{model.ts,model.test.ts,BatchDrawer.tsx,drawers.test.tsx}'
+test_paths:
+  - 'test/spec/content/config-ops-items/**' # 新目录
+  - 'test/spec/content/config-items/read.int.test.ts'
+  - 'test/spec/content/config-items/registry.test.ts'
+  - 'test/spec/content/config-settle/registry.test.ts'
+  - 'test/spec/content/config-settle/writes.int.test.ts'
+  - 'test/spec/content/invite-reward-config/registry.test.ts'
+  - 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+modify_existing:
+  - file: 'test/spec/content/config-items/read.int.test.ts'
+    test: '[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 value=null、version=0、无作者与时间'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-settle/writes.int.test.ts'
+    test: '[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约返回'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 agent.page_guide.routes、external_hosts，不多不少不重复'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 object）'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加在裁定 14 之后，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登记（紧接 settle.* 之后、其后是 eligibility_days、payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接 ip_window_hours 登记、其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项（按登记顺序，逐键值类型、options、权限点、可改标记；options 为 null、config.business、可改）'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/config-settle/registry.test.ts'
+    test: '[AC-F1-02zj#2] 16 项按裁定顺序追加；原 29 项及其无 range 行为保持不变'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/invite-reward-config/registry.test.ts'
+    test: '[AC-F1-02zn#2] 五项按指定顺序追加在 SETTLE 之后'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+  - file: 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+    test: '[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天数紧接 IP 窗口，其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项'
+    reason: rule_change
+    br: [BR-ID-16]
+    note: 'F1-02zzzj：配置注册表登记 kf、help_links、ui.grayscale、clipboard.enabled.taobao、clipboard.enabled.jd、clipboard.enabled.pdd 六项（config.general、可编辑，紧跟 search.default_word、在 Agent 那组之前；不播种）——块内写死的整表清单、顺序或计数随之多这六项，其余键与断言不动'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/config-ops-items/**'
+  - 'test/spec/content/config-items/**'
+  - 'test/spec/content/config-settle/**'
+status: done
+pr: 1452

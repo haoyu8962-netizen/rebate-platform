@@ -582,3 +582,132 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
     expect(out.envelope.code).toBe(30101);
   });
 });
+
+// B1-06zz (BR-PROD-10, BR-PRICE-21, BR-ATTR-27 ③): prod hands out only verified jump paths, judged
+// right after the conversion switch and before anything is authorized, read or converted.
+describe('shop entry jump-path admission (B1-06zz)', () => {
+  type Environment = NonNullable<ShopOpenOptions['environment']>;
+  // Only Taobao is entered; its admission never reads the apps.
+  const environment = (
+    appEnv: Environment['appEnv'],
+    verifiedPaths: Environment['verifiedPaths'] = {},
+  ): Environment => ({
+    appEnv,
+    apps: { apps: {} } as unknown as Environment['apps'],
+    verifiedPaths,
+  });
+
+  /** An unbound caller's entry with no conversion switch row unless `settings` stores one. */
+  async function enter(
+    patch: Pick<ShopOpenOptions, 'appEnv' | 'environment'>,
+    settings: Readonly<Record<string, unknown>> = {},
+    client: 'ios' | 'h5' = 'ios',
+  ) {
+    vi.clearAllMocks();
+    issued.reads.binding.mockResolvedValue({ status: 'unbound', accountId: null });
+    issued.reads.authAccountId.mockResolvedValue('synthetic-account');
+    issued.reads.siteAuthAvailable.mockResolvedValue(true);
+    issued.issue.mockResolvedValue({
+      kind: 'refused',
+      code: 30101,
+      data: { state: 'synthetic-state' },
+    });
+    const stored: Readonly<Record<string, unknown>> = {
+      'shop.entry.enabled.taobao': true,
+      'shop.entry.source.taobao': 'synthetic-source',
+      ...settings,
+    };
+    const f = fakeIdempotency();
+    const untouched = {
+      getActivePid: vi.fn(),
+      shopOf: vi.fn(),
+      cacheGet: vi.fn(),
+      cachePut: vi.fn(),
+      convertShop: vi.fn(),
+    };
+    const out = await createShopOpen({
+      db: {},
+      clock: {},
+      callerContext: {
+        current: async () => ({
+          appId: 'synthetic-app',
+          userId: 'synthetic-user',
+          deviceId: 'synthetic-device',
+        }),
+      },
+      config: {
+        configValue: async (_appId: string, key: string) =>
+          key in stored ? { value: stored[key], version: 1 } : null,
+      },
+      pids: { getActivePid: untouched.getActivePid },
+      registry: {
+        get: () => ({
+          shopConvertSources: ['synthetic-source'],
+          convertShop: untouched.convertShop,
+        }),
+      },
+      shops: { shopOf: untouched.shopOf },
+      cache: { get: untouched.cacheGet, put: untouched.cachePut },
+      idempotency: f.idempotency,
+      logger: { warn: () => undefined },
+      authApps: {},
+      ...patch,
+    } as unknown as ShopOpenOptions).open({
+      productKey: 'synthetic-key',
+      body: { platform: 'taobao' } as never,
+      idempotencyKey: 'synthetic-shop-open-key',
+      traceId: 'synthetic-trace',
+      client,
+    });
+    return { out, calls: f.calls, untouched };
+  }
+
+  function expectStopped({ calls, untouched }: Awaited<ReturnType<typeof enter>>) {
+    expect(calls).toEqual(['execute']);
+    for (const read of Object.values(issued.reads)) expect(read).not.toHaveBeenCalled();
+    expect(issued.issue).not.toHaveBeenCalled();
+    for (const call of Object.values(untouched)) expect(call).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['prod without an environment', { appEnv: 'prod' }],
+    [
+      'prod without a verified Taobao path',
+      {
+        appEnv: 'prod',
+        environment: environment('prod', { jd: { ios: ['h5'], h5: ['h5'] } }),
+      },
+    ],
+    ['prod beside a non-prod environment', { appEnv: 'prod', environment: environment('staging') }],
+    ['a prod environment beside non-prod', { appEnv: 'staging', environment: environment('prod') }],
+  ] as const)(
+    '[AC-B1-06zz] %s: 50301 without data; no state, no cache or shop read, no conversion',
+    async (_label, patch) => {
+      for (const client of ['ios', 'h5'] as const) {
+        const entry = await enter(patch, {}, client);
+        expect(entry.out).toMatchObject({ status: 503, envelope: { code: 50301 } });
+        expect(entry.out.envelope).not.toHaveProperty('data');
+        expectStopped(entry);
+      }
+    },
+  );
+
+  it.each([
+    ['no environment', { appEnv: 'staging' }],
+    ['its environment', { appEnv: 'staging', environment: environment('staging') }],
+  ] as const)('[AC-B1-06zz] outside prod with %s the entry goes on', async (_label, patch) => {
+    const { out } = await enter(patch);
+    expect(out.envelope).toMatchObject({ code: 30101, data: { state: 'synthetic-state' } });
+    expect(issued.issue).toHaveBeenCalledTimes(1);
+  });
+
+  it('[AC-B1-06zz] in prod a stored false is judged first and keeps { platform, reason }', async () => {
+    const entry = await enter(
+      { appEnv: 'prod', environment: environment('prod') },
+      { 'convert.enabled.taobao': false, 'convert.off_reason.taobao': 'maintenance' },
+    );
+    expect(entry.out).toMatchObject({ status: 503, envelope: { code: 50301 } });
+    expect(entry.out.envelope.data).toStrictEqual({ platform: 'taobao', reason: 'maintenance' });
+    expectStopped(entry);
+  });
+});

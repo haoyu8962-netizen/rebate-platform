@@ -1,0 +1,364 @@
+{
+  "task": "F1-10n",
+  "spec_ref": "28293cfa6d5599e426e831a9f1d7f385bd045319",
+  "spec_commit": "2feccba516b1597c04d675fa3bf04f19fec30b9c",
+  "red_tests": [
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#1] 新建账号：只发登录名与显示名称、不要动态码；初始密码只显示一次，关闭后页面、地址与存储里都没有，重新打开该账号也没有",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#2] 调整权限点：先过动态码再提交；提交的是整组权限点加读到的 expected_row_version，不是增减量",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#3] 停用账号必须写原因：没写或只有空白不发；写了发一次，不要动态码",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#4] 普通账号进不了后台账号页：菜单里没有，直接打开地址也不请求、不显示账号",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#5] 超管账号的抽屉：看别的超管能重置动态码（写原因、先过动态码），没有停用、权限点、初始密码与改名；看自己没有重置、停用与权限点",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#6] 同一会话连着保存两次权限点：每次都先过一次验证，两次请求带的凭证不同",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#7] 重新生成初始密码：先验证再请求；密码只显示一次，不进地址、存储与控制台日志",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#8] 本人已改过密码或已绑定（20902）：重新读取账号、不自动重发，不显示密码，上一次生成的也不再出现",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-PHONE#1] 顶栏账号菜单打开本人验证手机号：先发短信码，过动态码后才 PUT /me/verify-phone，只带手机号与验证码",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-COPY#1] 没有 pii.reveal_phone：能看登记记录，没有下载入口，不发写请求",
+    "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-COPY#2] 首次下载只带空对象、确认后才发；密码只显示这一次，关闭后页面、地址与存储里都没有",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 labor_agreement（最低版本就是新版）：确认后只发一次，逐项等于填写内容、requires_resign 为 true；全程不要二次验证",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 labor_agreement（最低版本低于新版）：确认后只发一次，逐项等于填写内容、requires_resign 为 false；全程不要二次验证",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 privacy（不是劳务协议）：确认后只发一次，逐项等于填写内容、requires_resign 为 false；全程不要二次验证",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#2] 法务确认人、确认日期、确认说明缺任何一项（只有空白也算）都不发请求；补齐后才发一次",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#3] 没有 content.agreement：没有协议页签与发布入口，直接打开地址也不读协议、不发写请求",
+    "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#4] 别人先发布了一版（20902）：读回最新、不自动重发、填的内容还在；再次发布带新的 expected_version",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#1] 还没人认领：【认领】只带读到的 expected_row_version；处理人已是当前账号时不再有这个入口",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#1] 别人在处理：【改由我处理】只带读到的 expected_row_version；处理人已是当前账号时不再有这个入口",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#2] 结案要选结论、写内部说明，缺一项都不发；撤销封禁不要动态码，只发一次、说明去空白",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#3] 撤销冻结：服务端答 10003 才弹动态码，验证后带凭证重发同一份内容",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#4] 没有 revoke_permission 那个权限点不能选撤销，仍可维持；结案撞上别人的改动（20902）读回最新、不重发",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 封禁 的申诉，缺 risk.ban（另外两个都有）：不能撤销，仍能维持，不要动态码",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 冻结 的申诉，缺 risk.freeze（另外两个都有）：不能撤销，仍能维持，不要动态码",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 命中黑名单的请求 的申诉，缺 risk.blocklist（另外两个都有）：不能撤销，仍能维持，不要动态码",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 命中黑名单的请求 的申诉，有 risk.appeal 加 risk.blocklist 就能撤销：一次请求就结案、不要动态码",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 订单 的申诉，有 risk.appeal 就能撤销：一次请求就结案、不要动态码",
+    "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 被规则拦截的请求 的申诉，有 risk.appeal 就能撤销：一次请求就结案、不要动态码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#1] 退款单列表与筛选项：状态、退款对象、原因显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#2] 列表里还在处理的退款单，详情重新读到 SUCCESS：详情按读到的状态显示字典里的名字（没有就显示编码）",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#2] 列表里还在处理的退款单，详情重新读到 FAILED：详情按读到的状态显示字典里的名字（没有就显示编码）",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#3] 商品反馈的平台显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#4] 商品池里商品的平台显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#5] 申诉列表的状态显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#6] 申诉详情（upheld）：状态与处罚显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#6] 申诉详情（revoked）：状态与处罚显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#7] 代登记时查到的订单：这一行的平台与返利状态都显示字典里的名字，不写页面自带的名字，也不把有名字的编码直接摆出来",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#8] 协议列表：五类协议都显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#9] 打开 privacy 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#9] 打开 sdk_list 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 pending）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 running）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 ready）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-CONTENT#1] 文章草稿撞上别人的改动（20902）：不重发、填的标题还在，读回后按新的行版本保存；确认后才发布最新草稿",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#1] 文案版本冲突（20902）：不重发，填的文案还在，读回线上最新的一版；再发布用新的字典版本",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#2] 只有 content.fund_terms：菜单有配置中心，点进去就是文案字典，不读配置项",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#2] 只有 content.agreement：菜单有配置中心，点进去就是文案字典，不读配置项",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#3] 只有 config.general：资金用语 只读，自己那一类能改；发布的请求里没有不许写的键",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#3] 只有 content.fund_terms：普通文案 只读，自己那一类能改；发布的请求里没有不许写的键",
+    "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入",
+    "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-POOL#1] 改商品池里的商品只发改过的项；断线不自动重发、内容锁定，重试发的还是同一份",
+    "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-FEEDBACK#1] 只有 feedback.view：AI 助手记录里只有商品反馈、不读会话与举报；结束时间那一秒内的反馈也查得到",
+    "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-FEEDBACK#2] 当时显示的到手价与返利：分按元显示两位小数，0 就是 ¥0.00，没有返利数时那个位置是「—」而不是 0",
+    "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-REFUND#1] 退款单只读：有退款权限的账号在列表和详情里也没有写入口，不发写请求；详情重新读取这一单",
+    "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-REFUND#2] 退款金额：分按元显示两位小数，最小的 1 分在列表和详情里都是 ¥0.01",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 手机号 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 用户 UID 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 拦截编号 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#2] 查到的请求如实显示类型、时间、金额与原因；手机号只有掩码，全号除输入框外页面、地址、存储里都没有",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#3] 查到两条时登记选中的那一条（不是第一条）：请求逐项等于所选与所填，登记后打开这条新申诉",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#4] 已有申诉在处理的请求不能选，【查看申诉】打开原申诉，不登记",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#5] 申诉人陈述与登记原因都必填：缺一项或只有空白都不发，补齐后才发一次",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#6] 登记账户申诉：对象编号就是填的用户 UID，请求逐项等于所填，登记后打开这条申诉",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#7] 登记订单申诉（有 order.view）：按订单号查到订单，请求里是订单 ID 而不是订单号，登记后打开这条申诉",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#8] 登记订单申诉（没有 order.view）：直接填订单 ID，不去读订单列表，照样能登记",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#10] 没有手机号的注册拦截（第三方首次登录）：按拦截编号查到，手机号与金额显示 —；登记只带这个编号、不带用户，登记后打开这条新申诉",
+    "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#9] 没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：保存权限点 要的是短信验证码，不要动态码",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：撤销冻结 要的是短信验证码，不要动态码",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#2] 两种都有：保存权限点 的验证框能换成另一种，换过去后用那一种的码通过",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#2] 两种都有：撤销冻结 的验证框能换成另一种，换过去后用那一种的码通过",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：保存权限点 要的是动态码，不去发短信",
+    "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：撤销冻结 要的是动态码，不去发短信",
+    "test/spec/frontend/admin-dashboard/todo.test.ts > [AC-F1-14a-TODO#8] 待处理申诉 按服务端 route 保留筛选、落对应页面"
+  ],
+  "risk_note": "F1-10n (BR-ID-33, BR-ID-34, BR-ID-36, BR-PAY-06, BR-TEXT-10, BR-TEXT-25). Admin console pages on existing endpoints: accounts and permission points, user help and personal data copies, content and agreements, dictionary, risk appeals, product pools, popup assets, product feedback, refunds (read only). Only apps/admin changes; contract, server and database do not. An account without an authenticator (totp_unbound, B1-34y) verifies by SMS only. 报表 has no endpoint and stays a placeholder. The implementation existed before these rule tests: the red run was made afterwards on a tree without it (owner, 2026-12-28, to be stated as such). Known, not closed: a feedback list whose amounts are all missing shows dashes instead of an error (S2; the contract requires the price). Not verified: no run on the test environment; downloading a copy, resetting an authenticator, disabling an account, uploading a popup asset and a scheduled publication taking effect were not pressed against a real server.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "2feccba516b1597c04d675fa3bf04f19fec30b9c",
+      "tree": "6243a434f03b338454c1b057945da58e482e1325",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T08:32:27Z",
+      "finished_at": "2026-12-29T08:41:59Z",
+      "red_tests": [
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#1] 新建账号：只发登录名与显示名称、不要动态码；初始密码只显示一次，关闭后页面、地址与存储里都没有，重新打开该账号也没有",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#2] 调整权限点：先过动态码再提交；提交的是整组权限点加读到的 expected_row_version，不是增减量",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#3] 停用账号必须写原因：没写或只有空白不发；写了发一次，不要动态码",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#4] 普通账号进不了后台账号页：菜单里没有，直接打开地址也不请求、不显示账号",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#5] 超管账号的抽屉：看别的超管能重置动态码（写原因、先过动态码），没有停用、权限点、初始密码与改名；看自己没有重置、停用与权限点",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#6] 同一会话连着保存两次权限点：每次都先过一次验证，两次请求带的凭证不同",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#7] 重新生成初始密码：先验证再请求；密码只显示一次，不进地址、存储与控制台日志",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-ADMIN#8] 本人已改过密码或已绑定（20902）：重新读取账号、不自动重发，不显示密码，上一次生成的也不再出现",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-PHONE#1] 顶栏账号菜单打开本人验证手机号：先发短信码，过动态码后才 PUT /me/verify-phone，只带手机号与验证码",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-COPY#1] 没有 pii.reveal_phone：能看登记记录，没有下载入口，不发写请求",
+        "test/spec/frontend/admin-console-complete/accounts.test.ts > [AC-F1-10n-COPY#2] 首次下载只带空对象、确认后才发；密码只显示这一次，关闭后页面、地址与存储里都没有",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 labor_agreement（最低版本就是新版）：确认后只发一次，逐项等于填写内容、requires_resign 为 true；全程不要二次验证",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 labor_agreement（最低版本低于新版）：确认后只发一次，逐项等于填写内容、requires_resign 为 false；全程不要二次验证",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#1] 发布 privacy（不是劳务协议）：确认后只发一次，逐项等于填写内容、requires_resign 为 false；全程不要二次验证",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#2] 法务确认人、确认日期、确认说明缺任何一项（只有空白也算）都不发请求；补齐后才发一次",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#3] 没有 content.agreement：没有协议页签与发布入口，直接打开地址也不读协议、不发写请求",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts > [AC-F1-10n-AGREEMENT#4] 别人先发布了一版（20902）：读回最新、不自动重发、填的内容还在；再次发布带新的 expected_version",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#1] 还没人认领：【认领】只带读到的 expected_row_version；处理人已是当前账号时不再有这个入口",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#1] 别人在处理：【改由我处理】只带读到的 expected_row_version；处理人已是当前账号时不再有这个入口",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#2] 结案要选结论、写内部说明，缺一项都不发；撤销封禁不要动态码，只发一次、说明去空白",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#3] 撤销冻结：服务端答 10003 才弹动态码，验证后带凭证重发同一份内容",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#4] 没有 revoke_permission 那个权限点不能选撤销，仍可维持；结案撞上别人的改动（20902）读回最新、不重发",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 封禁 的申诉，缺 risk.ban（另外两个都有）：不能撤销，仍能维持，不要动态码",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 冻结 的申诉，缺 risk.freeze（另外两个都有）：不能撤销，仍能维持，不要动态码",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#5] 对 命中黑名单的请求 的申诉，缺 risk.blocklist（另外两个都有）：不能撤销，仍能维持，不要动态码",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 命中黑名单的请求 的申诉，有 risk.appeal 加 risk.blocklist 就能撤销：一次请求就结案、不要动态码",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 订单 的申诉，有 risk.appeal 就能撤销：一次请求就结案、不要动态码",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts > [AC-F1-10n-APPEAL#6] 对 被规则拦截的请求 的申诉，有 risk.appeal 就能撤销：一次请求就结案、不要动态码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#1] 退款单列表与筛选项：状态、退款对象、原因显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#2] 列表里还在处理的退款单，详情重新读到 SUCCESS：详情按读到的状态显示字典里的名字（没有就显示编码）",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#2] 列表里还在处理的退款单，详情重新读到 FAILED：详情按读到的状态显示字典里的名字（没有就显示编码）",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#3] 商品反馈的平台显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#4] 商品池里商品的平台显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#5] 申诉列表的状态显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#6] 申诉详情（upheld）：状态与处罚显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#6] 申诉详情（revoked）：状态与处罚显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#7] 代登记时查到的订单：这一行的平台与返利状态都显示字典里的名字，不写页面自带的名字，也不把有名字的编码直接摆出来",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#8] 协议列表：五类协议都显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#9] 打开 privacy 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#9] 打开 sdk_list 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 pending）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 running）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts > [AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 ready）：状态与交付方式两列显示字典里的名字，字典没有的显示编码",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-CONTENT#1] 文章草稿撞上别人的改动（20902）：不重发、填的标题还在，读回后按新的行版本保存；确认后才发布最新草稿",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#1] 文案版本冲突（20902）：不重发，填的文案还在，读回线上最新的一版；再发布用新的字典版本",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#2] 只有 content.fund_terms：菜单有配置中心，点进去就是文案字典，不读配置项",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#2] 只有 content.agreement：菜单有配置中心，点进去就是文案字典，不读配置项",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#3] 只有 config.general：资金用语 只读，自己那一类能改；发布的请求里没有不许写的键",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-DICT#3] 只有 content.fund_terms：普通文案 只读，自己那一类能改；发布的请求里没有不许写的键",
+        "test/spec/frontend/admin-console-complete/operations.test.ts > [AC-F1-10n-MENU#1] 超管逐个打开菜单：除「报表」与单独落地的「分佣规则」外都是真实页面、没有未接入标记；「报表」如实写未接入",
+        "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-POOL#1] 改商品池里的商品只发改过的项；断线不自动重发、内容锁定，重试发的还是同一份",
+        "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-FEEDBACK#1] 只有 feedback.view：AI 助手记录里只有商品反馈、不读会话与举报；结束时间那一秒内的反馈也查得到",
+        "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-FEEDBACK#2] 当时显示的到手价与返利：分按元显示两位小数，0 就是 ¥0.00，没有返利数时那个位置是「—」而不是 0",
+        "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-REFUND#1] 退款单只读：有退款权限的账号在列表和详情里也没有写入口，不发写请求；详情重新读取这一单",
+        "test/spec/frontend/admin-console-complete/pages.test.ts > [AC-F1-10n-REFUND#2] 退款金额：分按元显示两位小数，最小的 1 分在列表和详情里都是 ¥0.01",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 手机号 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 用户 UID 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#1] 按 拦截编号 查被拦截的请求：只带这一个查询参数，查到的请求列出来可以选",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#2] 查到的请求如实显示类型、时间、金额与原因；手机号只有掩码，全号除输入框外页面、地址、存储里都没有",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#3] 查到两条时登记选中的那一条（不是第一条）：请求逐项等于所选与所填，登记后打开这条新申诉",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#4] 已有申诉在处理的请求不能选，【查看申诉】打开原申诉，不登记",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#5] 申诉人陈述与登记原因都必填：缺一项或只有空白都不发，补齐后才发一次",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#6] 登记账户申诉：对象编号就是填的用户 UID，请求逐项等于所填，登记后打开这条申诉",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#7] 登记订单申诉（有 order.view）：按订单号查到订单，请求里是订单 ID 而不是订单号，登记后打开这条申诉",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#8] 登记订单申诉（没有 order.view）：直接填订单 ID，不去读订单列表，照样能登记",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#10] 没有手机号的注册拦截（第三方首次登录）：按拦截编号查到，手机号与金额显示 —；登记只带这个编号、不带用户，登记后打开这条新申诉",
+        "test/spec/frontend/admin-console-complete/register.test.ts > [AC-F1-10n-REGISTER#9] 没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：保存权限点 要的是短信验证码，不要动态码",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#1] 只登记了验证手机号、没绑动态码：撤销冻结 要的是短信验证码，不要动态码",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#2] 两种都有：保存权限点 的验证框能换成另一种，换过去后用那一种的码通过",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#2] 两种都有：撤销冻结 的验证框能换成另一种，换过去后用那一种的码通过",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：保存权限点 要的是动态码，不去发短信",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts > [AC-F1-10n-FACTOR#3] 只绑了动态码、没有验证手机号：撤销冻结 要的是动态码，不去发短信",
+        "test/spec/frontend/admin-dashboard/todo.test.ts > [AC-F1-14a-TODO#8] 待处理申诉 按服务端 route 保留筛选、落对应页面"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-console-complete/accounts.test.ts",
+        "test/spec/frontend/admin-console-complete/agreements.test.ts",
+        "test/spec/frontend/admin-console-complete/appeals.test.ts",
+        "test/spec/frontend/admin-console-complete/dictionary.test.ts",
+        "test/spec/frontend/admin-console-complete/operations.test.ts",
+        "test/spec/frontend/admin-console-complete/pages.test.ts",
+        "test/spec/frontend/admin-console-complete/register.test.ts",
+        "test/spec/frontend/admin-console-complete/step-up.test.ts",
+        "test/spec/frontend/admin-dashboard/todo.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "2918b755a316015450ddf0690ccdf020f79b22df5d819b3c735ee6e6f88ed773"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 4,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Rounds 1 to 3: fail (7, 3 and 1 S1). Round 4, one narrow round after the limit of three, at d6ba02bc5: pass, the last S1 closed (SMS only for an account without an authenticator); one S2 left open, see risk_note."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 4,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests written by an independent Claude through tools/agent/claude-run.sh impl --phase test, in nine passes, without the implementation in its worktree. Reviewed by Codex through tools/agent/codex-run.sh, read only, no test run by the reviewer. Rounds 1 to 3: fail. Round 4 at 2feccba51, one narrow round after the limit of three, decided by the owner on 2026-12-29: pass, no finding; it confirms the modify_existing entries one by one. The ten red_exempt entries and red_exempt_outside were confirmed one by one in round 1; admin-dashboard/todo.test.ts has not changed since."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/frontend/admin-admins/list.test.ts",
+      "test": "[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管及普通账号映射且只读",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管及普通账号映射且只读', async () => {\n  const accounts = [...ADMIN_PAGE.data.items, ADMIN_ONE.data];\n  const h = mount(async () => jsonResponse(page(accounts)));\n  const table = await tableWith('finance-jia');\n  const main = screen.getByRole('main');\n  expect(main.querySelector('.ant-table')?.contains(table)).toBe(true);\n  expect(requestSummary(h.requests)).toEqual([\n    { method: 'GET', path: '/admin/v1/admins?page=1&page_size=20' },\n  ]);\n  expect(within(main).getByRole('heading', { name: '后台账号与权限' })).toBeTruthy();\n  const note = within(main).getByRole('note');\n  expect(note.matches('.ant-alert-info') || note.closest('.ant-alert-info') !== null).toBe(true);\n  expect(note.textContent?.trim()).not.toBe('');\n  expect(\n    within(table)\n      .getAllByRole('columnheader')\n      .map((node) => node.textContent?.trim()),\n  ).toEqual(['账号', '类型', '权限点', '动态码', '验证手机号', '状态', '创建时间']);\n  expect(cellsFor(table, 'finance-jia')).toEqual([\n    'finance-jia',\n    '普通账号',\n    '2 项',\n    '已绑定',\n    '138****5678',\n    '启用',\n    '2026-10-05',\n  ]);\n  expect(cellsFor(table, 'ops-yi')).toEqual([\n    'ops-yi',\n    '普通账号',\n    '0 项',\n    '未绑定',\n    '未登记',\n    '已锁定 至 10:30',\n    '2026-10-06',\n  ]);\n  expect(cellsFor(table, 'owner')).toEqual([\n    'owner',\n    '超级管理员',\n    '全部',\n    '已绑定',\n    '139****0000',\n    '启用',\n    '2026-10-01',\n  ]);\n  for (const account of accounts) {\n    expect(\n      within(table)\n        .getByRole('cell', { name: account.username })\n        .closest('tr')\n        ?.getAttribute('data-row-key'),\n    ).toBe(account.admin_id);\n  }\n  for (const name of ['名称', '最近登录', '操作']) {\n    expect(within(main).queryByRole('columnheader', { name })).toBeNull();\n  }\n  expect(\n    within(main).queryByRole('button', { name: /新建账号|权限设置|停用|启用|查询|重置/ }),\n  ).toBeNull();\n  expect(within(main).queryByRole('link', { name: /新建账号|权限设置|停用|启用/ })).toBeNull();\n  expect(within(main).queryByRole('textbox')).toBeNull();\n});",
+      "after": "it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管及普通账号映射且只读', async () => {\n  const accounts = [...ADMIN_PAGE.data.items, ADMIN_ONE.data];\n  const h = mount(async () => jsonResponse(page(accounts)));\n  const table = await tableWith('finance-jia');\n  const main = screen.getByRole('main');\n  expect(main.querySelector('.ant-table')?.contains(table)).toBe(true);\n  expect(requestSummary(h.requests)).toEqual([\n    { method: 'GET', path: '/admin/v1/admins?page=1&page_size=20' },\n  ]);\n  expect(within(main).getByRole('heading', { name: '后台账号与权限' })).toBeTruthy();\n  // The page can write now: one way to add an account, and no \"read only\" note above the table.\n  expect(within(main).getAllByRole('button', { name: '新建账号' })).toHaveLength(1);\n  expect(within(main).queryByRole('note')).toBeNull();\n  expect(\n    within(table)\n      .getAllByRole('columnheader')\n      .map((node) => node.textContent?.trim()),\n  ).toEqual(['账号', '类型', '权限点', '动态码', '验证手机号', '状态', '创建时间']);\n  expect(cellsFor(table, 'finance-jia')).toEqual([\n    'finance-jia',\n    '普通账号',\n    '2 项',\n    '已绑定',\n    '138****5678',\n    '启用',\n    '2026-10-05',\n  ]);\n  expect(cellsFor(table, 'ops-yi')).toEqual([\n    'ops-yi',\n    '普通账号',\n    '0 项',\n    '未绑定',\n    '未登记',\n    '已锁定 至 10:30',\n    '2026-10-06',\n  ]);\n  expect(cellsFor(table, 'owner')).toEqual([\n    'owner',\n    '超级管理员',\n    '全部',\n    '已绑定',\n    '139****0000',\n    '启用',\n    '2026-10-01',\n  ]);\n  for (const account of accounts) {\n    expect(\n      within(table)\n        .getByRole('cell', { name: account.username })\n        .closest('tr')\n        ?.getAttribute('data-row-key'),\n    ).toBe(account.admin_id);\n  }\n  for (const name of ['名称', '最近登录', '操作']) {\n    expect(within(main).queryByRole('columnheader', { name })).toBeNull();\n  }\n  expect(within(main).queryByRole('button', { name: /权限设置|停用|启用|查询|重置/ })).toBeNull();\n  expect(within(main).queryByRole('link', { name: /新建账号|权限设置|停用|启用/ })).toBeNull();\n  expect(within(main).queryByRole('textbox')).toBeNull();\n});",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    },
+    {
+      "file": "test/spec/frontend/admin-dashboard/menu.test.ts",
+      "test": "[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard', async () => {\n  const server = createServer();\n  await mount(server, {\n    permissionsProvider: async () => ({\n      isSuper: false,\n      permissions: ['config.business', 'content.agreement'],\n    }),\n  });\n  await waitFor(() => expect(window.location.pathname).toBe('/content'));\n  expect(mainElement().textContent).toContain('尚未接入');\n  expect(\n    within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {\n      name: '工作台',\n    }),\n  ).toBeNull();\n  expect(server.log).toEqual([]);\n});",
+      "after": "it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard', async () => {\n  const { AGREEMENTS, agreementsShown, serverWithAgreements } =\n    await import('../admin-console-complete/dashboard-stubs.ts');\n  const server = serverWithAgreements(createServer());\n  await mount(server, {\n    permissionsProvider: async () => ({\n      isSuper: false,\n      permissions: ['config.business', 'content.agreement'],\n    }),\n  });\n  await waitFor(() => expect(window.location.pathname).toBe('/content'));\n  await agreementsShown();\n  expect(\n    within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {\n      name: '工作台',\n    }),\n  ).toBeNull();\n  await settled(server);\n  // Only the page's own reads: never the dashboard.\n  expect([...new Set(server.log.map(({ method, path }) => `${method} ${path}`))]).toEqual([\n    `GET ${AGREEMENTS}`,\n  ]);\n});",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    },
+    {
+      "file": "test/spec/frontend/admin-dashboard/menu.test.ts",
+      "test": "[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环', async () => {\n  const server = createServer();\n  server.once(() => failure(10403, { reason: 'admin_permission_denied' }));\n  await mount(server, {\n    permissionsProvider: async () => ({\n      isSuper: false,\n      permissions: ['dashboard.view', 'content.agreement', 'config.business'],\n    }),\n  });\n  await waitFor(() => expect(window.location.pathname).toBe('/content'));\n  expect(mainElement().textContent).toContain('尚未接入');\n  await settled(server);\n  expect(server.log.map(({ path }) => path)).toEqual([ENDPOINT]);\n  expect(within(mainElement()).queryByRole('button', { name: '重试' })).toBeNull();\n});",
+      "after": "it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环', async () => {\n  const { AGREEMENTS, agreementsShown, serverWithAgreements } =\n    await import('../admin-console-complete/dashboard-stubs.ts');\n  const server = serverWithAgreements(createServer());\n  server.once(() => failure(10403, { reason: 'admin_permission_denied' }));\n  await mount(server, {\n    permissionsProvider: async () => ({\n      isSuper: false,\n      permissions: ['dashboard.view', 'content.agreement', 'config.business'],\n    }),\n  });\n  await waitFor(() => expect(window.location.pathname).toBe('/content'));\n  await agreementsShown();\n  await settled(server);\n  expect(server.log.map(({ path }) => path).filter((path) => path !== AGREEMENTS)).toEqual([\n    ENDPOINT,\n  ]);\n  // The agreements are read once each, not over and over.\n  const reads = server.log.filter(({ path }) => path === AGREEMENTS).map(({ search }) => search);\n  expect(reads.length).toBeGreaterThan(0);\n  expect(new Set(reads).size).toBe(reads.length);\n  expect(within(mainElement()).queryByRole('button', { name: '重试' })).toBeNull();\n});",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    },
+    {
+      "file": "test/spec/frontend/admin-planned/pages.test.ts",
+      "test": "[AC-F1-06zu-PAGE#5] 风控规则清单页签依赖 adminListRiskRules 为 planned：菜单与页签照常，显示占位、不请求",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it(\n  '[AC-F1-06zu-PAGE#5] 风控规则清单页签依赖 adminListRiskRules 为 planned：菜单与页签照常，显示占位、不请求',\n  async () => {\n    const server = recorder(riskServer().fetch);\n    const { directFetch, onError } = await mount({\n      route: '/risk',\n      fetch: server.fetch,\n      planned: planned(OPS.riskRules),\n    });\n    await placeholder();\n    await settled(server);\n    expect(menuLink('风控').getAttribute('aria-current')).toBe('page');\n    // The rule list is the page's only part: the placeholder stands in the page, without a tab bar.\n    expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);\n    expect(server.log).toEqual([]);\n    expect(screen.queryAllByRole('table')).toHaveLength(0);\n    quiet(onError);\n    expect(directFetch).not.toHaveBeenCalled();\n  },\n  FLOW_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-F1-06zu-PAGE#5] 风控规则清单页签依赖 adminListRiskRules 为 planned：菜单与页签照常，显示占位、不请求',\n  async () => {\n    const server = recorder(riskServer().fetch);\n    const { directFetch, onError } = await mount({\n      route: '/risk',\n      fetch: server.fetch,\n      planned: planned(OPS.riskRules),\n    });\n    await placeholder();\n    await settled(server);\n    expect(menuLink('风控').getAttribute('aria-current')).toBe('page');\n    // Appeals are the page's other part: exactly these two tabs.\n    expect(\n      within(mainElement())\n        .queryAllByRole('tab')\n        .map((node) => node.textContent),\n    ).toEqual(['规则清单', '申诉']);\n    expect(server.log).toEqual([]);\n    expect(screen.queryAllByRole('table')).toHaveLength(0);\n    quiet(onError);\n    expect(directFetch).not.toHaveBeenCalled();\n  },\n  FLOW_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-PERMISSION#2] risk.freeze 可进风控但没有 config.risk 时不出现规则清单且不请求列表",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 1 of 4: 'risk.freeze'",
+      "after": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    const { APPEALS, APPEAL_PAGE, APPEAL_STATUS_NAMES, nameAppealStatuses } =\n      await import('../admin-console-complete/risk-stubs.ts');\n    const { ok } = await import('./fixtures.ts');\n    // This file's dictionary mock knows the rule names only; every row adds these, in any order.\n    nameAppealStatuses();\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const target = createServer();\n    target.once('GET', APPEALS, () => ok(APPEAL_PAGE));\n    const { server } = await mount(target, { isSuper: false, permissions: [permission] });\n    if (permission === 'risk.appeal') {\n      // The appeals are this account's part of the page: read once, open ones first.\n      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));\n      await settled(server);\n      expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n      // No tab of the page itself: the only tab bar is the status filter of the appeal list,\n      // known by the dictionary's name (a count may follow it), never by a name the page carries.\n      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);\n      expect(\n        within(mainElement())\n          .queryAllByRole('tablist')\n          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)\n          .flatMap((bar) => within(bar).queryAllByRole('tab'))\n          .map((node) => node.textContent),\n      ).toEqual([]);\n      expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();\n      expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n      expect(server.log.map(({ method, path, query }) => ({ method, path, query }))).toEqual([\n        {\n          method: 'GET',\n          path: APPEALS,\n          query: { status: 'processing', page: '1', page_size: '20' },\n        },\n      ]);\n      return;\n    }\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 1 of 4: 'risk.freeze'",
+      "mutation": [
+        {
+          "mutant": "RiskPage.tsx: config.risk is no longer needed for the rule list (canRules also true for risk.freeze, risk.ban, risk.blocklist): the row turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "The four rows share one callback, changed for the risk.appeal row only. The assertions of this row are the old ones, so the base pages do not turn it red; the mutant loosens the permission it guards."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-PERMISSION#2] risk.ban 可进风控但没有 config.risk 时不出现规则清单且不请求列表",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 2 of 4: 'risk.ban'",
+      "after": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    const { APPEALS, APPEAL_PAGE, APPEAL_STATUS_NAMES, nameAppealStatuses } =\n      await import('../admin-console-complete/risk-stubs.ts');\n    const { ok } = await import('./fixtures.ts');\n    // This file's dictionary mock knows the rule names only; every row adds these, in any order.\n    nameAppealStatuses();\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const target = createServer();\n    target.once('GET', APPEALS, () => ok(APPEAL_PAGE));\n    const { server } = await mount(target, { isSuper: false, permissions: [permission] });\n    if (permission === 'risk.appeal') {\n      // The appeals are this account's part of the page: read once, open ones first.\n      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));\n      await settled(server);\n      expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n      // No tab of the page itself: the only tab bar is the status filter of the appeal list,\n      // known by the dictionary's name (a count may follow it), never by a name the page carries.\n      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);\n      expect(\n        within(mainElement())\n          .queryAllByRole('tablist')\n          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)\n          .flatMap((bar) => within(bar).queryAllByRole('tab'))\n          .map((node) => node.textContent),\n      ).toEqual([]);\n      expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();\n      expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n      expect(server.log.map(({ method, path, query }) => ({ method, path, query }))).toEqual([\n        {\n          method: 'GET',\n          path: APPEALS,\n          query: { status: 'processing', page: '1', page_size: '20' },\n        },\n      ]);\n      return;\n    }\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 2 of 4: 'risk.ban'",
+      "mutation": [
+        {
+          "mutant": "RiskPage.tsx: config.risk is no longer needed for the rule list (canRules also true for risk.freeze, risk.ban, risk.blocklist): the row turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "The four rows share one callback, changed for the risk.appeal row only. The assertions of this row are the old ones, so the base pages do not turn it red; the mutant loosens the permission it guards."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-PERMISSION#2] risk.blocklist 可进风控但没有 config.risk 时不出现规则清单且不请求列表",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 3 of 4: 'risk.blocklist'",
+      "after": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    const { APPEALS, APPEAL_PAGE, APPEAL_STATUS_NAMES, nameAppealStatuses } =\n      await import('../admin-console-complete/risk-stubs.ts');\n    const { ok } = await import('./fixtures.ts');\n    // This file's dictionary mock knows the rule names only; every row adds these, in any order.\n    nameAppealStatuses();\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const target = createServer();\n    target.once('GET', APPEALS, () => ok(APPEAL_PAGE));\n    const { server } = await mount(target, { isSuper: false, permissions: [permission] });\n    if (permission === 'risk.appeal') {\n      // The appeals are this account's part of the page: read once, open ones first.\n      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));\n      await settled(server);\n      expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n      // No tab of the page itself: the only tab bar is the status filter of the appeal list,\n      // known by the dictionary's name (a count may follow it), never by a name the page carries.\n      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);\n      expect(\n        within(mainElement())\n          .queryAllByRole('tablist')\n          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)\n          .flatMap((bar) => within(bar).queryAllByRole('tab'))\n          .map((node) => node.textContent),\n      ).toEqual([]);\n      expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();\n      expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n      expect(server.log.map(({ method, path, query }) => ({ method, path, query }))).toEqual([\n        {\n          method: 'GET',\n          path: APPEALS,\n          query: { status: 'processing', page: '1', page_size: '20' },\n        },\n      ]);\n      return;\n    }\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 3 of 4: 'risk.blocklist'",
+      "mutation": [
+        {
+          "mutant": "RiskPage.tsx: config.risk is no longer needed for the rule list (canRules also true for risk.freeze, risk.ban, risk.blocklist): the row turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "The four rows share one callback, changed for the risk.appeal row only. The assertions of this row are the old ones, so the base pages do not turn it red; the mutant loosens the permission it guards."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-PERMISSION#2] risk.appeal 可进风控但没有 config.risk 时不出现规则清单且不请求列表",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 4 of 4: 'risk.appeal'",
+      "after": "it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(\n  '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',\n  async (permission) => {\n    const { APPEALS, APPEAL_PAGE, APPEAL_STATUS_NAMES, nameAppealStatuses } =\n      await import('../admin-console-complete/risk-stubs.ts');\n    const { ok } = await import('./fixtures.ts');\n    // This file's dictionary mock knows the rule names only; every row adds these, in any order.\n    nameAppealStatuses();\n    // Prove the page renders before checking absence, so an unimplemented page cannot pass.\n    await mount(createServer(), PERMITTED);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    cleanup();\n    const target = createServer();\n    target.once('GET', APPEALS, () => ok(APPEAL_PAGE));\n    const { server } = await mount(target, { isSuper: false, permissions: [permission] });\n    if (permission === 'risk.appeal') {\n      // The appeals are this account's part of the page: read once, open ones first.\n      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));\n      await settled(server);\n      expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n      // No tab of the page itself: the only tab bar is the status filter of the appeal list,\n      // known by the dictionary's name (a count may follow it), never by a name the page carries.\n      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);\n      expect(\n        within(mainElement())\n          .queryAllByRole('tablist')\n          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)\n          .flatMap((bar) => within(bar).queryAllByRole('tab'))\n          .map((node) => node.textContent),\n      ).toEqual([]);\n      expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();\n      expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n      expect(server.log.map(({ method, path, query }) => ({ method, path, query }))).toEqual([\n        {\n          method: 'GET',\n          path: APPEALS,\n          query: { status: 'processing', page: '1', page_size: '20' },\n        },\n      ]);\n      return;\n    }\n    await settled(server);\n    expect(within(mainElement()).queryByRole('table')).toBeNull();\n    expect(mainElement().textContent).toContain('当前账号没有权限');\n    expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();\n    expect(server.log).toEqual([]);\n  },\n);\n// .each row 4 of 4: 'risk.appeal'",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    },
+    {
+      "file": "test/spec/frontend/admin-risk-rules/list.test.ts",
+      "test": "[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读",
+      "reason": "rule_change",
+      "br": ["BR-ID-36"],
+      "before": "it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读', async () => {\n  for (const snapshot of [PERMITTED, SUPER]) {\n    await mount(createServer(), snapshot, true);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);\n    cleanup();\n  }\n  // Check the negative on the real route too, after a positive so this case stays initially red.\n  const { server } = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['risk.freeze'] },\n    true,\n  );\n  await settled(server);\n  expect(within(mainElement()).queryByRole('table')).toBeNull();\n  expect(mainElement().textContent).toContain('当前账号没有权限');\n  expect(server.requests('GET', LIST)).toEqual([]);\n  cleanup();\n  const configOnly = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['config.risk'] },\n    true,\n  );\n  await settled(configOnly.server);\n  expect(screen.queryByRole('link', { name: '风控' })).toBeNull();\n  expect(configOnly.server.requests('GET', LIST)).toEqual([]);\n});",
+      "after": "it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读', async () => {\n  for (const snapshot of [PERMITTED, SUPER]) {\n    await mount(createServer(), snapshot, true);\n    await loaded();\n    expect(within(mainElement()).queryByRole('table')).not.toBeNull();\n    const tabs = within(mainElement()).queryAllByRole('tab');\n    // Whoever also holds risk.appeal has the appeals next to the rules.\n    expect(tabs.map((node) => node.textContent)).toEqual(\n      snapshot === PERMITTED ? [] : ['规则清单', '申诉'],\n    );\n    cleanup();\n  }\n  // Check the negative on the real route too, after a positive so this case stays initially red.\n  const { server } = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['risk.freeze'] },\n    true,\n  );\n  await settled(server);\n  expect(within(mainElement()).queryByRole('table')).toBeNull();\n  expect(mainElement().textContent).toContain('当前账号没有权限');\n  expect(server.requests('GET', LIST)).toEqual([]);\n  cleanup();\n  const configOnly = await mount(\n    createServer(),\n    { isSuper: false, permissions: ['config.risk'] },\n    true,\n  );\n  await settled(configOnly.server);\n  expect(screen.queryByRole('link', { name: '风控' })).toBeNull();\n  expect(configOnly.server.requests('GET', LIST)).toEqual([]);\n});",
+      "mutation": [
+        {
+          "mutant": "the pages of the base (commit 2feccba51, no implementation): the test turns red",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on this machine on 2026-12-29; the failure is the changed assertion (LIST#1: the 新建账号 button is not found)."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "dcd5263d4b47496ffced479f474aae4c8d4d70c1",
+    "specs": "901990c45fd692d2e95f56ad361b7d840aed25de"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -1,15 +1,14 @@
 # ops/evidence/：证据文件
 
-每个 PR 带一份 `ops/evidence/<任务编号>.json`，只记结论、哈希和测试编号（规划仓库 `规划/11` §3.2）。评审意见全文、blocked 根因放私有库，不放这里。
+按实际改动决定是否需要 `ops/evidence/<任务编号>.json`。普通展示由主会话实看，普通功能做一次独立评审，在 PR 说明中记录结果。无需手工生成资金证据。新普通任务使用 `tester: none`，实现和新增配套用例都放进 `paths`。分档入口见 [开发工具](../../tools/ops/README.md)。
 
-现状：本目录还没有任何证据文件，也还没有生成器；检查器已经有了。
+需要严格核验时，证据只记结论、真实使用的型号、哈希和测试编号。资金和归属继续按清单核对，评审全文和敏感细节留在私有库。已有独立写测、修改冻结资产及受保护路径沿用相应要求。证据由负责该任务的主会话整理，任务中的取舍写进 PR 说明，不索取新裁定号。冻结用例的改动仍写明实质原因与依据，由独立评审方逐条确认。
 
-- TODO(规划/11 §3.2): 证据文件生成器（放 `tools/ops/`） — blocked on B2-01a（10-04 试跑跑通一轮循环后定字段；字段的形状已由检查器固定，见下表）
-- CI 必过检查 `evidence-check`（`tools/ci/evidence-check.ts`，`.github/workflows/evidence.yml`）：改动路径按可信副本的 `ops/risk-map.yaml` 算出 RV2 的 PR，必须带本文件且全部字段过检（例外见下面的负责人豁免）；RV0 / RV1 的 PR 直接通过（有证据文件时照样校验）。本地可跑：`node tools/ci/evidence-check.ts --pr <检出> --base <基线提交> --head <头提交> --head-ref task/<编号>`。生成器落地前，RV2 的首次合并由编排者按下表手写一份并用这条命令自检。
-- 负责人豁免（负责人 2026-10-02 决定，`ops/approvals.yaml` 第 12 条）：分支不是 `task/<编号>` 的 RV2 PR（测试改动、门禁改动这类），带有效负责人批准标签 `owner-approved-<头提交前 12 位>`（由仓库所有者账号添加，判断与 `protected-paths` 检查相同，实现在 `tools/guard/lib/owner-approval.mjs`）时不要求证据文件——**前提是**没有改动资金与归属实现路径：`packages/money/src/**`、`packages/domain/src/**`、`apps/api/src/modules/{ledger,commission,settlement,payout,withdrawals,reconciliation,orders,linking,union}/**`、`db/migrations/**`（检查器里的 `MONEY_PATHS`）。改到其中任何一处，照旧必须带证据文件，标签不起作用。`task/` 分支不受影响。CI 传 `--pr-number`，检查器只在标签能改变结论时才查 GitHub。
+- CI 必过检查 `evidence-check` 从可信基线判断。确认属于新普通功能的差异时，配套新增的普通测试、本任务台账和记录不升级为资金评审。混有资金代码的文件须由可信工具对照前后版本，确认只改了[普通展示](../../tools/ops/README.md)才能按普通改动处理。仅改测试、改删既有测试或其他任务记录不能使用这项简化。其余按原风险表判断，RV2 须提交完整证据，下列明确例外除外。
+- 免证据文件（负责人 2026-12-25 取消批准标签后，`ops/approvals.yaml` 第 303 条）：分支不是 `task/<编号>` 的 RV2 PR，只有当每条 RV2 改动都是新增规则测试（`test/{spec,acceptance,properties,replay}/**`）、在末尾追加 `ops/approvals.yaml`、推进 `SPEC_REF` 三者之一，且没碰资金与归属实现路径（检查器里的 `MONEY_PATHS`）时，不要求证据文件。其余一律开 `task/<编号>` 分支并带证据文件。
 - TODO(规划/11 §3.2): 资金路径 `run_attempt` 不大于 1（不许重跑到绿） — blocked on GitHub remote
 
-证据文件只由脚本生成，不手写、不手改（生成器落地前的例外见上）。
+需要证据时从本次真实提交和验证、评审记录生成。不得借用其他任务或旧版本的通过证明。
 
 ## 格式（11 §3.2）
 
@@ -17,11 +16,11 @@
 | --- | --- | --- |
 | `task` | 任务编号 | `ops/tasks/<编号>.yaml` |
 | `spec_ref` | 写规则测试和实现时对应的规划版本 | 仓库根 `SPEC_REF` |
-| `spec_commit` | 规则测试提交号；之后规则测试不得改动。CI 的 guard-git 也读它：核对它是头提交的祖先、基线的后代后，路径守卫从它起算，它之前的提交按规则测试作者的路径检查（`tools/README.md`「任务分支按 spec_commit 分段」，`ops/approvals.yaml` 第 14 条） | `couli-runs/state/<编号>.json` |
+| `spec_commit` | 规则测试提交号；之后规则测试不得改动。CI 的 guard-git 也读它：核对它是头提交的祖先、分出点的后代后（资金与归属改动仍须接在最新基线上，已确认的纯展示除外，见 `ops/approvals.yaml` 第 305、306 条），路径守卫从它起算，它之前的提交按规则测试作者的路径检查（`tools/README.md`「任务分支按 spec_commit 分段」，`ops/approvals.yaml` 第 14 条） | `couli-runs/state/<编号>.json` |
 | `red_tests` | 规则测试先红时的测试名列表（红的原因必须是断言失败、断言型的属性反例或骨架的 `NotImplemented`） | `verify-container.sh --red` 的 `red/<n>/result.json` 的 `red_tests` |
 | `runs[]` | 每一次沙箱外运行：`mode`（`container`；`host` 一律拒绝，`ci` 暂不接受）、`script`（`verify` 或 `red`）、`commit`、`tree`、`prop_seed`、`exit_code`、起止时间。2026-10-06 起（`ops/approvals.yaml` 第 21 条）完整验证看 PR 头提交上的必过 CI 检查，检查器不再要求容器 `verify` 记录；列出的容器 `verify` 记录须 `exit_code: 0` 且 `tree` 等于头提交树（不含本证据文件）；`runs` 可为空列表，先红要求见下 | `couli-runs/<编号>/{verify,red}/<n>/result.json`，由 `tools/ops/verify-container.sh` 写出，字段同名 |
 | `reviews[]` | 每条评审的结论：`reviewer`（`codex`；台账 `impl: codex` 的任务另有 `claude`；Codex 不可用时由 `claude-independent` 顶替缺的那一家，第 36 条）、`engine`（产出它的引擎，必填，等于 `reviewer`）、`model`（写实际跑的型号，不限定版本：`codex` 条目任意 `gpt-…` 全名，2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；`claude-independent` 条目任意 `claude-…` 全名，第 299 条；取自运行的 `meta.json`）、`verdict`、未关闭的 S0 / S1 数、资金清单是否齐全 | 评审输出（`tools/agent/schemas/review.schema.json`；独立 Claude 的是 `review-claude-independent.json`） |
-| `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 编排者 |
+| `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 主会话 |
 | `trees` | 受保护代码目录的树哈希：路径 → `git rev-parse HEAD:<路径>` | git |
 | `longrun` | 长跑属性测试，按实际来源三选一写 `mode`（`ci` / `local` / `required-check`，见下面「longrun 的来源」）；`tree` 必填，等于 `trees` 里某个树哈希 | 长跑运行；填证据时还没跑的由必过检查 `longrun-props` 跑 |
 

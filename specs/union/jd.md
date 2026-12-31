@@ -1,6 +1,6 @@
 # 京东联盟映射
 
-本文件记京东适配器定下的映射，依次是订单、商品、转链。
+本文件记京东适配器定下的映射，依次是订单、商品、转链、活动。
 
 # 京东订单映射（B1-04zb）
 
@@ -9,7 +9,7 @@
 ## 请求
 
 - 业务参数只有 `orderReq`：`pageIndex`（从 1）、`pageSize` 200、`type` 3（按更新时间）、`startTime`、`endTime`（GMT+8 的 `yyyy-MM-dd HH:mm:ss`）。
-- 不带 `positionId`：它不是过滤参数。不带 `fields`：只影响商品与类目附加信息，这里不映射。
+- 不带 `positionId`：它不是过滤参数。带 `fields: 'goodsInfo'`：商品图与店铺名只在这一段里，不点名就不回；其他映射字段不受它影响。
 - 时间窗按毫秒原值判：from < to、跨度 ≤ 1 小时、from ≥ 当前时刻 − 90 天，不合格 `invalid_dto`、不发请求；拆窗归 order-sync。
 - 内层 403、2002403（无访问权限）→ `upstream_misconfigured` 并告警一次（B1-04zzzzc，D10-1073）。
 - 内层 2002452（窗口内订单量超接口上限）仍是 `upstream_rejected`，适配器不重试、不缩窗，只在错误上带 `windowTooLarge`。订单侧在同一任务内把窗口对半切开、从第 1 页重查，跨度 ≤ 60 秒不再切，抛原错误；水位只在原窗全部完成后按原窗推进一次（B1-04zt，`orders/application/fetch-window.ts`）。
@@ -36,7 +36,9 @@
 | `service_fee_fen` | 无 | 不给 |
 | `raw_payload_id` | 无 | 该页归档行 id，取传输回传的元数据，不读报文 |
 
-报文里的其他字段（含图片）不读、不进 DTO。
+请求带 `fields=goodsInfo`。`display`（B1-08zzp，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单）：标题 `skuName`、图 `goodsInfo.imageUrl`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `goodsInfo.shopName`、佣金比例 `commissionRate`（百分比转万分比）；件数走 `quantity`。这几个字段只按文档，未见真实报文。
+
+报文里的其他字段不读、不进 DTO。
 
 ## 金额
 
@@ -290,3 +292,27 @@
 ## 不泄密
 
 错误与告警不带 `subUnionId`、`clickURL`、`itemId`、推广位与上游 `message`。告警只含 `method` 与 `code`。
+
+# 京东活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/jd/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 接口 `jd.union.open.activity.query`，`poolId` 1（营销日历热门会场），`pageSize` 50。
+- `activeDate` 从今天起逐日查 16 个北京日，每天最多 4 页；内层 1002003 是空页。不需要 `siteId`。
+- 一轮至少 16 个请求，按请求各取一枚 pool_refresh 令牌；中途没有令牌时治理层等下一枚（`governed-adapter.ts` 的 `pacedCtx`），第一个请求就没有令牌则直接失败。
+- `data` 收数组与 `{activityResp: …}` 两种；缺失或空对象是空页，其他形状 → `upstream_unavailable`。
+- `platformType` 1（只在电脑端）跳过；`id`、`title` 或起止时间不可用的行跳过；同一 `id` 只留第一条。
+- `targetRef` 取 `urlM`，只收 jd.com 及其子域的 https 地址，不合格或超过 2048 字符为 null（只展示，不能转链）。
+
+## 会场转链
+
+- 接口 `jd.union.open.promotion.common.get`，参数同单品，`materialId` 是会场地址，不传 `couponUrl`。
+- 没配 `siteId` → `adapter_unimplemented`，与单品一致。
+- 身份没有 `subUnionId` → `invalid_identity`，不发请求：会场没有无返利路径。
+- 内层 2001105、2001106、2001107 → `item_unavailable`；2001702 → `upstream_misconfigured` 并告警；其余同单品。
+- 结果只认 `union-click.jd.com` 与 `u.jd.com` 的 `clickURL`，否则 `invalid_dto`，错误不带地址。
+- `clickURL` 规范化后（不计 `#` 片段）与请求的会场地址相同，就是没有转链 → `invalid_dto`，会场本身在这两个主机上也一样。
+
+未录制核对：`data` 的形状、时间单位、`activeDate` 的含义。

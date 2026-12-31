@@ -9,6 +9,7 @@ import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/
 import { HelpTip } from '../../components/help-tip/index.ts';
 import { FirstLoad } from '../../components/list-state/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
+import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -313,6 +314,7 @@ function AddPhoneDialog({
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
   const alive = useAlive();
+  const waived = useStepUpWaived();
 
   const run = async (value: string, note: string, stepUpToken: string) => {
     if (!alive.current) return;
@@ -342,7 +344,11 @@ function AddPhoneDialog({
     setPhoneError(value === '' ? t.phones.phoneRequired : undefined);
     setReasonError(codePointLength(note) > REASON_MAX ? t.reasonInvalid : undefined);
     if (value === '' || codePointLength(note) > REASON_MAX) return;
-    stepUp.ask({ operation: t.phones.addOperation, run: (token) => void run(value, note, token) });
+    stepUp.ask({
+      operation: t.phones.addOperation,
+      confirmed: true,
+      run: (token) => void run(value, note, token),
+    });
   };
 
   const filled = phone !== '' || reason !== '';
@@ -373,7 +379,7 @@ function AddPhoneDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} onClick={submit}>
-            {t.phones.addSubmit}
+            {waived ? t.phones.addSubmitWaived : t.phones.addSubmit}
           </Button>
         </Flex>
       }
@@ -436,6 +442,7 @@ function RemovePhoneDialog({
   const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
   const alive = useAlive();
+  const waived = useStepUpWaived();
 
   const run = async (stepUpToken: string) => {
     if (!alive.current) return;
@@ -460,6 +467,7 @@ function RemovePhoneDialog({
     setRefusal(undefined);
     stepUp.ask({
       operation: t.phones.removeOperation(phone.phone_masked),
+      confirmed: true,
       run: (token) => void run(token),
     });
   };
@@ -484,7 +492,7 @@ function RemovePhoneDialog({
           {t.cancel}
         </Button>,
         <Button key="submit" type="primary" danger disabled={busy} onClick={submit}>
-          {t.phones.removeSubmit}
+          {waived ? t.phones.removeSubmitWaived : t.phones.removeSubmit}
         </Button>,
       ]}
     >

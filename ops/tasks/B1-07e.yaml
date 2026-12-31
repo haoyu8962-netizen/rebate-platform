@@ -1,0 +1,34 @@
+id: B1-07e
+repo: rebate-platform
+title: 平台链接形态表第二批：补淘宝 / 天猫、京东、拼多多手机分享链接（手机商品页、分享短链、京粉与进宝链接），让粘贴的分享链接能认出平台并交联盟识别
+type: impl
+# 2026-12-28 入账（主会话；负责人当日在对话里指派「补淘宝、京东、拼多多手机分享链接规则和测试；淘口令开关不打开」）。
+# 现状：version 1 只有电脑商品页与推广落地页。手机分享的短链判 30131（m.tb.cn、e.tb.cn、3.cn）或停在 union_host 判 30132（u.jd.com、item.m.jd.com、
+#   拼多多全部链接），一次联盟识别都不发。京东、拼多多适配器的 resolveLink 早已支持这些链接，缺的只是这张表。
+# 做：只加有出处的形态（逐条出处写在 specs/link-patterns.yaml 的注释里），version 递增为 '2'，重新生成 link-patterns.gen.ts。
+# 不做：不改 parsing、union 的代码；不接、不打开 parse.third_party.enabled（淘宝短链与淘口令仍不调第三方解析，结果为 30132）；
+#   没有出处的形态不填（拼多多 goods1 / goods2 等变体、京口令），等负责人给真实样本。
+# 严格档（delivery-plan 判定）：规则测试由看不到实现的 Codex 写，独立评审；实现侧只带单元测试。
+# 附带效果（同一张表的另外几个用处，BR-ATTR-29）：新增的 product 形态在第三方页容器里改走「交识别」而不是只提示；新增的 promo 形态不再允许经
+#   ext.openBrowser、share.open 与系统浏览器出口交出去。后台外链保存校验只看 union_host，不受影响。
+refs: [BR-ATTR-29, BR-PROD-03, BR-PROD-10]
+refs_hash:
+  BR-ATTR-29: 4fe0f497c71a
+  BR-PROD-03: 5042a99fa537
+  BR-PROD-10: 6849c8633289
+deps: [B1-07d]
+paths:
+  - 'specs/link-patterns.yaml'
+  - 'apps/api/src/modules/platform/specs/link-patterns.gen.ts' # 生成物
+  - 'apps/api/src/modules/parsing/domain/link-patterns-mobile.test.ts' # 新文件
+  - 'apps/api/src/modules/parsing/application/parsing-share-links.test.ts' # 新文件
+  - 'ops/tasks/B1-07e.yaml'
+test_paths:
+  - 'test/spec/parsing/link-patterns-mobile/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify:fast'
+  - 'test/spec/parsing/link-patterns-real/**'
+  - 'test/spec/parsing/link-patterns-mobile/**'
+status: todo

@@ -5,7 +5,7 @@ type: impl
 # 2026-11-03 入账（admin-backend，编排 D10-587、D10-590；FU-ADMIN-ADJUSTMENTS-API，方案 couli-runs/B3-lane/admin-adjustments-plan-20261103.md）。占迁移 0123（在 pay 的 B2-04zh 0122 之后）。
 refs: [BR-FUND-24, BR-FUND-12, BR-FUND-16]
 refs_hash:
-  BR-FUND-24: 9516a8fee09f
+  BR-FUND-24: f0dc3b536f1e
   BR-FUND-12: 837883d06fa4
   BR-FUND-16: 493ff1223801
 deps: [B2-04zh]

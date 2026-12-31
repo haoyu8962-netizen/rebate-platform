@@ -19,6 +19,7 @@ import type { GenerateOptions } from './brief.ts';
 import { findRule } from './spec.ts';
 import { isCodexFirst, loadCodexImplTasks } from '../lib/codex-impl-tasks.ts';
 import { bumpAttempt, updateState } from './state.ts';
+import { taskDelivery } from './task.ts';
 import {
   CLI_TIMEOUT,
   fixedRisk,
@@ -67,7 +68,7 @@ const PROTECTED = JSON.stringify({
 const LOCAL_BLOCK =
   '```\npnpm exec prettier --check <改动文件>\npnpm exec eslint <改动的 .ts / .tsx 文件>\n```';
 const ORCHESTRATOR_RUNS =
-  '类型检查、lint 与测试由编排者在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）';
+  '类型检查、lint 与测试由负责该任务的主会话在测试机上跑（`tools/ops/verify-container.sh <编号> --fast`，及 `--tests` / `--related` 轻量档）';
 const LOCAL_ONLY = `本机只许对改动文件跑 \`pnpm exec prettier --check <改动文件>\` 与 \`pnpm exec eslint <改动的 .ts / .tsx 文件>\`；不跑 tsc、\`pnpm typecheck\`、\`pnpm lint\`（全量）、\`vitest\`、\`pnpm test\`、\`pnpm verify:fast\`；${ORCHESTRATOR_RUNS}。`;
 
 let base = '';
@@ -187,7 +188,7 @@ it('writes the eight sections of the template in order', () => {
     '- 仓库：rebate-platform；分支：`task/X1-01`；第 1 次尝试',
     '- 规格版本：`SPEC_REF=',
     '- 风险级：RV2；实现：codex；规则测试作者：claude',
-    '- 本轮阶段：impl（实现：规则测试已冻结，不改不删；类型检查、lint 与测试由编排者在测试机上跑）',
+    '- 本轮阶段：impl（实现：规则测试已冻结，不改不删；类型检查、lint 与测试由负责该任务的主会话在测试机上跑）',
     '- 依赖任务：无',
     '## 1. 目标',
     '演示任务：金额类型。关联验收编号：AC-S1-01。',
@@ -216,7 +217,7 @@ it('writes the eight sections of the template in order', () => {
     '更深一级的规则。',
     '## 6. 验收命令',
     '```\npnpm verify:fast\npnpm --filter demo test\n```',
-    '必须变绿的规则测试：`test/spec/demo/**`。上面的验收命令由编排者在测试机上跑，完整验证由编排者在沙箱外跑。',
+    '必须变绿的规则测试：`test/spec/demo/**`。上面的验收命令由负责该任务的主会话在测试机上跑，完整验证由负责该任务的主会话在沙箱外跑。',
     '本机只许对改动文件跑 `pnpm exec prettier --check <改动文件>` 与 `pnpm exec eslint <改动的 .ts / .tsx 文件>`；',
     '## 7. 上一轮失败输出（第 2 次起才有）',
     '（第 1 次尝试，没有上一轮。）',
@@ -296,7 +297,7 @@ it('[ops/approvals.yaml id 19] the test phase lets Codex add rule tests and skel
     '本轮要的是「先红」：改动文件的 prettier 与 eslint 通过；',
     '找不到模块、`TypeError`、语法错误的红不算',
     'Codex 沙箱里只做不执行测试的静态检查',
-    '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑，先红由它核对） |',
+    '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑，先红由它核对） |',
     '只写规则 / 验收测试与 `NotImplemented` 骨架，不写实现。只做静态检查，不运行测试，不跑 tsc / pnpm typecheck / pnpm lint 全量；不要运行需要网络、Docker、数据库或监听端口的命令。',
   ];
   const positions = marks.map((m) => test.indexOf(m));
@@ -305,7 +306,7 @@ it('[ops/approvals.yaml id 19] the test phase lets Codex add rule tests and skel
   // RO-04: Codex writing tests in its sandbox never gets the container entry or Docker.
   // Codex is told the orchestrator runs the red run; it never gets the container entry itself.
   expect(test).not.toContain('verify-container.sh X1-05 --fast');
-  expect(test).toContain('编排者用 `tools/ops/verify-container.sh X1-05 --red`');
+  expect(test).toContain('负责该任务的主会话用 `tools/ops/verify-container.sh X1-05 --red`');
   // RO2-01/04: the Codex sandbox executes no test; the orchestrator runs them in a container.
   expect(test).not.toContain('```\npnpm verify:fast');
   expect(test).not.toContain('规则测试已冻结');
@@ -415,7 +416,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
     for (const [name, text] of Object.entries(briefs)) {
       const six = section6(text);
       expect(six, name).toContain(LOCAL_ONLY);
-      expect(six, name).toContain('由编排者在测试机上跑');
+      expect(six, name).toContain('由负责该任务的主会话在测试机上跑');
       expect(six, name).not.toContain('```\npnpm typecheck');
       expect(six, name).not.toContain('pnpm lint\n```');
       // RO-04: no container entry handed to the agent, only what the orchestrator runs.
@@ -431,7 +432,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
     expect(section6(briefs.handover)).toContain(LOCAL_BLOCK);
     expect(section6(briefs.codexFirst)).toContain(LOCAL_BLOCK);
     expect(section6(briefs.claudeImpl)).toContain('```\npnpm verify:fast\n');
-    expect(section6(briefs.claudeImpl)).toContain('上面的验收命令由编排者在测试机上跑');
+    expect(section6(briefs.claudeImpl)).toContain('上面的验收命令由负责该任务的主会话在测试机上跑');
     expect(section6(briefs.claudeImpl)).not.toContain('Docker 不可用就停下报告');
     // Red first keeps its own explanation; only the static part changed.
     expect(section6(briefs.test)).toContain(
@@ -445,7 +446,7 @@ it('[D10-2406] every phase that writes code allows only prettier and eslint on t
       '不在本机跑 tsc / pnpm typecheck / pnpm lint / vitest / verify:fast',
     );
     expect(briefs.claudeImpl).toContain(
-      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
     );
     for (const text of [briefs.test, briefs.handover, briefs.codexFirst]) {
       expect(text.trimEnd().split('\n').at(-1)).toContain(
@@ -586,7 +587,11 @@ it(
     // The first open task of the ledger. Tasks leave the ledger when they are archived (规划/11
     // §2.1), so nothing here names one. Since approvals 300 the size of a brief refuses no task.
     const runs = join(base, 'real-runs');
-    const open = listTaskIds().filter((t) => loadTask(t).status === 'todo');
+    // A plain task gets the short brief (CT-06flow), tested below.
+    const open = listTaskIds().filter((t) => {
+      const task = loadTask(t);
+      return task.status === 'todo' && taskDelivery(task) === 'strict';
+    });
     const [id] = open.length > 0 ? open : listTaskIds();
     if (id === undefined) {
       expect(runCli('brief.ts', ['ZZ-99'], { COULI_RUNS: runs }).status).toBe(1);
@@ -779,7 +784,7 @@ it('[approvals 23] a listed impl: codex, tester: claude ledger gets the Codex-fi
     );
     expect(impl).not.toContain('pnpm verify:fast\n');
     expect(impl).toContain(
-      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由编排者在测试机上跑） |',
+      '| `tests_passed` | 改动文件的 prettier 与 eslint 通过时填 true（类型检查与测试由负责该任务的主会话在测试机上跑） |',
     );
     expect(impl.trimEnd().split('\n').at(-1)).toBe(
       'Do not commit. Do not install dependencies. Do not modify any file under `ops/` or `docs/`. 规则测试已冻结，不改不删。只做静态检查，不运行测试，不跑 tsc / pnpm typecheck / pnpm lint 全量；不要运行需要网络、Docker、数据库或监听端口的命令。',
@@ -902,6 +907,58 @@ it('[approvals 300] a brief over 24 KB quotes the refs and the one-hop reference
     removeDir(join(root, 'packages', 'pad'));
   }
 });
+
+it(
+  '[CT-06flow] a plain task gets the short brief for impl and review; a sensitive change of it gets the full one',
+  () => {
+    const repo = join(base, 'plain');
+    const page = 'apps/h5/src/entries/app/pages/help/page.tsx';
+    writeFiles(repo, {
+      'README.md': 'fixture\n',
+      'apps/h5/AGENTS.md': '# h5\n\n嵌套规则正文。\n',
+      'tools/guard/protected-paths.json': PROTECTED,
+    });
+    fixtureGit(repo, ['init', '-q', '-b', 'main']);
+    fixtureGit(repo, ['add', '-A']);
+    fixtureGit(repo, ['commit', '-q', '-m', 'fixture']);
+    fixtureGit(repo, ['checkout', '-q', '-b', 'task/X1-20']);
+    // The ledger is on the task branch only.
+    writeFiles(repo, {
+      'ops/tasks/X1-20.yaml': taskYaml({
+        id: 'X1-20',
+        title: '帮助页加一条说明',
+        impl: 'codex',
+        tester: 'none',
+        paths: "\n  - 'apps/h5/src/entries/app/pages/help/**'",
+      }),
+      [page]: 'export const page = 1;\n',
+    });
+    const brief = (phase: 'impl' | 'review'): string =>
+      readFileSync(generateBrief('X1-20', opts({ root: repo, phase })), 'utf8');
+
+    const impl = brief('impl');
+    expect(impl).toContain('- 本轮阶段：impl（直接交付');
+    expect(impl).toContain('| BR-DEMO-01 | **演示规则**<br>金额用整数分，见 BR-DEMO-02 | 已确认 |');
+    expect(impl).toContain('一跳引用（只列标题）：BR-DEMO-02 被引用的规则。');
+    expect(impl).toContain('动手前先读：`apps/h5/AGENTS.md`。');
+    expect(impl).not.toContain('嵌套规则正文');
+    expect(impl).toContain('交一次独立评审');
+    expect(impl).toContain(`pnpm exec eslint ${page}`);
+    // The new task is checked in its own work tree, by the trusted scripts.
+    expect(impl).toContain(` X1-20 --worktree '${repo}' --related`);
+    expect(impl).not.toContain('NotImplemented');
+    expect(impl).not.toContain('blocked_reason');
+
+    const review = brief('review');
+    expect(review).toContain('- 本轮阶段：review（评审对照（只读）');
+    expect(review).toContain(`- \`${page}\``);
+    expect(review).not.toContain('## 4. 步骤');
+
+    writeFiles(repo, { 'apps/h5/src/entries/app/pages/wallet/page.tsx': 'export {};\n' });
+    expect(brief('impl')).toContain('## 8. 输出');
+  },
+  CLI_TIMEOUT,
+);
 
 it('[approvals 300] over 96 KB, the failure output not counted, the one-hop references are listed by title and the notice names them; still over, it is written all the same', () => {
   const spec2 = bigSpec(10);

@@ -5,6 +5,13 @@ export type StepUpTier = 'totp' | 'sms';
 export type StepUpResult =
   { ok: true; stepUpToken?: string } | { ok: false; code: number; retryAfterSeconds?: number };
 
+/** The account's other method (BR-ID-34: with both turned on, either one, chosen each time). */
+export interface StepUpAlternative {
+  readonly label: string;
+  /** The caller then shows the other tier; a refusal stays in this dialog. */
+  onSelect(): Promise<StepUpResult>;
+}
+
 export interface StepUpModalProps {
   open: boolean;
   tier: StepUpTier;
@@ -12,13 +19,31 @@ export interface StepUpModalProps {
   operation: string;
   /** Secondary description lines from the caller (object, audit note…). */
   details?: readonly string[];
+  /** Set off from the details in the waived account's plain confirmation (cannot be undone …). */
+  warning?: string;
   /** Masked verification phone; required for the SMS tier. */
   maskedPhone?: string;
   onSubmit(code: string): Promise<StepUpResult>;
-  /** SMS tier: send a new code. Opening the dialog counts as the first send. */
+  /** SMS tier: send a new code. Opening the dialog counts as the first send, unless `sendOnOpen`. */
   onResend?(): Promise<StepUpResult>;
+  /** SMS tier: nothing was sent yet; the dialog asks `onResend` for the first code as it opens. */
+  sendOnOpen?: boolean;
+  /**
+   * SMS tier: when the code still on its way was sent (ms on `clock`), for a dialog that comes back
+   * to it: the resend countdown goes on from there. Left out, it was sent as the dialog opened.
+   */
+  smsSentAt?: number | undefined;
+  /** Offers the other method under the code; without it the dialog has the one tier. */
+  alternative?: StepUpAlternative;
   onClose(): void;
+  /** An empty token: the server waives step-up for this account, no code was asked. */
   onVerified(token: string): void;
+  /**
+   * The operator has just confirmed this very operation in the caller's own dialog or form: with
+   * step-up waived, go on without asking again. Left out, a waived account gets a plain
+   * confirmation here. Never set it for a second opening after the server refused (10003).
+   */
+  confirmed?: boolean;
   /** Made `inert` and `aria-hidden` while open; defaults to `#root`. */
   applicationRoot?: HTMLElement;
   /**

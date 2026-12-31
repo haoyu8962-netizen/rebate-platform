@@ -1,5 +1,5 @@
 // B3-03m · BR-AI-18: the stream entry's input check (B3-05d createInputCheck) and sentence review
-// (B3-06b Aliyun content safety, llm_query_moderation / llm_response_moderation), signed with
+// (B3-06b Aliyun AI Guardrails, query_security_check / response_security_check), signed with
 // ACS3 (../../guard/review/sign.ts). Live only in staging / prod with a complete AccessKey pair and
 // an https endpoint; anything else (no options, local / test, a missing or blank half, no
 // endpoint) is the fail-closed pair: every message is refused as review unavailable

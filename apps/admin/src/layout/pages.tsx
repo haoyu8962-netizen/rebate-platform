@@ -29,7 +29,7 @@ export function NoPermissionPage({ username, onRefresh }: NoPermissionPageProps)
       <PageHeader title={shellTexts.welcomeTitle} />
       <Card>
         <Result
-          icon={<Avatar size={64} icon={<LockOutlined />} className="admin-result-avatar" />}
+          icon={<Avatar size={64} icon={<LockOutlined />} />}
           title={<h2 className="admin-plain-heading">{noPermissionTexts.title}</h2>}
           subTitle={noPermissionTexts.description(username)}
           extra={[

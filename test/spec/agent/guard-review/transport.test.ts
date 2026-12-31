@@ -25,7 +25,7 @@ for (const side of SIDES) {
     expect(call?.init).toMatchObject({ method: 'POST', redirect: 'error' });
     expect(call?.init.headers).toMatchObject(SIGNED_HEADERS);
     expect(new URLSearchParams(call?.init.body).get('Service')).toBe(
-      side === 'input' ? 'llm_query_moderation' : 'llm_response_moderation',
+      side === 'input' ? 'query_security_check' : 'response_security_check',
     );
     expect(call === undefined ? undefined : requestContent(call.init)).toEqual({
       content: CONTENT,

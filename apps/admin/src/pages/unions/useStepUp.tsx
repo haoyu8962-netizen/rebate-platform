@@ -14,6 +14,8 @@ export interface StepUpRequest {
   readonly details?: readonly string[];
   /** 上一次写被 10003 拒绝后再次验证。 */
   readonly again?: boolean;
+  /** 本页的对话框刚确认过这一次操作（见 StepUpModalProps.confirmed）。 */
+  readonly confirmed?: boolean;
   /** 拿到新令牌后执行这一次写。 */
   readonly run: (stepUpToken: string) => void;
   /** 取消验证（关闭动态码对话框）。 */
@@ -83,6 +85,7 @@ export function useStepUp(): StepUp {
       onSubmit={verify}
       onClose={onClose}
       onVerified={onVerified}
+      confirmed={current?.confirmed === true}
     />
   );
   return { ask, open: current !== undefined, modal };

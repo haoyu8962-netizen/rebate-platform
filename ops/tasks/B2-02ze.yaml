@@ -15,7 +15,7 @@ type: impl
 refs: [BR-ID-33, BR-ID-34]
 refs_hash:
   BR-ID-33: c076ad3517fa
-  BR-ID-34: 5ad290aef9c7
+  BR-ID-34: 781dd24dcf8f
 deps: []
 paths:
   - 'apps/api/src/modules/admin/**'

@@ -1,6 +1,23 @@
 // Unit tests of the rule-test author's path rules (规划/11 §2.3 step 3; owner decision 2026-10-02).
-import { expect, it } from 'vitest';
-import { authorProblems, checkAuthorPaths, evidencePath } from './spec-base.ts';
+import { afterEach, expect, it } from 'vitest';
+import {
+  MAPPING,
+  MAPPING_MONEY,
+  MAPPING_NEXT,
+  MAPPING_TEST,
+  MAPPING_TEXT,
+  UNION,
+} from '../../lib/mixed.test-kit.ts';
+import { cleanupFixtures, fixtureGit, makeRepo, writeFiles } from './fixture-kit.ts';
+import {
+  authorProblems,
+  checkAuthorPaths,
+  evidencePath,
+  fundsBranchBehindBase,
+  resolveSpecBase,
+} from './spec-base.ts';
+
+afterEach(cleanupFixtures);
 
 const scope = (contents: Record<string, string>) => ({
   taskPaths: ['packages/money/src/**'],
@@ -51,6 +68,44 @@ it('rejects implementation, removals, renames out of the task paths and other pa
   expect(problems[1]).toContain('removed in a rule-test commit');
   expect(problems[2]).toContain('removed in a rule-test commit');
   expect(problems[3]).toContain("outside the rule-test author's paths");
+});
+
+it('[CT-06flow] behind the base, only a branch whose union mapping is proven display keeps its fork point', () => {
+  const ID = 'B1-90zz';
+  const next = { [MAPPING]: MAPPING_NEXT };
+  const { root, base: fork } = makeRepo({ [MAPPING]: MAPPING_TEXT });
+  const commit = (files: Record<string, string>): string => {
+    writeFiles(root, files);
+    fixtureGit(root, ['add', '-A']);
+    fixtureGit(root, ['commit', '-q', '-m', 'change']);
+    return fixtureGit(root, ['rev-parse', 'HEAD']);
+  };
+  const tip = commit({ 'docs/note.md': '# main moves\n' });
+  /** The answers for a branch from the fork point: without, then with an evidence file. */
+  const judge = (files: Record<string, string>): { behind: boolean; usable: boolean } => {
+    fixtureGit(root, ['checkout', '-q', '--detach', fork]);
+    const spec = commit({ [`ops/tasks/${ID}.yaml`]: `id: ${ID}\n` });
+    const bare = commit(files);
+    const head = commit({ [evidencePath(ID)]: JSON.stringify({ task: ID, spec_commit: spec }) });
+    const behind = fundsBranchBehindBase(root, tip, bare) !== null;
+    expect(fundsBranchBehindBase(root, tip, head) !== null).toBe(behind);
+    return { behind, usable: resolveSpecBase(root, tip, head, ID).ok };
+  };
+  const reused = { behind: false, usable: true };
+  const reattach = { behind: true, usable: false };
+
+  expect(judge(next)).toEqual(reused);
+  expect(judge({ ...next, [MAPPING_TEST]: '// new\n' })).toEqual(reused);
+  for (const files of [
+    { [MAPPING]: MAPPING_MONEY },
+    { [MAPPING_TEST]: '// only a test\n' },
+    { ...next, 'packages/money/src/index.ts': 'export {};\n' },
+    { ...next, [`${UNION}/orders.ts`]: 'export {};\n' },
+    { ...next, 'apps/unknown/x.ts': 'export {};\n' },
+    { ...next, 'test/spec/union/x.test.ts': '// new\n' },
+  ]) {
+    expect(judge(files), Object.keys(files).join()).toEqual(reattach);
+  }
 });
 
 it('[CR3-02] a legacy ledger keeps the old skeleton rule; any other task gets the new one', () => {

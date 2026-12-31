@@ -16,7 +16,7 @@ type: test-change
 # tester claude-independent（本单调用数从零算），spec-test 由 Codex 做全量，评审 Codex。
 refs: [BR-FUND-24, BR-FUND-19]
 refs_hash:
-  BR-FUND-24: 9516a8fee09f
+  BR-FUND-24: f0dc3b536f1e
   BR-FUND-19: 7c2f294ae301
 deps: [F1-08ee]
 paths:

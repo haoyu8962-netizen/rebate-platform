@@ -1,11 +1,11 @@
 // The protected-paths CI workflow cannot check out the repository (规划/11 §4.4), so it embeds a
-// copy of protected-paths.json and a copy of lib/owner-approval.mjs (the owner-approval label
-// check that guard-git and evidence-check import). This check keeps both copies identical to
+// copy of protected-paths.json and a copy of lib/declared-release.mjs (which
+// protected-path changes a pull request may carry; guard-git and evidence-check import it). This check keeps both copies identical to
 // their sources.
 export const EMBED_BEGIN = '# BEGIN protected-paths.json';
 export const EMBED_END = '# END protected-paths.json';
-export const SCRIPT_BEGIN = '// BEGIN owner-approval.mjs';
-export const SCRIPT_END = '// END owner-approval.mjs';
+export const SCRIPT_BEGIN = '// BEGIN declared-release.mjs';
+export const SCRIPT_END = '// END declared-release.mjs';
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -96,5 +96,5 @@ export function compareEmbeddedScript(source: string, workflow: string): string[
   const normal = (text: string): string => text.replace(/\r\n/g, '\n').replace(/\s+$/, '');
   return normal(embedded) === normal(source)
     ? []
-    : ['the embedded copy differs from tools/guard/lib/owner-approval.mjs'];
+    : ['the embedded copy differs from tools/guard/lib/declared-release.mjs'];
 }

@@ -75,6 +75,30 @@ it('[AC-B1-22y-unit#1] agent.degraded.route_intents：默认 on，布尔、只�
   );
 });
 
+it('[AC-B1-38-unit#1] 营销活动的采集、进会场（逐平台）与开始提醒开关：默认 off，布尔、只认 switch.all、可改、非系统写', () => {
+  const rows = [
+    ...['taobao', 'jd', 'pdd'].flatMap((platform) => [
+      [`campaign.collect.enabled.${platform}`, 'campaign.collect.enabled.<platform>'],
+      [`campaign.open.enabled.${platform}`, 'campaign.open.enabled.<platform>'],
+    ]),
+    ['campaign.remind.enabled', 'campaign.remind.enabled'],
+  ] as [string, string][];
+  for (const [key, pattern] of rows) {
+    expect(switchSpecOf(key), key).toStrictEqual({
+      pattern,
+      valueType: { kind: 'boolean' },
+      defaultValue: false,
+      defaultOverrides: {},
+      permissions: ['switch.all'],
+      adminEditable: true,
+      systemWritten: false,
+    });
+    expect(switchListKeys([]).filter((listed) => listed === key)).toHaveLength(1);
+  }
+  expect(switchSpecOf('campaign.collect.enabled')).toBeNull();
+  expect(switchSpecOf('campaign.remind.enabled.jd')).toBeNull();
+});
+
 // F1-10kd: the admin list spells out platform and channel values, never tool names.
 it('[AC-F1-10kd-UNIT#1] 每种占位符的展开名单：<platform> taobao/jd/pdd，<channel> alipay/bank_card/wechat，<pay_channel> wechat_pay/alipay，<name> 不展开', () => {
   expect([...listedPlaceholderValues('<platform>')]).toStrictEqual(['taobao', 'jd', 'pdd']);
@@ -90,10 +114,10 @@ it('[AC-F1-10kd-UNIT#1] 每种占位符的展开名单：<platform> taobao/jd/pd
   for (const key of switchListKeys([])) expect(switchSpecOf(key), key).not.toBeNull();
 });
 
-it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项逐值一行（共 35 个），不出现工具开关', () => {
+it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项逐值一行（共 41 个），不出现工具开关', () => {
   const keys = switchListKeys([]);
   const expanded = keys.filter((key) => switchSpecOf(key)?.pattern.includes('<'));
-  expect(expanded).toHaveLength(35);
+  expect(expanded).toHaveLength(41);
   expect(keys.filter((key) => key.startsWith('agent.tools.'))).toStrictEqual([]);
   expect(keys.slice(0, 3)).toStrictEqual([
     'convert.enabled.jd',
@@ -154,7 +178,7 @@ it('[AC-F1-10kd-UNIT#3] 库里已有的键去重并与名单键一起按键名�
     expect(keys).not.toContain(foreign);
 });
 
-it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认仍只有打款渠道三项，平台类无逐值默认', () => {
+it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认只有打款渠道三项与转链开关的淘宝、京东、拼多多（B1-06zz）', () => {
   for (const spec of switchRegistry()) {
     if (spec.pattern === 'payout.channel_enabled.<channel>')
       expect({ ...spec.defaultOverrides }).toStrictEqual({
@@ -162,6 +186,8 @@ it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认仍只�
         bank_card: false,
         wechat: false,
       });
+    else if (spec.pattern === 'convert.enabled.<platform>')
+      expect({ ...spec.defaultOverrides }).toStrictEqual({ taobao: true, jd: true, pdd: true });
     else expect({ ...spec.defaultOverrides }, spec.pattern).toStrictEqual({});
   }
 });

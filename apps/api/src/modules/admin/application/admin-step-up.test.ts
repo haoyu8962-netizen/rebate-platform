@@ -73,6 +73,7 @@ function memoryCodes(): MemoryCodes {
 function setup(
   options: {
     phone?: boolean;
+    totpUnbound?: true;
     isSuper?: boolean;
     ticked?: string[];
     sender?: AdminSmsSender;
@@ -102,6 +103,7 @@ function setup(
     isSuper: account.isSuper,
     status: 'active',
     verifyPhoneCipher: options.phone === false ? null : Buffer.from('cipher:13800135678'),
+    ...(options.totpUnbound === true ? { totpUnbound: true as const } : {}),
   };
   const failures = vi.fn();
   /** The order of the writes a step-up made (clear, token, sudo window). */
@@ -304,6 +306,20 @@ it('[AC-F1-06l#4] [AC-F1-06l#5] me: ticked points in enum order, masked phone or
     code: 0,
     me: { verify_phone_masked: null, permissions: [] },
   });
+});
+
+it('[AC-B1-34y-UNIT#1] me says totp_unbound only while no authenticator is bound', async () => {
+  const bound = setup();
+  const kept = await bound.service.me(bound.caller);
+  expect(kept.code === 0 && 'totp_unbound' in kept.me).toBe(false);
+  const smsOnly = setup({ totpUnbound: true });
+  const unbound = await smsOnly.service.me(smsOnly.caller);
+  expect(unbound).toMatchObject({
+    code: 0,
+    me: { verify_phone_masked: '138****5678', totp_unbound: true },
+  });
+  // Two-step verification is on for this account: the field does not depend on the switch.
+  expect(unbound.code === 0 && 'two_factor_off' in unbound.me).toBe(false);
 });
 
 it('[AC-F1-06l#9] the code is recorded (current and in the history) before the SMS goes out', async () => {
@@ -515,4 +531,27 @@ it('[AC-F1-06zy] wrong, replayed, gone or phone-less codes and an inactive accou
   expect(s.clears).not.toHaveBeenCalled();
   expect(phoneless.clears).not.toHaveBeenCalled();
   expect(inactive.clears).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-34x-UNIT#12] a wrong code of a waived caller is counted like any other, bound or not', async () => {
+  const s = setup();
+  const waived = { ...s.caller, stepUpWaived: true };
+  expect(await s.service.stepUp(waived, 'totp', 'totp-bad')).toEqual({ code: 20002 });
+  expect((await s.service.sendSms(waived)).code).toBe(0);
+  const wrong = s.outbox.at(-1)!.code === '000001' ? '000002' : '000001';
+  expect(await s.service.stepUp(waived, 'sms', wrong)).toEqual({ code: 20002 });
+  Object.assign(s.account, { totpBoundAt: null, totpSecretCipher: null });
+  expect(await s.service.stepUp(waived, 'totp', 'totp-ok')).toEqual({ code: 20002 });
+  expect(s.failures).toHaveBeenCalledTimes(3);
+  expect(s.steps).toEqual([]);
+});
+
+it('[AC-B1-34x-UNIT#13] me carries two_factor_off and step_up_waived only for a waived caller; the tiers stay', async () => {
+  const s = setup({ ticked: ['withdraw.review'] });
+  const plain = await s.service.me(s.caller);
+  const waived = await s.service.me({ ...s.caller, stepUpWaived: true });
+  if (plain.code !== 0 || waived.code !== 0) throw new Error('no account');
+  expect(plain.me).not.toHaveProperty('two_factor_off');
+  expect(plain.me).not.toHaveProperty('step_up_waived');
+  expect(waived.me).toEqual({ ...plain.me, two_factor_off: true, step_up_waived: true });
 });

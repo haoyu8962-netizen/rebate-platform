@@ -1,0 +1,45 @@
+id: CT-06zzzzzzzzd
+repo: rebate-platform
+title: '取消批准标签：保护路径按本任务台账放行，台账从 PR 头提交读（规划/11 §7.3 第 18、26 项）'
+type: guard-change
+# 2026-12-26 入账（approvals 303、304）。来由：最近合并的 60 张 PR 有 22 张要加 owner-approved-<头提交前 12 位> 标签，全由编排代负责人加；负责人 2026-12-25 已定取消标签（规划/11 §7.3 第 18 项）、小任务减负（第 26 项），门禁没跟着改，2026-12-26 要求「根据建议修改下规则 确保生效」。
+# 做：
+# (1) protected-paths、guard-git、evidence-check 不再查标签。task/<编号> 分支改保护路径，看 PR 头提交里本任务台账的 protected_paths（精确路径或至少两级目录的 <目录>/<目录>/**，第一类只认精确路径）与 modify_existing 的 file；.gitleaks.toml 另要 owner_approval 写批准编号。
+# (2) 不用台账就放行：ops/approvals.yaml 只在末尾追加；SPEC_REF 从一个提交号换到另一个；fix/migration-<NNNN>-collision 上内容不变的迁移改名。
+# (3) guard-git 与 evidence-check 从 PR 头提交读本任务台账；基线上已有台账时，evidence-check 仍从基线取 impl、tester、paths。task 分支不得改别的任务已有的台账。
+# (4) 非 task 分支免证据文件：只限新增规则测试、追加批准、推进 SPEC_REF，且不碰 MONEY_PATHS。
+# (5) 判断只有一份：tools/guard/lib/declared-release.mjs；protected-paths.yml 内嵌逐字副本，protected-sync 核对。
+# 不做：独立评审、RV2 证据文件、必过检查、先红、迁移号连号、密钥扫描都不变。冻结用例按文件登记（第 26 项另一半）另开一张。
+# 仍先问负责人的四类（金额与订单归属规则、放宽密钥扫描、删除或削弱资金测试、生产环境）除 .gitleaks.toml 外没有脚本拦，靠评审核对。
+# tester 写 none：没有新增规则测试；唯一一条冻结用例由 Codex 改，另一家只读复核并反向验证（见 modify_existing）。
+# 台账先不写 protected_paths：基线上的旧解析器不认这个字段，合并后的新任务才写。
+# 本 PR 由基线上的旧门禁判，合并前仍要最后加一次标签。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/guard/**'
+  - 'tools/ci/**'
+  - 'tools/lib/**'
+  - 'tools/README.md'
+  - 'tools/ops/README.md'
+  - '.github/workflows/**'
+  - 'AGENTS.md'
+  - 'docs/README.md'
+  - 'ops/approvals.yaml'
+  - 'ops/evidence/README.md'
+  - 'test/spec/ci/modify-existing-support/evidence-records.test.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+modify_existing:
+  - file: 'test/spec/ci/modify-existing-support/evidence-records.test.ts'
+    test: '[CT-06zzzzzi#18] support entries apply only with the owner label owner-approved-<head 12>, as block entries'
+    retitle_to: '[CT-06zzzzzi#18] support entries apply from the ledger without an owner label, as block entries'
+    reason: ruling_correction
+    overturned: D10-1662
+    ruling: D10-4644
+    basis: '规划/11 §7.3'
+    note: '负责人 2026-12-25 取消批准标签（规划/11 §7.3 第 18 项）：台账登记的支撑文件条目不再要标签就生效。由 Codex 改，另一家只读复核并反向验证；不是资金或归属测试。'
+status: done

@@ -1,11 +1,19 @@
 // Task ledger checks (规划/11 §2.1, planning docs/templates/task-ledger.md).
 //
-//   node tools/ops/task.ts check [id...]     validate ops/tasks/*.yaml
+//   node tools/ops/task.ts check [id...] [--completed-since <base>]
+//                                            validate ops/tasks/*.yaml
 //   node tools/ops/task.ts show <id> --json  task fields plus the computed risk
 //   node tools/ops/task.ts hash <id>         print the refs_hash block to paste
+//
+// CT-06flow: an open task is held to the planning text at SPEC_REF; a done or void one keeps the
+// version it was accepted against (its refs_hash is checked for shape only). A task this change
+// marks done is still held to SPEC_REF once, and one already done or void at the base may not have
+// its refs or refs_hash rewritten: --completed-since, or completedRefsProblems.
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { isMixedPath, taskDelivery } from '../lib/delivery.ts';
+import { changedFiles, existsAt, showFile, tryGit } from '../lib/git.ts';
 import { matchesAny } from '../lib/glob.ts';
 import { RULE_TEST_FILE } from '../guard/lib/red-check.ts';
 import { namesWholeBlock } from '../guard/lib/test-blocks.ts';
@@ -16,7 +24,7 @@ import {
   loadCodexImplTasks,
 } from '../lib/codex-impl-tasks.ts';
 import { loadLegacyTasks, needsTestPaths } from '../lib/legacy-tasks.ts';
-import { repoRoot } from '../lib/paths.ts';
+import { repoRoot, specRepo } from '../lib/paths.ts';
 import {
   blockEntries,
   isSupportEntry,
@@ -27,7 +35,14 @@ import {
 import type { TaskFile } from '../lib/task-file.ts';
 import { assertTaskId, CheckError, runGuard, runMain, TASK_ID, UsageError } from './cli.ts';
 import { globsMayOverlap, literalPrefix } from './overlap.ts';
-import { findRule, ruleHash, taskIdKnown } from './spec.ts';
+import {
+  findRule,
+  gitSpecSource,
+  isAcceptanceId,
+  isRuleId,
+  ruleHash,
+  taskIdKnown,
+} from './spec.ts';
 import type { SpecSource } from './spec.ts';
 
 /**
@@ -57,8 +72,9 @@ export function countedLines(text: string): number {
     // CT-06zzzc (D10-623): and the `red_exempt_outside` section (RED_EXEMPT_MAX entries of file /
     // reason); CT-06zzze (D10-657): and the `red_exempt_rows` section (RED_EXEMPT_MAX entries of
     // file / test / reason, as red_exempt); CT-06zzzg (D10-701): and the `modify_existing` section
-    // (RED_EXEMPT_MAX entries together with red_exempt, of file / test / reason / ruling / note,
-    // CT-06zzzzr / CT-06zzzzw: and the optional retitle_to / br).
+    // (RED_EXEMPT_MAX entries together with red_exempt, of file / test / reason / note and the
+    // optional or reason-specific fields of tools/lib/task-file.ts modifyExistingList: ruling,
+    // retitle_to, br, …).
     if (
       /^(red_exempt|red_exempt_outside|red_exempt_rows|modify_existing|renames|expected_values):/.test(
         line,
@@ -329,8 +345,91 @@ export function taskNotices(id: string, root: string = repoRoot()): string[] {
   ];
 }
 
+/** How much process a ledger asks for (CT-06flow); the one rule, shared with evidence-check.ts. */
+export { taskDelivery };
+
+/** What a rule's text hashes to at SPEC_REF, or why that cannot be told. */
+type Hashed = { hash: string } | { error: string };
+
+/**
+ * What is the same for every task of one checkTasks call: each file is read once per call. Never
+ * kept between calls, so an edited ledger, list or planning text is always seen by the next one.
+ */
+type RunMemo = {
+  hashes: Map<string, Hashed>;
+  prefixes: Map<string, boolean>;
+  known: ReadonlySet<string>;
+  legacy: ReturnType<typeof loadLegacyTasks>;
+  codexTasks: ReturnType<typeof loadCodexImplTasks>;
+};
+
+function runMemo(root: string): RunMemo {
+  return {
+    hashes: new Map(),
+    prefixes: new Map(),
+    known: new Set([...listTaskIds(root), ...archivedTaskIds(root)]),
+    legacy: loadLegacyTasks(root),
+    codexTasks: loadCodexImplTasks(root),
+  };
+}
+
+function hashAtSpec(ref: string, spec: SpecSource | undefined, seen: Map<string, Hashed>): Hashed {
+  let hit = seen.get(ref);
+  if (hit === undefined) {
+    try {
+      hit = { hash: ruleHash(findRule(ref, spec)) };
+    } catch (err) {
+      hit = { error: err instanceof Error ? err.message : String(err) };
+    }
+    seen.set(ref, hit);
+  }
+  return hit;
+}
+
+/** refs against refs_hash: every ref has its hash and nothing else has one. */
+function refsProblems(
+  task: Pick<TaskFile, 'refs' | 'refs_hash'>,
+  hashOf: (ref: string) => Hashed | null,
+): string[] {
+  const problems: string[] = [];
+  for (const ref of task.refs) {
+    const expected = hashOf(ref);
+    if (expected !== null && 'error' in expected) {
+      problems.push(`refs: ${expected.error}`);
+      continue;
+    }
+    const recorded = task.refs_hash[ref];
+    if (recorded === undefined) {
+      const want = expected === null ? '' : ` (expected ${expected.hash})`;
+      problems.push(`refs_hash: missing entry for ${ref}${want}`);
+    } else if (expected === null) {
+      if (!/^[0-9a-f]{12}$/.test(recorded)) {
+        problems.push(`refs_hash: ${ref} is ${recorded}, not 12 hex digits`);
+      }
+    } else if (recorded !== expected.hash) {
+      problems.push(
+        `refs_hash: ${ref} is ${recorded} but the text at SPEC_REF hashes to ${expected.hash} (task is stale)`,
+      );
+    }
+  }
+  for (const key of Object.keys(task.refs_hash)) {
+    if (!task.refs.includes(key)) problems.push(`refs_hash: ${key} is not listed in refs`);
+  }
+  return problems;
+}
+
+/** A finished task keeps its accepted version: the id has a known form, the text is not read. */
+function acceptedVersion(ref: string): Hashed | null {
+  if (isRuleId(ref) || isAcceptanceId(ref)) return null;
+  return { error: `${ref}: unsupported reference (expected BR-… or AC-…)` };
+}
+
 /** All problems of one task file; an empty list means the file is valid. */
 export function checkTask(id: string, opts: CheckOptions = {}): string[] {
+  return checkOne(id, opts);
+}
+
+function checkOne(id: string, opts: CheckOptions, shared?: RunMemo): string[] {
   const root = opts.root ?? repoRoot();
   const problems: string[] = [];
   const text = readTaskText(id, root);
@@ -345,40 +444,32 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
 
   if (task.id !== id) problems.push(`id "${task.id}" does not match the file name ${id}.yaml`);
 
+  const memo = shared ?? runMemo(root);
+
   const prefix = task.id.replace(/[a-z]+$/, '');
   try {
-    if (!taskIdKnown(prefix, opts.spec)) {
+    let knownPrefix = memo.prefixes.get(prefix);
+    if (knownPrefix === undefined) {
+      knownPrefix = taskIdKnown(prefix, opts.spec);
+      memo.prefixes.set(prefix, knownPrefix);
+    }
+    if (!knownPrefix) {
       problems.push(`task id prefix ${prefix} is not a task row of 规划/05 at SPEC_REF`);
     }
   } catch (err) {
     problems.push(`cannot read 规划/05 at SPEC_REF: ${err instanceof Error ? err.message : err}`);
   }
 
-  for (const ref of task.refs) {
-    let expected: string;
-    try {
-      expected = ruleHash(findRule(ref, opts.spec));
-    } catch (err) {
-      problems.push(`refs: ${err instanceof Error ? err.message : String(err)}`);
-      continue;
-    }
-    const recorded = task.refs_hash[ref];
-    if (recorded === undefined) {
-      problems.push(`refs_hash: missing entry for ${ref} (expected ${expected})`);
-    } else if (recorded !== expected) {
-      problems.push(
-        `refs_hash: ${ref} is ${recorded} but the text at SPEC_REF hashes to ${expected} (task is stale)`,
-      );
-    }
-  }
-  for (const key of Object.keys(task.refs_hash)) {
-    if (!task.refs.includes(key)) problems.push(`refs_hash: ${key} is not listed in refs`);
-  }
+  problems.push(
+    ...refsProblems(
+      task,
+      task.status === 'todo' ? (ref) => hashAtSpec(ref, opts.spec, memo.hashes) : acceptedVersion,
+    ),
+  );
 
-  const known = new Set([...listTaskIds(root), ...archivedTaskIds(root)]);
   for (const dep of task.deps) {
     if (dep === task.id) problems.push(`deps: a task cannot depend on itself`);
-    else if (!known.has(dep)) problems.push(`deps: ${dep} is not in ops/tasks`);
+    else if (!memo.known.has(dep)) problems.push(`deps: ${dep} is not in ops/tasks`);
   }
 
   // test_paths (2026-10-05): only the rule-test author's assets, i.e. inside class 1 of the
@@ -395,8 +486,10 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
   // name impl: claude; a listed ledger already started finishes as a Codex implementation.
   // Owner 2026-12-13 (ops/approvals.yaml id 288): UI tasks of the in-App H5 pages are the one
   // exception to the freeze; each is added to the list under its ledger id.
-  const legacy = loadLegacyTasks(root);
-  const codexFirst = isCodexFirst(task, loadCodexImplTasks(root));
+  // CT-06flow: a plain task (taskDelivery) takes either model as its implementer and is on no list.
+  const legacy = memo.legacy;
+  const codexFirst = isCodexFirst(task, memo.codexTasks);
+  const plain = !codexFirst && taskDelivery(task) !== 'strict';
   if (codexFirst) {
     // Claude review S2-1: the list is per split task, but a suffix says nothing about content; a
     // Codex-first ledger may only be implementation work outside funds, attribution, payout,
@@ -445,7 +538,7 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
       }
     }
   }
-  if (!legacy.has(task.id) && !codexFirst) {
+  if (!legacy.has(task.id) && !codexFirst && !plain) {
     if (task.impl !== 'claude') {
       problems.push(
         `impl: must be claude for a task written after the switch of 2026-10-05 (a Codex handover is recorded at run time, not in the ledger)`,
@@ -661,10 +754,19 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
     problems.push('paths: must not be empty');
   } else if (task.type === 'impl' || task.type === 'migration') {
     // Hard rule 3 (规划/11 §0) and §2.3 step 3: RV2 work needs rule tests written
-    // by the other model.
+    // by the other model. A plain task is RV2 only by the place of its new frontend tests, or of an
+    // unprotected mixed file, whose actual change evidence-check still has to prove plain.
     try {
       const report = (opts.risk ?? riskOfPaths)(task.paths);
-      if (report.risk === 'RV2') {
+      const rv2 = plain
+        ? report.paths.some(
+            (p) =>
+              p.risk === 'RV2' &&
+              !p.path.startsWith('test/') &&
+              !(p.protected === null && isMixedPath(p.path)),
+          )
+        : report.risk === 'RV2';
+      if (rv2) {
         if (task.tester === 'none') {
           problems.push('tester: RV2 tasks need a rule-test author (规划/11 §2.3 step 3)');
         } else if (task.tester === task.impl) {
@@ -705,9 +807,12 @@ export function checkTasks(ids: readonly string[] = [], opts: CheckOptions = {})
     riskSources(opts),
   );
   const results: CheckResult[] = [];
+  // Built inside the loop: a list that cannot be read is a problem of the tasks, as before.
+  let memo: RunMemo | undefined;
   for (const id of wanted) {
     try {
-      const problems = checkTask(id, { ...opts, risk });
+      memo ??= runMemo(root);
+      const problems = checkOne(id, { ...opts, risk }, memo);
       const notices = taskNotices(id, root);
       results.push(notices.length > 0 ? { id, problems, notices } : { id, problems });
     } catch (err) {
@@ -732,6 +837,86 @@ export function checkTasks(ids: readonly string[] = [], opts: CheckOptions = {})
   return results;
 }
 
+/**
+ * The tasks the work tree at `root` marks done since it left `base` (their merge base), held to
+ * the planning text at the tree's own SPEC_REF: turning a stale open task into a done one does not
+ * skip the comparison.
+ *
+ * A task that is already done or void at `base` itself keeps its refs and refs_hash, whatever they
+ * would hash to now and whatever its status becomes: when another branch finished it after this one
+ * forked, both edits can merge cleanly, and the fork point (guard-git) still shows an open task.
+ * Order is free, and so are the other fields. Only files changed since the merge base are read, so
+ * a branch behind `base` is not blamed for ledgers it left alone.
+ */
+export function completedRefs(root: string, base: string, spec?: SpecSource): CheckResult[] {
+  if (base === '' || base.startsWith('-')) throw new UsageError(`invalid base "${base}"`);
+  const fork = tryGit(['merge-base', base, 'HEAD'], { cwd: root });
+  if (fork.status !== 0) {
+    throw new CheckError(`no merge base of ${base} and HEAD (fetch the full history)`);
+  }
+  const from = fork.stdout.trim();
+  const parsed = (text: string, id: string): TaskFile | string => {
+    try {
+      return parseTaskFile(text, `${id}.yaml`);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  };
+  const version = (t: TaskFile): string =>
+    JSON.stringify([
+      [...t.refs].sort(),
+      Object.entries(t.refs_hash).sort(([a], [b]) => (a < b ? -1 : 1)),
+    ]);
+  /** The ledger at a commit; null when it is absent or unreadable there. */
+  const recorded = (ref: string, path: string, id: string): TaskFile | null => {
+    if (!existsAt(root, ref, path)) return null;
+    const task = parsed(showFile(root, ref, path), id);
+    return typeof task === 'string' ? null : task;
+  };
+  const seen = new Map<string, Hashed>();
+  let source = spec;
+  const results: CheckResult[] = [];
+  for (const change of changedFiles(from, { cwd: root })) {
+    const id = /^ops\/tasks\/([^/]+)\.yaml$/.exec(change.path)?.[1];
+    if (id === undefined || change.status === 'D') continue;
+    const now = parsed(readTaskText(id, root), id);
+    if (typeof now === 'string') {
+      results.push({ id, problems: [now] });
+      continue;
+    }
+    const before = recorded(from, change.path, id);
+    const rewritten = before === null || version(before) !== version(now);
+    // The base as it is now, not the fork point; the fork point when the base has no such file.
+    const current = recorded(base, change.path, id) ?? before;
+    if (
+      rewritten &&
+      current !== null &&
+      (current.status === 'done' || current.status === 'void') &&
+      version(current) !== version(now)
+    ) {
+      results.push({
+        id,
+        problems: [
+          `refs / refs_hash: the task is already ${current.status} at the base and keeps the version it was accepted against; restore them`,
+        ],
+      });
+      continue;
+    }
+    if (now.status !== 'done') continue;
+    if (before?.status === 'done' && !rewritten) continue;
+    source ??= gitSpecSource(specRepo(), readFileSync(join(root, 'SPEC_REF'), 'utf8').trim());
+    results.push({ id, problems: refsProblems(now, (ref) => hashAtSpec(ref, source, seen)) });
+  }
+  return results;
+}
+
+/** completedRefs as one list of messages, for a guard check; [] when nothing is wrong. */
+export function completedRefsProblems(root: string, base: string, spec?: SpecSource): string[] {
+  return completedRefs(root, base, spec).flatMap((r) =>
+    r.problems.map((p) => `ops/tasks/${r.id}.yaml: ${p}`),
+  );
+}
+
 export type TaskView = TaskFile & {
   risk: RiskLevel;
   ask: boolean;
@@ -747,10 +932,17 @@ export function showTask(id: string, opts: CheckOptions = {}): TaskView {
 function main(argv: string[]): number {
   const { values, positionals } = parseArgs({
     args: argv,
-    options: { json: { type: 'boolean', default: false } },
+    options: {
+      json: { type: 'boolean', default: false },
+      'completed-since': { type: 'string' },
+    },
     allowPositionals: true,
   });
   const [cmd, ...rest] = positionals;
+  const since = values['completed-since'];
+  if (since !== undefined && cmd !== 'check') {
+    throw new UsageError('--completed-since goes with check');
+  }
   if (cmd === 'check') {
     const results = checkTasks(
       rest.map((id) => assertTaskId(id)),
@@ -759,6 +951,12 @@ function main(argv: string[]): number {
           console.error(`notice: risk asked per task (${reason.split('\n')[0]})`),
       },
     );
+    for (const done of since === undefined ? [] : completedRefs(repoRoot(), since)) {
+      // With ids given, only those are asked about.
+      const entry = results.find((r) => r.id === done.id);
+      if (entry === undefined) continue;
+      entry.problems = [...new Set([...entry.problems, ...done.problems])];
+    }
     const failed = results.filter((r) => r.problems.length > 0);
     if (values.json) {
       console.log(JSON.stringify({ ok: failed.length === 0, tasks: results }, null, 2));
@@ -796,7 +994,9 @@ function main(argv: string[]): number {
     }
     return 0;
   }
-  throw new UsageError('expected: check [id...] | show <id> --json | hash <id>');
+  throw new UsageError(
+    'expected: check [id...] [--completed-since <base>] | show <id> --json | hash <id>',
+  );
 }
 
 if (import.meta.main) runMain(main);

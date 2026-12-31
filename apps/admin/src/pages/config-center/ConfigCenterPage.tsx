@@ -24,7 +24,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
@@ -36,10 +36,16 @@ import {
   tablePreset,
 } from '../../components/table-preset/index.ts';
 import { useLeaveGuard } from '../../components/unsaved/index.ts';
-import { useListAddress } from '../../layout/list-memory.tsx';
+import { FROM_LIST, useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { configCenterTexts as t, configSearchTexts } from '../../texts/config-center.ts';
+import {
+  DICT_ITEMS_ADDRESS,
+  DictItemsPage,
+  canReadDict,
+  showsDictItems,
+} from '../dict-items/index.ts';
 import { BatchDrawer } from './BatchDrawer.tsx';
 import { ConfirmModal } from './ConfirmModal.tsx';
 import { InviteBudgetCard } from './InviteBudgetCard.tsx';
@@ -112,6 +118,20 @@ const LOGS_PATH = '/audit-logs?target_type=config_item';
 const INVITE_REWARDS_PATH = '/invite-rewards';
 
 export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElement {
+  // 文案字典 is a part of this page with its own address, so 【返回】 and a reload work.
+  const { search } = useLocation();
+  // An account with only the texts' points has nothing else to see here.
+  const textsOnly =
+    canReadDict(access) &&
+    !['config.general', 'config.risk', 'config.business'].some((point) => access.can(point));
+  return textsOnly || showsDictItems(search) ? (
+    <DictItemsPage access={access} />
+  ) : (
+    <ConfigItems access={access} />
+  );
+}
+
+function ConfigItems({ access }: ConfigCenterPageProps): ReactElement {
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const guardLeave = useLeaveGuard();
@@ -652,16 +672,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
               key: id,
               label: (
                 <Flex justify="space-between" align="center" gap={8}>
-                  <Typography.Text
-                    style={{
-                      color:
-                        id === group && !(searching && chosen === undefined)
-                          ? 'var(--color-brand-emphasis)'
-                          : 'inherit',
-                    }}
-                  >
-                    {groupLabel(id)}
-                  </Typography.Text>
+                  <span>{groupLabel(id)}</span>
                   <Typography.Text type="secondary" style={small}>
                     {counts.get(id) ?? 0}
                   </Typography.Text>
@@ -780,9 +791,20 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
       <PageHeader
         title={t.title}
         extra={
-          <Button icon={<HistoryOutlined aria-hidden />} onClick={() => void navigate(LOGS_PATH)}>
-            {t.history}
-          </Button>
+          <>
+            {canReadDict(access) ? (
+              <Button
+                onClick={() =>
+                  guardLeave(() => void navigate(DICT_ITEMS_ADDRESS, { state: FROM_LIST }))
+                }
+              >
+                {t.dictItems}
+              </Button>
+            ) : null}
+            <Button icon={<HistoryOutlined aria-hidden />} onClick={() => void navigate(LOGS_PATH)}>
+              {t.history}
+            </Button>
+          </>
         }
       />
       {noticeInDrawer ? null : noticeNode}
@@ -850,6 +872,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
         onSubmit={verifyCode}
         onClose={cancel}
         onVerified={onVerified}
+        confirmed={pending?.again === false}
       />
     </Flex>
   );

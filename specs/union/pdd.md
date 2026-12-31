@@ -1,6 +1,6 @@
 # 拼多多联盟映射
 
-本文件记拼多多适配器已定下的映射，依次是订单、商品、转链。平台字段资料见私有库 `docs-mirror/pdd/api/<接口名>.md`；录制只放在私有库，这里只写路径引用：`rebate-private/cap-tests/2026-10-15/pdd/`。
+本文件记拼多多适配器已定下的映射，依次是订单、商品、转链、活动。平台字段资料见私有库 `docs-mirror/pdd/api/<接口名>.md`；录制只放在私有库，这里只写路径引用：`rebate-private/cap-tests/2026-10-15/pdd/`。
 
 # 拼多多订单映射（B1-04i、B1-04w、B1-08e、B1-08p、B1-08zh）
 
@@ -73,12 +73,17 @@
 | `subsidy_list` | `subsidy_list` | 只留长度（成员一律占位 null，不读）；不是数组 `invalid_dto` |
 | `shop_id` | `mall_id` | 按原始 JSON 文本取十进制正整数、≤ 2^53 − 1；缺失或不合格为 null，不丢单 |
 | `raw_payload_id` | 无 | 不映射报文字段：取归档传输回传的该页归档行 id，没有为 null |
+| `display` | `goods_name`、`goods_thumbnail_url`、`mall_name`、`goods_quantity`、`promotion_rate` | 只供展示，取法见下文 |
 
-报文里的其他字段（含 `mall_name`）不读、不进 DTO。拼多多订单不给件数与已退件数（`quantity`、`refunded_quantity` 缺键）。
+开放平台应用与别家共用，订单接口按应用返回、没有推广位筛选（B1-38c，规划/02 §6.1、BR-ATTR-02）：每次调用先读该 app 登记过的全部推广位（含停用），推广位读得出且不属于自家的行不归档原文，仍照常映射、由入库判定计入 `PID_NOT_OURS`；其中映射不了的去掉、不算坏行，每页一条只带数量的告警 `pdd_order_foreign_slot`。别家的单不打逐单告警。详情同样不归档别家订单原文，映射不了时不带坏行；请求摘要仍记我方请求的单号。列表里推广位读不出（缺失、不是字符串、空白）的行算坏行并归档。翻页按上游实际行数。没有登记过推广位时列表失败、不发请求。
+
+`display`（B1-08zzp，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单）：标题 `goods_name`、图 `goods_thumbnail_url`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `mall_name`、件数 `goods_quantity`（≥ 1）、佣金比例 `promotion_rate` × 10（千分比转万分比，超过 100% 为 null）。例外：`promotion_rate` 本来就是顶层业务字段，不是非负整数时整单照旧拒收（见上文），与展示无关。
+
+报文里的其他字段不读、不进 DTO。拼多多订单没有已退件数字段，顶层 `quantity`、`refunded_quantity` 缺键，退款判断不读 `display.quantity`。
 
 金额、费率、时间都是 JSON 整数；非安全整数、非整数、负数一律 `invalid_dto`，不舍入。金额经 `@couli/money` 的 `parseFen`。
 
-`order_status` 为 4（审核失败）或 10（已处罚）的订单，映射成功后每单告警 `order_reason_sub_unmapped`（带 `fail_reason` 原值）；毛额 > 0 时另告警 `pdd_invalid_with_commission`。都不带单号、金额、用户（B1-04zgc，D10-1069）。
+`order_status` 为 4（审核失败）或 10（已处罚）的订单，映射成功后每单告警 `order_reason_sub_unmapped`（带 `fail_reason` 原值）；毛额 > 0 时另告警 `pdd_invalid_with_commission`。都不带单号、金额、用户（B1-04zgc，D10-1069）。时间戳超出 9999 年（如误给毫秒）也是 `invalid_dto`。
 
 ## 金额
 
@@ -123,3 +128,25 @@
 - 三个接口都用 linking 在服务端构造的身份：推广位取 `identity.promotionSlot`（备案按推广位分开，D-u3），custom_parameters 按原对象序列化，不重排、不补键、不删键，也不从 userId 重建。
 - 转链是写操作：治理层不重试，适配器也不重试；`multi_group` 为 false（BR-PRICE-02 细则 G-48），请求 scheme 与短链。未备案 50001 / 60001 → `upstream_rejected`。
 - 只读字段清单里的出参字段，清单外字段（如小程序信息、微信短链）一律不映射。scheme 与短链同时请求未实测。
+
+# 拼多多活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/pdd/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 接口 `pdd.ddk.tmc.activity.list`（千万神券），开始时间窗为前 6 天到后 7 天，`page_size` 50，最多 5 页。
+- 没有 `tmc_aty_vo_list` 或为 null：`total` 不超过前面各页的容量时是空页，否则是残缺响应 → `upstream_unavailable`，整次采集失败重来。不是数组同样失败；`total` 超过前面各页的容量而本页是空数组，也同样失败。
+- `id` 从响应原文取，不经过 number；`targetRef` 为 `tmc:<id>`。接口不给简介、规则、封面，三项为 null。
+
+## 会场转链
+
+- 接口 `pdd.ddk.rp.prom.url.generate`；推广位与 `custom_parameters` 取自服务端身份，不重建。
+- `targetRef` 两种：`tmc:<id>` 是神券活动，`channel_type` 34，`tmcc_param` 为 `{"tmc_config_id":<id>}`；`rp:<频道号>` 是长期会场（BR-WATCH-22），`channel_type` 为该频道号，不带 `tmcc_param`，只收 `union/domain/standing-venues.ts` 登记过的 16、39、42、46、56、58、59。
+- `custom_parameters` 没有 `uid` → `invalid_identity`；`targetRef` 不是上面两种 → `item_unavailable`。两种都不发请求。
+- 主链接取 `mobile_url`；没有给时取 `url`（频道 46 只有 `url`）。`mobile_url` 给了但不合格就拒绝，不退到 `url`。限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`。
+- 主链接的查询串必须有 `pid`，且每一个都等于本次请求的推广位；缺失、为空或有别的值 → `invalid_dto`。
+- 还必须回显归因参数：`customParameters` 或 `custom_parameters` 至少有一个，出现的每一个都与本次发出的键值完全一致（不计键序）；缺失、为空、不一致或解析不了 → `invalid_dto`，不跳转。推广位是共用的，只有 `pid` 核对不出是不是本人。
+- `schema_url` 须是 `pinduoduo://`，并过同样的核对，才带 `schemaUrl`；否则丢掉它，只返回主链接。
+
+2026-12-29 实测（一次性试探，不经本适配器；报文不入库）：链接里回显的参数名是 `customParameters`，值与发出的逐字一致；请求参数与订单字段叫 `custom_parameters`。`tmc.activity.list` 各时间窗都是 0 条，`channel_type` 34 返回 50001 / 子码 2「活动已下线」；会场转链遇到它归 `item_unavailable`（不能进入，不计熔断），备案链接和其他接口不套用。频道 31、33、49、53、54 不可用。未备案返回 50001 / 子码 60001。频道 58 真实下单 1 笔，订单带回同一归因参数。没有核对：神券活动的起止时间格式与链接、其他频道的订单。

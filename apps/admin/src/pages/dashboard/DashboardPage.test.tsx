@@ -96,7 +96,7 @@ const cards = () =>
     'link',
   );
 
-it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用提醒色，0 件的排后、数字变灰，仍是完整可用的整卡链接', async () => {
+it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用正文色，0 件的排后、数字变灰，仍是完整可用的整卡链接', async () => {
   answers.push(reply(0));
   await mounted();
   const links = cards();
@@ -109,10 +109,7 @@ it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用提醒色，0 件的排�
   const colors = links.map(
     (link) => link.querySelector<HTMLElement>('.ant-statistic-content')?.style.color,
   );
-  expect(colors.slice(0, 2)).toEqual([
-    'var(--color-status-warning-text)',
-    'var(--color-status-warning-text)',
-  ]);
+  expect(new Set(colors.slice(0, 2)).size).toBe(1);
   expect(new Set(colors.slice(2)).size).toBe(1);
   expect(colors[2]).not.toBe(colors[0]);
   for (const link of links.slice(2)) {
@@ -159,13 +156,14 @@ it('[AC-ADMUI-SH3-UNIT#1] 打款相关异常排在待办前，一行一条，按
   );
 });
 
-it('[AC-ADMUI-SH3-UNIT#2] 处理页没建好的申诉卡不用提醒色，也不写「进入」；链接名不变', async () => {
+it('[AC-ADMUI-SH3-UNIT#2] 申诉卡带箭头、不用提醒色，也不写「处理页还在开发」；链接名不变', async () => {
   const { todo: items, ...rest } = data(12);
   const appeal = { key: 'appeal_pending', count: 2, route: '/risk/appeals' };
   answers.push(() => Promise.resolve({ data: { ...rest, todo: [...items, appeal] } }));
   await mounted();
   const card = screen.getByRole('link', { name: '待处理申诉 2，进入风控 · 申诉' });
-  expect(card.textContent).toContain(todoTexts.unbuilt);
+  expect(card.querySelector('.anticon-arrow-right')).not.toBeNull();
+  expect(card.textContent).not.toContain('还在开发');
   expect(card.textContent).not.toContain('进入');
   expect(card.querySelector<HTMLElement>('.ant-statistic-content')?.style.color).not.toBe(
     'var(--color-status-warning-text)',

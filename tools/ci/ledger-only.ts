@@ -101,7 +101,8 @@ function git(repo: string, args: readonly string[]): string {
   return res.stdout;
 }
 
-type Change = { status: string; paths: string[]; modes: string[] };
+/** One entry of the diff: status letter, path (both for R / C), modes of the old and new side. */
+export type Change = { status: string; paths: string[]; modes: string[] };
 
 /** Parses `git diff --raw -z` output: `:<mode> <mode> <sha> <sha> <status>\0<path>\0[<path>\0]`. */
 function parseRaw(out: string): Change[] {
@@ -134,7 +135,8 @@ function listed(paths: readonly string[]): string {
   return paths.length > MAX_LISTED ? `${shown} and ${paths.length - MAX_LISTED} more` : shown;
 }
 
-function diffPaths(input: { repo: string; base: string; head: string }): Change[] {
+/** The changes of base...head in `repo`; throws on any doubt. Shared with frontend-only.ts. */
+export function diffPaths(input: { repo: string; base: string; head: string }): Change[] {
   for (const [name, sha] of [
     ['base', input.base],
     ['head', input.head],

@@ -29,9 +29,9 @@ it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管�
     { method: 'GET', path: '/admin/v1/admins?page=1&page_size=20' },
   ]);
   expect(within(main).getByRole('heading', { name: '后台账号与权限' })).toBeTruthy();
-  const note = within(main).getByRole('note');
-  expect(note.matches('.ant-alert-info') || note.closest('.ant-alert-info') !== null).toBe(true);
-  expect(note.textContent?.trim()).not.toBe('');
+  // The page can write now: one way to add an account, and no "read only" note above the table.
+  expect(within(main).getAllByRole('button', { name: '新建账号' })).toHaveLength(1);
+  expect(within(main).queryByRole('note')).toBeNull();
   expect(
     within(table)
       .getAllByRole('columnheader')
@@ -75,9 +75,7 @@ it('[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管�
   for (const name of ['名称', '最近登录', '操作']) {
     expect(within(main).queryByRole('columnheader', { name })).toBeNull();
   }
-  expect(
-    within(main).queryByRole('button', { name: /新建账号|权限设置|停用|启用|查询|重置/ }),
-  ).toBeNull();
+  expect(within(main).queryByRole('button', { name: /权限设置|停用|启用|查询|重置/ })).toBeNull();
   expect(within(main).queryByRole('link', { name: /新建账号|权限设置|停用|启用/ })).toBeNull();
   expect(within(main).queryByRole('textbox')).toBeNull();
 });
@@ -165,8 +163,18 @@ it('[AC-F1-06i-LIST#3] 默认页面接线只对超管 admins 生效，保留调�
   expect(within(screen.getByRole('main')).queryByRole('table')).toBeNull();
   custom.unmount();
 
-  const other = mount(undefined, { initialRoute: { menuId: 'reports' } });
-  await waitFor(() => expect(screen.queryByText(/尚未接入/)).not.toBeNull());
+  // F1-08gb: 报表 is a page of its own now; without fund.view it says what is still missing and
+  // asks for nothing.
+  const other = mount(undefined, {
+    initialRoute: { menuId: 'reports' },
+    permissionsProvider: async () => ({ isSuper: false, permissions: ['order.view'] }),
+  });
+  await waitFor(() =>
+    expect(screen.queryByText('转链与成交漏斗、Agent 看板尚未接入。')).not.toBeNull(),
+  );
+  const reports = within(screen.getByRole('main'));
+  expect(reports.queryByRole('heading', { name: '报表' })).not.toBeNull();
+  expect(reports.queryByRole('table')).toBeNull();
   expect(other.requests).toHaveLength(0);
   other.unmount();
 

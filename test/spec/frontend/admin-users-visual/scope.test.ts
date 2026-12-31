@@ -12,6 +12,7 @@ import {
   mainElement,
   mount,
   openDetail,
+  listCard,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -74,8 +75,8 @@ it(
       expect(within(mainElement()).queryByLabelText(name, { exact: true })).toBeNull();
     }
     expect(within(mainElement()).queryByRole('textbox', { name: /注册时间/ })).toBeNull();
-    // A finalized, contract-limited list is a positive requirement too (baseline has no title).
-    expect(card('用户查询列表').textContent).toContain(UID);
+    // A finalized, contract-limited list is a positive requirement too.
+    expect(listCard().textContent).toContain(UID);
     await openDetail();
     await detailLoaded();
     expectContractScope('detail', ['冻结', '封禁', '重置授权', '停用返利']);

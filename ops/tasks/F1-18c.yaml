@@ -1,0 +1,21 @@
+id: F1-18c
+repo: rebate-platform
+title: 'F1-18c：首页配置页新建活动专题页——填页面标识建 custom:<slug> 空页，横幅与商品列表用表单填写，显示并复制专题页地址'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：规划 PR couli#226、docs/changes/20261229-运营后台补齐提前.md；01 F-H5-07、F-ADM-09；05 F1-18 行。纯前端，契约与后端不改。
+# 横幅复用首页轮播的表单，只许站内跳转；商品列表填标题、列数、商品池、件数（1–20）、标签、时段。商品池列表读取失败时可手填编号。
+# 修：没保存过的新专题页在重新加载列表后会跳回首页。
+# 提示：灰度版在专题页看不到；预览按首页样式；下架 = 清空内容后发布。跳转目标不提供 CustomPage。
+# 上线不早于 F1-18b，否则能建页但地址打不开。
+# 普通档（首页配置页在普通页面名单里）：实现者同轮写单测，一轮独立评审，真实浏览器自查。
+refs: []
+refs_hash: {}
+deps: [F1-18a, F1-16a]
+paths:
+  - 'apps/admin/src/pages/home-config/**'
+  - 'apps/admin/src/texts/home-config.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo

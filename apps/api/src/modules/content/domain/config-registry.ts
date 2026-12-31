@@ -4,6 +4,7 @@
 // Every key is literal (no patterns); lookups never infer an item from a prefix.
 // F1-02zzj: a dedicated-port key (./dedicated-config-keys.ts) is never an item, even if listed.
 
+import { isHelpLinks, isSavableKf } from './client-config-shapes.ts';
 import { isDedicatedConfigKey } from './dedicated-config-keys.ts';
 
 /** Admin permission points that guard changing a configuration item (规划/04 §11.2). */
@@ -156,15 +157,27 @@ function daysInMonth(year: number, month: number): number {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
-/** B1-34s: per-key value checks beyond the registered type, keyed by the literal key. */
-const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map(
-  CALENDAR_YEARS.flatMap((year) =>
+/** B1-34s, F1-02zzzj: per-key value checks beyond the registered type, keyed by the literal key. */
+const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map<
+  string,
+  (value: unknown) => boolean
+>([
+  // GET /v1/config answers 50001 as a whole on a malformed kf, so it is refused on save.
+  ['kf', isSavableKf],
+  ['help_links', isHelpLinks],
+  ...CALENDAR_YEARS.flatMap((year) =>
     CALENDAR_KINDS.map(
       (kind) =>
         [`calendar.${kind}.${year}`, (value: unknown) => isCalendarDateList(value, year)] as const,
     ),
   ),
-);
+]);
+
+/**
+ * B1-36: the items that may also hold JSON null, stored as such: search.default_word, cleared by
+ * the console. Kept beside the registry like VALUE_CHECKS; every other item refuses null.
+ */
+const NULLABLE_KEYS: ReadonlySet<string> = new Set(['search.default_word']);
 
 // F1-10e ruling 14: explicit entries, including the read-only money-rule flags.
 const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
@@ -470,10 +483,24 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   businessInteger('ledger.auto_correct.max_accounts', 0, 1000),
   // B1-36a（B1-36 前置；BR-TEXT-28 分批「热词与默认词」、契约 CT-27 /admin/v1/search/default-word）:
   // the search box default word (01 F-PROD-16), config.business, editable, a string of 1–20
-  // characters. No seed row: unset = no default word (GET /v1/search/hot-words gives
-  // default_word absent / null and the client shows text key search.placeholder). Registration
-  // only; B1-36 writes it through /admin/v1/search/default-word and reads it.
+  // characters, or null once cleared (NULLABLE_KEYS). No seed row: unset or null = no default
+  // word (GET /v1/search/hot-words gives default_word absent / null and the client shows text key
+  // search.placeholder). Registration only; B1-36 writes it through
+  // /admin/v1/search/default-word and reads it.
   spec('search.default_word', 'string', 'config.business'),
+  // F1-02zzzj (F-ADM-12, F-CFG-05, BR-ID-16 细则「服务端开关」): the customer service link, the help
+  // article entries, the home grayscale switch and the per-platform clipboard recognition switches,
+  // config.general, editable. No seed rows: unset = GET /v1/config as before (kf is required there,
+  // so a deployment has its row; the four switches then only come from features.flags, and a client
+  // reads a missing clipboard key as on, a missing ui.grayscale as off). kf and help_links have
+  // their own value check (VALUE_CHECKS). clipboard.auto_read.<client> is not registered: GET
+  // /v1/config never reads a row of it (F1-02j).
+  spec('kf', 'object', 'config.general'),
+  spec('help_links', 'object', 'config.general'),
+  spec('ui.grayscale', 'boolean', 'config.general'),
+  ...SHOP_ENTRY_PLATFORMS.map((platform) =>
+    spec(`clipboard.enabled.${platform}`, 'boolean', 'config.general'),
+  ),
   // B1-22y（Agent A10，D10-1287 / D10-1306 / D10-1307）
   // The Agent keys the agent module (and /v1/config) already reads, plus the ones 08 / 04 give
   // without a reader yet, all editable, in this order: admission, quota and safety items
@@ -549,9 +576,11 @@ export function configItemSpecOf(key: string): ConfigItemSpec | null {
 
 /**
  * Whether `value` is of the item's registered type (an enum value must be one of options), and
- * passes the item's own value check when it has one (B1-34s: the calendar date lists).
+ * passes the item's own value check when it has one (the calendar date lists, kf, help_links); null
+ * fits only an item of NULLABLE_KEYS.
  */
 export function configValueFits(spec: ConfigItemSpec, value: unknown): boolean {
+  if (value === null) return NULLABLE_KEYS.has(spec.key);
   const check = VALUE_CHECKS.get(spec.key);
   return check === undefined ? fitsType(spec, value) : fitsType(spec, value) && check(value);
 }

@@ -7,6 +7,7 @@ type: impl
 # 【生成试算报告】【发布】只放按钮与不可用说明，行为在 F1-08cl。比例上限不写死，超限只按服务端说明显示。写操作只限 config.business，不弹二次验证。
 # 规则文字以规划 couli #152（单项与合计上限 100%）合并后的 SPEC_REF 为准，refs_hash 届时重算；写测任务书等升级后再出。
 # 规则决定每单分账，按资金页面评审（money）。送审前真实启动后台走一遍，控制台 0 报错，截 1440 与 1280 宽（1280 单栏点名看）。画板与截图不入公开仓库。
+# 2026-12-27 置 void：内容与规则测试目录并入 F1-08cj，同一个 PR 落地（编排 D10-4646）。编号保留，不复用。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-07, BR-CALC-06, BR-CALC-05, BR-CALC-02]
 refs_hash:
   BR-CALC-22: ba2b83da6596
@@ -27,4 +28,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-commission-rules-editor/**'
-status: todo
+status: void

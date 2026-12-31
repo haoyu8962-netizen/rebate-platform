@@ -78,6 +78,8 @@ describe('parseTaskFile', () => {
       red_exempt_outside: [],
       red_exempt_rows: [],
       modify_existing: [],
+      protected_paths: [],
+      owner_approval: null,
       renames: [],
       expected_values: [],
       tester: 'claude',
@@ -331,7 +333,34 @@ describe('parseTaskFile', () => {
     );
   });
 
-  it('[CT-06zzzg] modify_existing: file / test / reason / ruling / note, optional, every malformed entry refused, never also exempt, the cap shared with red_exempt', () => {
+  it('protected_paths, owner_approval and modify_existing files: what the workflow reads as text is what YAML says', () => {
+    const at = (extra: string) => EXAMPLE.replace('tester: claude', `tester: claude\n${extra}`);
+    const good = parseTaskFile(
+      at('protected_paths:\n  - turbo.json # why\nowner_approval: 12'),
+      'B2-02a.yaml',
+    );
+    expect(good).toMatchObject({ protected_paths: ['turbo.json'], owner_approval: 12 });
+    const hidden = [
+      'modify_existing:',
+      '  - file: test/spec/a/a.test.ts',
+      "    test: '[AC-1] a'",
+      '    reason: tighten_only',
+      '    ruling: D10-1',
+      '    note: |',
+      '      why this frozen test changes',
+      '      file: test/spec/payout/b.test.ts',
+    ].join('\n');
+    for (const [extra, want] of [
+      [hidden, 'modify_existing: one "file: <path>" line per entry'],
+      ['protected_paths: [turbo.json]', 'protected_paths: must be a block list'],
+      ['protected_paths:\n  - tools/**', 'is too wide'],
+      ["owner_approval: '12a'", 'owner_approval: must be the id'],
+    ] as const) {
+      expect(messageOf(at(extra), 'B2-02a.yaml'), extra).toContain(want);
+    }
+  });
+
+  it('[CT-06zzzg] modify_existing: file / test / reason / note and an optional ruling, optional, every malformed entry refused, never also exempt, the cap shared with red_exempt', () => {
     const FILE = 'test/spec/payout/recon-late-paid/worker.int.test.ts';
     const declared = (entries: string, extra = ''): string =>
       EXAMPLE.replace('tester: claude', `tester: claude\nmodify_existing:${entries}${extra}`);
@@ -368,11 +397,11 @@ describe('parseTaskFile', () => {
     const cases: [string, string][] = [
       [
         declared(' abc'),
-        'modify_existing: must be a list of mappings (file / test / reason / ruling / note)',
+        'modify_existing: must be a list of mappings (file / test / reason / note)',
       ],
       [
         declared('\n  - abc'),
-        'modify_existing[0]: must be a mapping (file / test / reason / ruling / note)',
+        'modify_existing[0]: must be a mapping (file / test / reason / note)',
       ],
       [declared(`${entry('[AC-1] a')}\n    extra: x`), 'modify_existing[0].extra: unknown field'],
       [
@@ -393,7 +422,7 @@ describe('parseTaskFile', () => {
         'modify_existing[0].reason: must be one of flake_fix / tighten_only',
       ],
       [
-        declared(entry('[AC-1] a', { ruling: '' })),
+        declared(entry('[AC-1] a', { ruling: "''" })),
         'modify_existing[0].ruling: must be the orchestrator ruling id, D10-<number>',
       ],
       [
@@ -764,12 +793,12 @@ describe('parseTaskFile', () => {
     ).toMatch(/modify_existing\[1\]\.br: /);
   });
 
-  it('[CT-06zzzzw] modify_existing messages keep the five-field list; the reasons list names rule_change; other unknown fields are still refused next to br', () => {
+  it('[CT-06zzzzw] modify_existing messages name the four required fields; the reasons list names rule_change; other unknown fields are still refused next to br', () => {
     expect(messageOf(rwDeclared(' abc'), 'B2-02a.yaml')).toContain(
-      'modify_existing: must be a list of mappings (file / test / reason / ruling / note)',
+      'modify_existing: must be a list of mappings (file / test / reason / note)',
     );
     expect(messageOf(rwDeclared('\n  - abc'), 'B2-02a.yaml')).toContain(
-      'modify_existing[0]: must be a mapping (file / test / reason / ruling / note)',
+      'modify_existing[0]: must be a mapping (file / test / reason / note)',
     );
     const loosen = messageOf(rwDeclared(rwEntry(RW_TEST, { reason: 'loosen' })), 'B2-02a.yaml');
     expect(loosen).toMatch(/modify_existing\[0\]\.reason: must be one of [^\n]*rule_change/);
@@ -863,12 +892,31 @@ describe('parseTaskFile', () => {
     ).toBe('');
   });
 
-  it('[CT-06zzzzzb] parseTaskFile refuses a rule_change entry without ruling (or with a malformed one)', () => {
+  it('[CT-06zzzzzb] parseTaskFile refuses a rule_change entry with a malformed ruling; without one it is accepted, with no ruling key (CT-06direct)', () => {
+    const without = rwDeclared(rwEntry(RW_TEST, { ruling: '' }));
+    expect(messageOf(without, 'B2-02a.yaml')).toBe('');
+    const [parsed] = parseTaskFile(without, 'B2-02a.yaml').modify_existing;
+    expect(parsed).toEqual({
+      file: RW_FILE,
+      test: RW_TEST,
+      reason: 'rule_change',
+      note: 'BR-AI-14 改了，用例跟着新规则改写',
+      br: ['BR-AI-14'],
+    });
+    expect(Object.hasOwn(parsed ?? {}, 'ruling')).toBe(false);
+    // br and note are still required without a ruling.
+    expect(
+      messageOf(rwDeclared(rwEntry(RW_TEST, { ruling: '', br: '' })), 'B2-02a.yaml'),
+    ).toContain('modify_existing[0].br: missing');
+    expect(
+      messageOf(rwDeclared(rwEntry(RW_TEST, { ruling: '', note: '' })), 'B2-02a.yaml'),
+    ).toContain('modify_existing[0].note: ');
     for (const [name, ruling] of [
-      ['missing', ''],
+      ['empty string', "''"],
       ['null', 'null'],
       ['not a ruling id', 'D10-x'],
       ['a BR id', 'BR-AI-14'],
+      ["the owner's decision in words", "'负责人 2026-12-27'"],
     ] as const) {
       const message = messageOf(rwDeclared(rwEntry(RW_TEST, { ruling })), 'B2-02a.yaml');
       expect(message, name).toContain('B2-02a.yaml: invalid task file');
@@ -881,7 +929,10 @@ describe('parseTaskFile', () => {
     }
     // The index is the entry's own.
     expect(
-      messageOf(rwDeclared(rwEntry('[AC-1] ok') + rwEntry(RW_TEST, { ruling: '' })), 'B2-02a.yaml'),
+      messageOf(
+        rwDeclared(rwEntry('[AC-1] ok') + rwEntry(RW_TEST, { ruling: "''" })),
+        'B2-02a.yaml',
+      ),
     ).toContain('modify_existing[1].ruling: ');
   });
 
@@ -1584,10 +1635,11 @@ describe('tester: claude-independent (ops/approvals.yaml id 36)', () => {
   });
 });
 
-// CT-06zzzzzh (D10-1580 ②c, D10-1597): a frozen test that pins an orchestrator ruling a later ruling
-// overturned, its basis a shape rule of 规划/02 or 04 (or an ADR) and no BR of 08, is declared with
-// reason ruling_correction: overturned (the old ruling), ruling (the new one) and basis (the
-// source); no br. A money or attribution test may not use the reason (D10-1356): parseTaskFile
+// CT-06zzzzzh (D10-1580 ②c, D10-1597): a frozen test that pins an orchestrator ruling later
+// overturned, its basis a shape rule of 规划/02 or 04, an ADR, or a process rule of 规划/11 the owner
+// confirmed (owner 2026-12-28, 规划/11 §7.3 item 30; note gives the decision date) and no BR of 08,
+// is declared with reason ruling_correction: overturned (the old ruling), ruling (the new one,
+// optional since CT-06direct) and basis (the source); no br. A money or attribution test may not use the reason (D10-1356): parseTaskFile
 // refuses the ledger whole.
 const RC_FILE = 'test/spec/db/events/storage.int.test.ts';
 const RC_TEST = '[AC-CT-13e#1] event_dedup 主键';
@@ -1943,4 +1995,98 @@ it('[CT-06zzzzzi] without scope an entry is a block entry exactly as before: no 
   const parsed = parseTaskFile(rcDeclared(rcEntry(RC_TEST)), 'B2-02a.yaml').modify_existing;
   expect(parsed.map(isSupportEntry)).toEqual([false]);
   expect(Object.keys(parsed[0] ?? {})).not.toContain('scope');
+});
+
+// CT-06basis, then CT-06direct (规划/11 §7.3 item 30): an entry, block or support, may leave out
+// `ruling`: first with reason ruling_correction, now with every reason. A written one is judged as
+// before, and what each reason requires besides it stays required.
+const RC_SHAPES: Record<string, string>[] = [{}, { scope: 'support', test: '' }];
+const NO_RULING = { ruling: '', overturned: '', basis: '' };
+/** The fields of rcEntry for each other reason, without a ruling. */
+const NO_RULING_OTHERS: Record<string, string>[] = [
+  { ...NO_RULING, reason: 'flake_fix' },
+  { ...NO_RULING, reason: 'tighten_only' },
+  { ...NO_RULING, reason: 'rule_change', br: '[BR-FUND-13]' },
+];
+
+it('[CT-06basis] ruling_correction without ruling is accepted as a block and as a support entry, with no ruling key; a written ruling is kept', () => {
+  for (const shape of RC_SHAPES) {
+    const parse = (fields: Record<string, string>) =>
+      parseTaskFile(rcDeclared(rcEntry(RC_TEST, { ...shape, ...fields })), 'B2-02a.yaml')
+        .modify_existing[0];
+    const without = parse({ ruling: '' });
+    expect(without).toMatchObject({ overturned: 'D10-1488', basis: '规划/02 §12.3' });
+    expect(Object.hasOwn(without ?? {}, 'ruling')).toBe(false);
+    expect(parse({})?.ruling).toBe('D10-1519');
+  }
+});
+
+it('[CT-06direct] every other reason is accepted without ruling too, as a block and as a support entry, with no ruling key; an older entry next to it keeps its id', () => {
+  for (const shape of RC_SHAPES) {
+    for (const fields of NO_RULING_OTHERS) {
+      const name = JSON.stringify({ ...shape, ...fields });
+      const text = rcDeclared(
+        rcEntry(RC_TEST, { ...shape, ...fields }) +
+          supEntry({ file: 'test/spec/identity/reverify/kit.ts' }),
+      );
+      expect(messageOf(text, 'B2-02a.yaml'), name).toBe('');
+      const [entry, older] = parseTaskFile(text, 'B2-02a.yaml').modify_existing;
+      expect(entry?.reason, name).toBe(fields['reason']);
+      expect(Object.hasOwn(entry ?? {}, 'ruling'), name).toBe(false);
+      expect(older?.ruling, name).toBe('D10-1662');
+    }
+  }
+});
+
+it('[CT-06direct] a support entry without ruling for a money file is still refused on .reason with tighten_only and flake_fix, and on nothing else', () => {
+  // The same entries for a file that is no money test are accepted: the case above.
+  const file = 'test/spec/payout/apply/kit.ts';
+  for (const reason of ['tighten_only', 'flake_fix']) {
+    const message = messageOf(
+      rcDeclared(supEntry({ file, reason, br: '', ruling: '' })),
+      'B2-02a.yaml',
+    );
+    const lines = rcLines(message, 0, 'reason');
+    expect(lines, reason).toHaveLength(1);
+    expect(lines[0], reason).toContain(
+      `"${file}" is a money or attribution test: its file-level support entry takes reason rule_change only`,
+    );
+    // Not refused for the missing ruling, nor for any other field.
+    expect(message.match(/modify_existing\[0\]/g), reason).toHaveLength(1);
+  }
+});
+
+it('[CT-06basis] without ruling the other checks of every reason stay; an empty or malformed ruling is refused', () => {
+  const cases: [Record<string, string>, string][] = [
+    [{ ruling: '', overturned: '' }, 'overturned'],
+    [{ ruling: '', basis: '' }, 'basis'],
+    [{ ruling: '', note: '' }, 'note'],
+    [{ ruling: '', file: 'test/spec/db/ledger/x.int.test.ts' }, 'file'],
+    [{ ruling: "''" }, 'ruling'],
+    [{ ruling: 'null' }, 'ruling'],
+    [{ ruling: 'D9-701' }, 'ruling'],
+    [{ ruling: 'D10-0' }, 'ruling'],
+    [{ ruling: "'负责人 2026-12-27'" }, 'ruling'],
+    [{ ruling: 'D10-1488' }, 'overturned'],
+  ];
+  for (const other of NO_RULING_OTHERS) {
+    cases.push(
+      [{ ...other, note: 'short' }, 'note'],
+      [{ ...other, ruling: "''" }, 'ruling'],
+      [{ ...other, ruling: 'null' }, 'ruling'],
+      [{ ...other, ruling: 'D9-701' }, 'ruling'],
+      [{ ...other, overturned: 'D10-1488' }, 'overturned'],
+      [{ ...other, basis: "'规划/02 §12.3'" }, 'basis'],
+    );
+    if (other['reason'] === 'rule_change') cases.push([{ ...other, br: '' }, 'br']);
+  }
+  for (const shape of RC_SHAPES) {
+    for (const [fields, field] of cases) {
+      const entry = { ...shape, ...fields };
+      const message = messageOf(rcDeclared(rcEntry(RC_TEST, entry)), 'B2-02a.yaml');
+      const name = JSON.stringify(entry);
+      expect(rcLines(message, 0, field), name).toHaveLength(1);
+      expect(message.match(/modify_existing\[0\]/g), name).toHaveLength(1);
+    }
+  }
 });

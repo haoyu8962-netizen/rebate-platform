@@ -62,6 +62,8 @@ import { ordersTexts as t } from '../../texts/orders.ts';
 import { platformExtraColumns } from './platforms.ts';
 import { OrderDrawer } from './OrderDrawer.tsx';
 import { CodeName, FlagTags, StatusTag } from './parts.tsx';
+import { RightsImportsView } from './rights-imports/RightsImportsView.tsx';
+import { RIGHTS_IMPORTS_ADDRESS, canImport, showsRightsImports } from './rights-imports/model.ts';
 import { SyncDialog } from './SyncDialog.tsx';
 import { SyncRecords } from './SyncRecords.tsx';
 import { SyncStatusBar } from './SyncStatusBar.tsx';
@@ -240,6 +242,13 @@ function blank(value: string): string | undefined {
 }
 
 export function OrdersPage({ access }: OrdersPageProps): ReactElement {
+  // 维权/违规导入 is a part of this page with its own address, so 【返回】 and a reload work.
+  const { search } = useLocation();
+  if (showsRightsImports(search)) return <RightsImportsView access={access} />;
+  return <OrdersHome access={access} />;
+}
+
+function OrdersHome({ access }: OrdersPageProps): ReactElement {
   // GET /admin/v1/orders not live yet (planned): the placeholder, no read (D10-284).
   const planned = usePlanned('adminListOrders');
   if (planned) return <PlannedPage title={t.title} />;
@@ -253,10 +262,16 @@ export function OrdersPage({ access }: OrdersPageProps): ReactElement {
       </Flex>
     );
   }
-  return <OrdersList linkUser={canOpenUser(access)} />;
+  return <OrdersList linkUser={canOpenUser(access)} importable={canImport(access)} />;
 }
 
-function OrdersList({ linkUser }: { readonly linkUser: boolean }): ReactElement {
+function OrdersList({
+  linkUser,
+  importable,
+}: {
+  readonly linkUser: boolean;
+  readonly importable: boolean;
+}): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const navigate = useNavigate();
@@ -702,6 +717,11 @@ function OrdersList({ linkUser }: { readonly linkUser: boolean }): ReactElement 
         title={t.title}
         extra={
           <>
+            {importable ? (
+              <Button onClick={() => void navigate(RIGHTS_IMPORTS_ADDRESS, { state: FROM_LIST })}>
+                {t.rightsImports.entry}
+              </Button>
+            ) : null}
             <Button onClick={() => setRecordsOpen(true)}>{t.sync.recordsEntry}</Button>
             <Button onClick={openSync}>{t.sync.manualEntry}</Button>
           </>

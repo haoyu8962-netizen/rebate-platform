@@ -467,6 +467,41 @@ export const CONTRACT_AUTH_ROUTES = [
     "auth": "optional"
   },
   {
+    "method": "GET",
+    "path": "/v1/campaigns/calendar",
+    "auth": "none"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns",
+    "auth": "none"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "auth": "none"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/campaigns/:campaign_id/open",
+    "auth": "login"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/me/campaign-reminders",
+    "auth": "login"
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "auth": "login"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "auth": "login"
+  },
+  {
     "method": "POST",
     "path": "/v1/links/convert",
     "auth": "login"
@@ -518,6 +553,11 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "auth": "none"
+  },
+  {
+    "method": "POST",
     "path": "/admin/v1/auth/logout",
     "auth": "admin"
   },
@@ -534,6 +574,16 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "auth": "admin"
   },
   {
@@ -589,6 +639,16 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "auth": "super"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "auth": "super"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "auth": "super"
   },
   {
@@ -957,6 +1017,11 @@ export const CONTRACT_AUTH_ROUTES = [
     "auth": "admin"
   },
   {
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "auth": "admin"
+  },
+  {
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "auth": "admin"
@@ -1083,6 +1148,21 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/campaigns",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/campaigns",
+    "auth": "admin"
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/campaigns/:campaign_id",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/articles",
     "auth": "admin"
   },
@@ -1164,6 +1244,11 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "auth": "admin"
   },
   {

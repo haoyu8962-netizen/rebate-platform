@@ -1,0 +1,51 @@
+id: F1-05eb
+repo: rebate-platform
+title: 'F1-05eb：H5 邀请页进页时读线上字典，发给好友的标题、不带码说明、带码说明用后台改过的文案；读不到或内容不能用时逐条退回包内文案'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 F1-05e 行、BR-INV-18 细则「发给好友的文案」）。
+#   BR-INV-18 的新增文字不在钉住的规划提交里，不进 refs；取值顺序引已有的 BR-TEXT-12。SPEC_REF 先更新的话，BR-TEXT-12 的正文有变，refs_hash 要重算。
+# 做：进页读一次 GET /v1/dict（免登录），不挡页面、失败不提示，离开再进重新读；三条各自判定。
+#   退回包内的条件：没读到、缺键、空白、超长（标题 100、说明 200，按原文字符数，工程默认值）、代入后仍有花括号、带码说明里没有邀请码。
+#   预览与发出用同一份；包内默认改从契约字典取，删掉页面里的三条重复文案。
+# 不做：全站线上字典、读 config.texts（桥不放行、后台无写入口，已知偏差）、商品分享文案、海报。
+# 已知：安卓主干没有实现 share.open，安卓只验预览。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-TEXT-12]
+refs_hash:
+  BR-TEXT-12: 98094e9d2f49
+deps: [F1-05ea]
+paths:
+  - 'apps/h5/src/entries/app/pages/invite/**'
+  - 'apps/h5/src/texts/invite.ts'
+test_paths:
+  - 'test/spec/frontend/h5-invite-live-texts/**' # 新目录
+  - 'test/spec/frontend/h5-invite-b4/invite-scope.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/h5-invite-b4/invite-scope.test.ts'
+    test: '[AC-F1-12c-INVITE#33] 可邀请态没有绑定、核对或改绑类操作；复制与保存前后 HTTP 只有 GET /v1/invites/me'
+    retitle_to: '[AC-F1-12c-INVITE#33] 可邀请态没有绑定、核对或改绑类操作；复制与保存前后 HTTP 只有 GET /v1/invites/me 与读文案的 GET /v1/dict'
+    reason: rule_change
+    br: [BR-TEXT-12]
+    note: 'F1-05eb：邀请文案改读线上字典，本页多一个只读请求 GET /v1/dict。两处请求断言改为恰为邀请接口与它，标题随之改；没有绑定请求、没有绑定类控件与输入框的断言不变'
+  - file: 'test/spec/frontend/h5-invite-b4/invite-scope.test.ts'
+    test: '[AC-F1-12c-INVITE#34] 暂不可邀请态同样没有绑定、核对或改绑类操作，也不发绑定请求'
+    reason: rule_change
+    br: [BR-TEXT-12]
+    note: 'F1-05eb：同一页进页时就读 GET /v1/dict，不等邀请接口返回，所以暂不可邀请态也有它。两处请求断言同样只多放行这一个；不发绑定请求、没有绑定类控件的断言不变，标题不改'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/h5-invite-live-texts/**'
+  - 'test/spec/frontend/h5-invite/**'
+  - 'test/spec/frontend/h5-invite-b4/**'
+  - 'test/spec/frontend/h5-invite-help-links/**'
+  - 'test/spec/frontend/h5-invite-save-count/**'
+  - 'test/spec/frontend/h5-image/**'
+  - 'test/spec/frontend/h5-retry-bundle/**'
+  - 'test/spec/frontend/h5-nav/shell.browser.test.ts'
+  - 'test/spec/frontend/h5-texts-trim/**'
+  - 'test/spec/frontend/visual-baseline/**'
+  - 'test/spec/contracts/bridge-save-image-and-settlement/**'
+status: todo
+pr: null

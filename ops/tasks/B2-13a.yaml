@@ -8,7 +8,7 @@ refs: [BR-FUND-25, BR-INV-16, BR-INV-17]
 refs_hash:
   BR-FUND-25: 40c516371af2
   BR-INV-16: d3a0e43d7ede
-  BR-INV-17: 16d6035f8ee0
+  BR-INV-17: 52d7651ba93a
 deps: [B2-04y]
 paths:
   - 'apps/api/src/modules/ledger/earnings-summary.module.ts'

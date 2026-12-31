@@ -1,9 +1,8 @@
 // 「异常收款」页签：GET /admin/v1/pay-anomalies（渠道筛选，页码分页）；证据不返回、不显示。
 // F1-13b：持 pay.refund 时每行有【退款】（原路退回，CT-21e createAdminPayAnomalyRefund，不设二次验证，
 // 可退金额按收款金额减已退成功先查，成功后提示退款中）。对话框关掉后重新读取列表，读完才能再点【退款】；
-// 列表没有处理中的退款，之前的提交结果未知时重开先提示核对（F1-13d）。已查询的渠道与页码写进地址
+// 这个列表不含处理中的退款，之前的提交结果未知时重开先提示核对（F1-13d）。已查询的渠道与页码写进地址
 // （X-1）；渠道排在状态后面、操作列固定在右侧，1280 宽下不用横向拖动（X-2）。
-// TODO(规划/11 §7): 异常收款的退款记录与单笔退款详情 — blocked on pay-refunds 读接口未实现
 import { Alert, Button, Flex, Select, type TableColumnsType } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { FilterCard, FilterField } from '../../components/filter-card/index.ts';

@@ -13,7 +13,7 @@ refs_hash:
   BR-PAY-03: ce78552d8b5d
   BR-PAY-04: 887f6768846a
   BR-PAY-05: fcfe2b4e2346
-  BR-PAY-06: 8e0f0e5a3ba1
+  BR-PAY-06: 401a4a2e8664
   BR-PAY-07: a98350f4412a
 contract_sections: ['2.4', '2.5', '7']
 deps: [CT-21a]

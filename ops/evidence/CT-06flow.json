@@ -1,0 +1,35 @@
+{
+  "task": "CT-06flow",
+  "risk_note": "CT-06flow。规划/11 §3.5 和 §7.3 第 28、29 项。只改协作规则、可信工具和相邻单测。实际差异证实只换普通展示内容才减免，不改变收款人、金额、资格、重复发放判断及其他敏感改动的保护。既有独立验收、应用、契约和冻结用例保持不变。工具不能替代业务核对。无单独规则测试提交，spec_commit 取已合入 #1401 的主干。Claude Opus 实现，Codex 独立复评。隔离试跑通过 247 项工具测试、33 项分支基线用例、12 个订单与联盟场景和 22 个混合与敏感场景。完整检查按本 PR 实际运行结果核对。",
+  "spec_commit": "dcd2f8e21d20b7ed4a429c16a35de074bd7537df",
+  "spec_ref": "7ba83995f4c8374b0729237294fbfff485012c38",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 5,
+      "note": "独立只读 Codex 评审完成七项清单。首轮发现五项 S1，涉及测试收集、并发改写验收版本、展示文件中的逻辑、权限和计费提示、既定分工降级。第二轮核实 S1 均已修复。第三轮核对剩余的测试范围、工作树命令、文案判定、标签移除和 CI 复用。随后扩展展示字段分档，第四轮发现 1 项 S1（普通图片映射仍被台账要求独立写测）与 1 项 S2（登录和返还承诺误判）。第五轮独立只读复核确认已修复，七项清单完成，无未解决项。主会话另行执行验证。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "6d77984ad0a80ba1c729185513d5ae5003bb850f",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

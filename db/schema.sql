@@ -2840,6 +2840,7 @@ CREATE TABLE app.admin_users (
     failed_login_count integer DEFAULT 0 NOT NULL,
     locked_until timestamp with time zone,
     display_name text,
+    login_2fa_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT admin_users_display_name_len_check CHECK (((display_name IS NULL) OR ((char_length(display_name) >= 1) AND (char_length(display_name) <= 32)))),
     CONSTRAINT admin_users_failed_login_count_check CHECK ((failed_login_count >= 0))
 );
@@ -3557,6 +3558,65 @@ CASE
     ELSE ((value_hmac IS NOT NULL) AND (value IS NULL))
 END),
     CONSTRAINT blocklist_violation_type_check CHECK ((violation_type = ANY (ARRAY['malicious_rights'::text, 'fraud_invite'::text, 'other'::text])))
+);
+
+
+--
+-- Name: campaign_collect_states; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaign_collect_states (
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    next_run_at timestamp with time zone NOT NULL,
+    last_started_at timestamp with time zone,
+    last_success_at timestamp with time zone,
+    last_error_code text,
+    last_item_count integer,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: campaign_reminders; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaign_reminders (
+    id uuid NOT NULL,
+    app_id text NOT NULL,
+    user_id uuid NOT NULL,
+    campaign_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: campaigns; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaigns (
+    id uuid NOT NULL,
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    source text NOT NULL,
+    source_ref text NOT NULL,
+    title text NOT NULL,
+    summary text,
+    rules text,
+    cover_url text,
+    start_at timestamp with time zone NOT NULL,
+    end_at timestamp with time zone NOT NULL,
+    target_ref text,
+    hidden_reason text,
+    curated boolean DEFAULT false NOT NULL,
+    last_seen_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT campaigns_hidden_reason_check CHECK ((hidden_reason = ANY (ARRAY['text_blocked'::text, 'admin'::text]))),
+    CONSTRAINT campaigns_source_check CHECK ((source = ANY (ARRAY['api'::text, 'manual'::text]))),
+    CONSTRAINT campaigns_target_ref_check CHECK (((source = 'api'::text) OR (target_ref IS NULL))),
+    CONSTRAINT campaigns_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 100))),
+    CONSTRAINT campaigns_window_check CHECK ((end_at > start_at))
 );
 
 
@@ -5195,6 +5255,7 @@ CREATE TABLE app.orders (
     reason_sub_manual boolean DEFAULT false NOT NULL,
     refunded_quantity_r9_baseline integer,
     attr_pid_scene text,
+    shop_name text,
     CONSTRAINT orders_attr_pid_scene_check CHECK ((attr_pid_scene = ANY (ARRAY['self_buy'::text, 'agent'::text, 'share'::text, 'taolijin'::text, 'fallback'::text, 'query'::text]))),
     CONSTRAINT orders_buy_type_check CHECK ((buy_type = ANY (ARRAY['self'::text, 'share'::text]))),
     CONSTRAINT orders_diff_reason_check CHECK ((diff_reason_code = ANY (ARRAY['PART_REFUND'::text, 'PRICE_COMPARE'::text, 'PRICE_PROTECT'::text, 'SETTLE_DIFF'::text]))),
@@ -5290,6 +5351,7 @@ CREATE TABLE app.orders_default (
     reason_sub_manual boolean DEFAULT false CONSTRAINT orders_reason_sub_manual_not_null NOT NULL,
     refunded_quantity_r9_baseline integer,
     attr_pid_scene text,
+    shop_name text,
     CONSTRAINT orders_attr_pid_scene_check CHECK ((attr_pid_scene = ANY (ARRAY['self_buy'::text, 'agent'::text, 'share'::text, 'taolijin'::text, 'fallback'::text, 'query'::text]))),
     CONSTRAINT orders_buy_type_check CHECK ((buy_type = ANY (ARRAY['self'::text, 'share'::text]))),
     CONSTRAINT orders_diff_reason_check CHECK ((diff_reason_code = ANY (ARRAY['PART_REFUND'::text, 'PRICE_COMPARE'::text, 'PRICE_PROTECT'::text, 'SETTLE_DIFF'::text]))),
@@ -5340,7 +5402,7 @@ CREATE TABLE app.page_versions (
     created_by_admin_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT page_versions_counts_check CHECK (((render_count >= 0) AND (error_count >= 0))),
-    CONSTRAINT page_versions_page_key_check CHECK ((page_key ~ '^(home|custom:[a-z0-9_-]{1,57})$'::text)),
+    CONSTRAINT page_versions_page_key_check CHECK ((page_key ~ '^(home|me|search|custom:[a-z0-9_-]{1,57})$'::text)),
     CONSTRAINT page_versions_publish_check CHECK ((((status = 'draft'::text) = (publish_at IS NULL)) AND ((publish_at IS NULL) = (publisher IS NULL)))),
     CONSTRAINT page_versions_sections_check CHECK ((jsonb_typeof(sections) = 'array'::text)),
     CONSTRAINT page_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'rolled_back'::text]))),
@@ -5368,7 +5430,7 @@ CREATE TABLE app.pages (
     scheduled_by_admin_id uuid,
     CONSTRAINT pages_gray_check CHECK ((((gray_version IS NULL) AND (gray_percent = 0)) OR ((gray_version IS NOT NULL) AND ((gray_percent >= 1) AND (gray_percent <= 99)) AND (current_version IS NOT NULL) AND (gray_version <> current_version)))),
     CONSTRAINT pages_gray_percent_check CHECK (((gray_percent >= 0) AND (gray_percent <= 100))),
-    CONSTRAINT pages_page_key_check CHECK ((page_key ~ '^(home|custom:[a-z0-9_-]{1,57})$'::text)),
+    CONSTRAINT pages_page_key_check CHECK ((page_key ~ '^(home|me|search|custom:[a-z0-9_-]{1,57})$'::text)),
     CONSTRAINT pages_revision_check CHECK ((revision >= 0)),
     CONSTRAINT pages_scheduled_check CHECK ((((scheduled_version IS NULL) AND (scheduled_gray_percent IS NULL) AND (scheduled_at IS NULL) AND (scheduled_by_admin_id IS NULL)) OR ((scheduled_version IS NOT NULL) AND (scheduled_gray_percent IS NOT NULL) AND (scheduled_at IS NOT NULL) AND (scheduled_by_admin_id IS NOT NULL) AND ((scheduled_gray_percent >= 1) AND (scheduled_gray_percent <= 100)))))
 );
@@ -8094,6 +8156,46 @@ ALTER TABLE ONLY app.blocklist
 
 
 --
+-- Name: campaign_collect_states campaign_collect_states_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_collect_states
+    ADD CONSTRAINT campaign_collect_states_pkey PRIMARY KEY (app_id, platform);
+
+
+--
+-- Name: campaign_reminders campaign_reminders_app_id_user_id_campaign_id_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_app_id_user_id_campaign_id_key UNIQUE (app_id, user_id, campaign_id);
+
+
+--
+-- Name: campaign_reminders campaign_reminders_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: campaigns campaigns_app_id_platform_source_source_ref_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaigns
+    ADD CONSTRAINT campaigns_app_id_platform_source_source_ref_key UNIQUE (app_id, platform, source, source_ref);
+
+
+--
+-- Name: campaigns campaigns_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaigns
+    ADD CONSTRAINT campaigns_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: category_blocklist category_blocklist_entry_key; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -10252,6 +10354,20 @@ CREATE INDEX blocklist_value_idx ON app.blocklist USING btree (app_id, dimension
 
 
 --
+-- Name: campaign_reminders_campaign_id_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX campaign_reminders_campaign_id_idx ON app.campaign_reminders USING btree (campaign_id);
+
+
+--
+-- Name: campaigns_app_id_end_at_start_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX campaigns_app_id_end_at_start_at_idx ON app.campaigns USING btree (app_id, end_at, start_at);
+
+
+--
 -- Name: claim_items_claim_idx; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -12401,6 +12517,14 @@ ALTER TABLE ONLY app.beneficiary_credits
 
 
 --
+-- Name: campaign_reminders campaign_reminders_campaign_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES app.campaigns(id);
+
+
+--
 -- Name: category_blocklist category_blocklist_platform_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -14482,6 +14606,13 @@ GRANT SELECT(display_name) ON TABLE app.admin_users TO couli_readonly;
 
 
 --
+-- Name: COLUMN admin_users.login_2fa_enabled; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(login_2fa_enabled) ON TABLE app.admin_users TO couli_app;
+
+
+--
 -- Name: TABLE agent_budget_days; Type: ACL; Schema: app; Owner: -
 --
 
@@ -15677,6 +15808,30 @@ GRANT UPDATE(updated_at) ON TABLE app.blocklist TO couli_app;
 
 
 --
+-- Name: TABLE campaign_collect_states; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE app.campaign_collect_states TO couli_app;
+GRANT SELECT ON TABLE app.campaign_collect_states TO couli_readonly;
+
+
+--
+-- Name: TABLE campaign_reminders; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE ON TABLE app.campaign_reminders TO couli_app;
+GRANT SELECT ON TABLE app.campaign_reminders TO couli_readonly;
+
+
+--
+-- Name: TABLE campaigns; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE app.campaigns TO couli_app;
+GRANT SELECT ON TABLE app.campaigns TO couli_readonly;
+
+
+--
 -- Name: TABLE category_blocklist; Type: ACL; Schema: app; Owner: -
 --
 
@@ -15869,6 +16024,13 @@ GRANT SELECT ON TABLE app.commission_rule_versions TO couli_readonly;
 --
 
 GRANT UPDATE(status) ON TABLE app.commission_rule_versions TO couli_app;
+
+
+--
+-- Name: COLUMN commission_rule_versions.effective_from; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(effective_from) ON TABLE app.commission_rule_versions TO couli_app;
 
 
 --

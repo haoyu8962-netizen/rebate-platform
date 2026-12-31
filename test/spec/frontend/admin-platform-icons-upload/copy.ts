@@ -6,7 +6,8 @@ export const COPY = {
   rule1: '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB。',
   rule2:
     'SVG 会先保真转换、再按白名单清洗，去掉脚本、外部引用等不允许的内容；无法保真转换的整份拒收，请换一份官方 SVG 或改传 PNG。',
-  rule3: '上传只生成清洗后的预览，不会生效；存为版本、发布是后面两步。',
+  /** Removed from the dialog: the note beside 【存为版本】 says it. Tests check it stays away. */
+  removedRule: '上传只生成清洗后的预览，不会生效；存为版本、发布是后面两步。',
   noFile: '未选择文件 · SVG 或 PNG',
   choose: '选择文件',
   upload: '上传并预览',

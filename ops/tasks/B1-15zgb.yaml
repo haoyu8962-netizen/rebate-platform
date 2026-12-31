@@ -1,0 +1,35 @@
+id: B1-15zgb
+repo: rebate-platform
+title: 'B1-15zgb：邀请海报模板渲染——背景图、五句字典文案、邀请码、落地链接二维码与「推广」角标合成 1080×1920 JPEG，随包思源黑体两个字重，附不连库不连存储的样图脚本'
+type: impl
+# 2026-12-30 负责人在规划仓库的桌面会话指派（第二波）。规划依据：docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226（05 B1-15zg 行、06「2026-12-29 运营后台补齐待确认」第 2、3 项）。
+# 渲染：输入背景图字节、landing_url、邀请码、五句文案（headline / slogan / code_label / scan_hint / bind_note），输出 JPEG 或确定性失败
+#   （font_invalid / background_invalid / missing_glyph / text_overflow / text_empty / qr_failed）；其他异常照抛。不接队列、缓存、存储、接口（B1-15zgc）。
+# 画图库 canvaskit-wasm 0.42.0（B1-15zga）：只从 canvaskit-wasm/full 引入，只在 render.ts 首次渲染时动态加载，初始化为进程内单例。
+#   画布必须 dispose()（只 delete 会泄漏），其余 wasm 对象在 finally 里 delete；解码、建画布、编码以返回 null 表示失败，逐个判空。
+#   缺字画之前用 getGlyphIDs 判断（有 0 即缺字）。同一环境内同一输入的成图字节一致；跨平台不要求。
+# 文案由调用方传入（线上字典 → 包内默认）；「推广」写在模板里（BR-TEXT-17 现有默认，06 Q-F7 未定）。第一版不印邀请人昵称，落地链接不带渠道码。
+# 模板版本从 1 起，会改变成图像素的改动（版式、字体等）都要加 1，升级 canvaskit-wasm 必须同时加 1；文案、背景、域名不用。
+# 字体：Noto Sans SC 常规与粗体原文件，SIL OFL 1.1，负责人 2026-12-30 同意下载；放 apps/api/assets/fonts，附许可证与摘要，不裁剪（文案后台可改）。
+# 样图脚本的参数、输出、退出码见任务书第 7 节，规则测试只经它验收。上线前负责人看样，看过之前不启用背景图。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。couli#226 合入并更新 SPEC_REF 后，refs_hash 要重算。
+refs: [BR-INV-18, BR-INV-20, BR-TEXT-14, BR-TEXT-17]
+refs_hash:
+  BR-INV-18: 43f04e4d0951
+  BR-INV-20: 08a5228ddc05
+  BR-TEXT-14: 28eddc8335d7
+  BR-TEXT-17: 1990b516b8e4
+deps: [B1-15zga, B1-01zf]
+paths:
+  - 'apps/api/src/modules/content/poster/**'
+  - 'apps/api/assets/fonts/**'
+  - 'apps/api/scripts/render-invite-poster-sample.ts'
+test_paths:
+  - 'test/spec/content/poster-render/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/poster-render/**'
+status: todo
+pr: null

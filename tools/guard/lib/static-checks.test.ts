@@ -179,13 +179,20 @@ describe('agents table', () => {
 
   it('renders one row per rule plus the default row', () => {
     expect(table.split('\n')).toEqual([
-      '| 路径 | 主实现 | 规则测试作者 | 对抗评审 | 风险级 |',
-      '| --- | --- | --- | --- | --- |',
-      '| `docs/**` | Claude | — | Codex | RV0 |',
-      '| `apps/api/src/modules/health/**` | Codex | Claude | Claude | RV1 |',
-      '| `packages/money/**` | Codex | Claude | Claude + Codex | RV2 |',
-      '| 其他（未列入的任何路径） | 见任务台账 | 见任务台账 | Claude + Codex | RV2 |',
+      '| 路径 | 基础风险级 |',
+      '| --- | --- |',
+      '| `docs/**` | RV0 |',
+      '| `apps/api/src/modules/health/**` | RV1 |',
+      '| `packages/money/**` | RV2 |',
+      '| 其他（未列入的任何路径） | RV2 |',
     ]);
+  });
+
+  it('CT-06flow: has no model or role column, whatever the map assigns', () => {
+    expect(table).not.toMatch(/claude|codex|主实现|测试作者|评审/i);
+    const reassigned = RISK_MAP.replaceAll('review: claude+codex', 'review: codex');
+    expect(reassigned).not.toBe(RISK_MAP);
+    expect(renderRiskTable(parseRiskMap(reassigned))).toBe(table);
   });
 
   // The table is separated from the marker comments by blank lines so that Markdown renderers
@@ -250,7 +257,7 @@ describe('protected-sync', () => {
   });
 });
 
-describe('protected-sync: the embedded owner-approval script', () => {
+describe('protected-sync: the embedded release script', () => {
   const source = "export function f(a) {\n  return a + '!';\n}\n\nexport const g = 1;\n";
   const workflow = (body: string[], indent = '          '): string =>
     [
@@ -274,7 +281,7 @@ describe('protected-sync: the embedded owner-approval script', () => {
   it('reports drift, missing markers and a line outside the block', () => {
     const drifted = verbatim.map((l) => l.replace("'!'", "'?'"));
     expect(compareEmbeddedScript(source, workflow(drifted))).toEqual([
-      'the embedded copy differs from tools/guard/lib/owner-approval.mjs',
+      'the embedded copy differs from tools/guard/lib/declared-release.mjs',
     ]);
     expect(compareEmbeddedScript(source, 'jobs: {}\n')[0]).toMatch(/must appear exactly once/);
     const shallow = workflow(verbatim).replace('          return', '  return');

@@ -9,7 +9,7 @@ type: impl
 refs: [BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-05: fcfe2b4e2346
-  BR-PAY-06: 8e0f0e5a3ba1
+  BR-PAY-06: 401a4a2e8664
 deps: [CT-21e, B2-15e, B2-15f, F1-13a, F1-13ba]
 paths:
   - 'apps/admin/src/pages/pay-orders/**'

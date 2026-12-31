@@ -71,10 +71,16 @@ it('[B1-05w#65][BR-PRICE-11] getProduct 的描述写明 50401：旧缓存与商�
 it('[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变', () => {
   const entry = errorEntry(50301);
 
-  expect(scalar(entry, 'meaning')).toBe(MEANING_50301);
+  // 08 §13.11 于 2026-12-26 新增 ⑤（BR-ID-34），顶层常量已冻结，在这里更新期望。
+  const expectedMeaning = MEANING_50301.replace(
+    '编排裁定 D10-335 ③）。②～④ 不带',
+    '编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带',
+  );
+  expect(expectedMeaning).toContain('⑤ 后台账号关闭两步验证');
+  expect(scalar(entry, 'meaning')).toBe(expectedMeaning);
   expect(scalar(entry, 'sources')).toBe(`[${SOURCES_50301.join(', ')}]`);
   expect(scalar(entry, 'http')).toBe('503');
-  expect(scalar(entry, 'retry')).toBe('maintenance：稍后；not_launched：否');
+  expect(scalar(entry, 'retry')).toBe('maintenance：稍后；not_launched：否；⑤（不带 reason）：否');
   expect(scalar(entry, 'retry_kind')).toBe('later');
   expect(entry).toContain(
     [

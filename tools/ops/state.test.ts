@@ -182,10 +182,37 @@ it('[approvals 300] grant-attempt adds one round to one counter of one task; wit
   for (const t of [id, 'N1-02']) removeDir(stateFile(t));
 });
 
-it('[approvals 300] grant-attempt needs a ruling id and a reason of 10 characters; a refused one writes nothing', () => {
+it('[CT-06direct] grant-attempt without a ruling: the record has no ruling key and reads back next to an older one', () => {
+  const id = 'N1-10';
+  for (let n = 1; n <= ATTEMPT_LIMITS.code; n += 1) bumpAttempt(id, 'code', T0);
+  grantAttempt(id, 'code', GRANT, T0);
+  bumpAttempt(id, 'code', T0);
+  const plain = { reason: GRANT.reason, session: 's2' };
+  grantAttempt(id, 'code', plain, later(1000));
+  const grants = readState(id)?.attempt_grants ?? [];
+  expect(grants).toEqual([
+    { kind: 'code', ...GRANT, at: T0.toISOString() },
+    { kind: 'code', ...plain, at: later(1000).toISOString() },
+  ]);
+  expect(grants.map((g) => Object.hasOwn(g, 'ruling'))).toEqual([true, false]);
+  expect(attemptLimits(readState(id)).code).toBe(ATTEMPT_LIMITS.code + 2);
+  // The reason is still held to its minimum, and rounds left still refuse.
+  expect(() => grantAttempt(id, 'code', { ...plain, reason: '再来一轮' }, T0)).toThrow(/--reason/);
+  expect(() => grantAttempt(id, 'code', plain, T0)).toThrow(/code 还剩 1 次没用/);
+  expect(readState(id)?.attempt_grants).toHaveLength(2);
+  removeDir(stateFile(id));
+});
+
+it('[approvals 300] grant-attempt needs a reason of 10 characters and refuses a malformed ruling id; a refused one writes nothing', () => {
   const id = 'N1-03';
   for (const ruling of ['', 'D10', '4627', 'd10-4627', 'D10-4627a', 'D10-', ' D10-4627']) {
     expect(() => grantAttempt(id, 'code', { ...GRANT, ruling }, T0), ruling).toThrow(/--ruling/);
+  }
+  // Not a string: refused, also when it would read as an id once turned into one.
+  for (const value of [null, 10, true, {}, [], ['D10-4627'], { toString: () => 'D10-4627' }]) {
+    const ruling = value as unknown as string;
+    const name = JSON.stringify(value);
+    expect(() => grantAttempt(id, 'code', { ...GRANT, ruling }, T0), name).toThrow(/--ruling/);
   }
   for (const reason of ['', '再来一轮', '         补一轮        ']) {
     expect(() => grantAttempt(id, 'code', { ...GRANT, reason }, T0), reason).toThrow(/--reason/);
@@ -227,11 +254,40 @@ it('[approvals 300] a state file without attempt_grants reads as none granted; a
     'code',
     [{ ...good, kind: 'deploy' }],
     [{ ...good, ruling: 'owner' }],
+    [{ ...good, ruling: '' }],
+    [{ ...good, ruling: null }],
     [{ ...good, reason: 1 }],
     [null],
   ]) {
     writeFileSync(stateFile(id), JSON.stringify({ ...old, attempt_grants: bad }));
     expect(() => readState(id), JSON.stringify(bad)).toThrow(/attempt_grants/);
+  }
+  removeDir(stateFile(id));
+});
+
+it('[CT-06direct] a record without a ruling is read only with a reason of 10 characters; an older one with a ruling keeps its short reason', () => {
+  const id = 'N1-11';
+  const base = bumpAttempt(id, 'code', T0);
+  const write = (grant: Record<string, unknown>) =>
+    writeFileSync(stateFile(id), JSON.stringify({ ...base, attempt_grants: [grant] }));
+  const record = { kind: 'code', session: 's1', at: T0.toISOString() };
+  // Trimmed, and counted in characters: nine emoji are 18 UTF-16 units.
+  for (const reason of ['', '再来一轮', '123456789', '         补一轮        ', '🙂'.repeat(9)]) {
+    write({ ...record, reason });
+    expect(() => readState(id), reason).toThrow(/attempt_grants\[0\]\.reason needs at least 10/);
+    // A writer reads first, so it refuses too and leaves the damaged file as it is.
+    const was = readFileSync(stateFile(id), 'utf8');
+    expect(() => bumpAttempt(id, 'code', T0), reason).toThrow(/attempt_grants/);
+    expect(readFileSync(stateFile(id), 'utf8')).toBe(was);
+  }
+  for (const grant of [
+    { ...record, reason: '1234567890' },
+    { ...record, reason: '🙂'.repeat(10) },
+    { ...record, ruling: 'D10-4627', reason: '再来一轮' },
+  ]) {
+    write(grant);
+    expect(readState(id)?.attempt_grants, grant.reason).toEqual([grant]);
+    expect(attemptLimits(readState(id)).code).toBe(ATTEMPT_LIMITS.code + 1);
   }
   removeDir(stateFile(id));
 });
@@ -278,13 +334,16 @@ it(
     }
     const refused = runCli('state.ts', bump, env);
     expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain(`state.ts grant-attempt ${id} spec-test --ruling`);
+    expect(refused.stderr).toContain(`state.ts grant-attempt ${id} spec-test --reason`);
     for (const wrong of [
       ['grant-attempt', id, ...args],
       ['grant-attempt', id, 'review', ...args],
       ['grant-attempt', id, 'code', '2', ...args],
       ['grant-attempt', id, 'spec-test', '--ruling', 'D10-4627'],
-      ['grant-attempt', id, 'spec-test', '--reason', GRANT.reason],
+      ['grant-attempt', id, 'spec-test'],
+      ['grant-attempt', id, 'spec-test', '--reason', '再来一轮'],
+      ['grant-attempt', id, 'spec-test', '--reason', GRANT.reason, '--ruling'],
+      ['grant-attempt', id, 'spec-test', '--ruling', '', '--reason', GRANT.reason],
       ['grant-attempt', id, 'spec-test', '--ruling', 'owner', '--reason', GRANT.reason],
       ['grant-attempt', id, 'spec-test', '--ruling', 'D10-4627', '--reason', '再来一轮'],
       [...bump, '--ruling', 'D10-4627'],
@@ -313,6 +372,15 @@ it(
     expect(readFileSync(stateFile(id), 'utf8')).not.toContain('attempt_limits');
     expect(runCli('state.ts', bump, env).status).toBe(0);
     expect(runCli('state.ts', bump, env).status).toBe(1);
+    // CT-06direct: --ruling is optional; the record then has no such key.
+    const plain = runCli(
+      'state.ts',
+      ['grant-attempt', id, 'spec-test', '--reason', GRANT.reason],
+      env,
+    );
+    expect(plain.status, plain.stderr).toBe(0);
+    const { grant } = JSON.parse(plain.stdout) as { grant: Record<string, unknown> };
+    expect(Object.keys(grant).sort()).toEqual(['at', 'kind', 'reason', 'session']);
     // Rounds left: refused with the number left, nothing written.
     const was = readFileSync(stateFile(id), 'utf8');
     const early = runCli('state.ts', ['grant-attempt', id, 'code', ...args], env);

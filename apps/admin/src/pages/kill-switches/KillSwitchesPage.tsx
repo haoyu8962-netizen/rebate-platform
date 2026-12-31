@@ -711,6 +711,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
         onSubmit={verifyCode}
         onClose={cancel}
         onVerified={onVerified}
+        confirmed={pending?.again === false}
       />
     </Flex>
   );

@@ -45,6 +45,7 @@ import {
   useDiscard,
 } from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
@@ -162,8 +163,10 @@ export function ApproveDialog({
     recheck();
   };
 
+  const waived = useStepUpWaived();
   const approval = useAdjustmentWrite<ApproveRequest, Executed>({
     operation: a.operation,
+    confirmed: true,
     clock,
     url: approveUrl(item.adjust_id),
     onDone: onApproved,
@@ -331,7 +334,7 @@ export function ApproveDialog({
       {...plannedButtonProps(approvePlanned)}
       onClick={approve}
     >
-      {a.approve}
+      {waived ? a.approveWaived : a.approve}
     </Button>,
   ];
 
@@ -350,7 +353,6 @@ export function ApproveDialog({
     >
       <Flex vertical gap={16} ref={content}>
         <Descriptions
-          bordered
           size="small"
           column={1}
           styles={{ label: LABEL }}
@@ -393,7 +395,6 @@ export function ApproveDialog({
           </Form.Item>
         </Form>
         <Descriptions
-          bordered
           size="small"
           column={1}
           styles={{ label: LABEL }}

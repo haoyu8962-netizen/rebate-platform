@@ -42,12 +42,14 @@ export interface PagedRead<Row> {
 
 /**
  * Reads `url` page by page under the filter parameters `filters` (page and page_size added),
- * starting at `initialPage` (a page restored from the address, X-1).
+ * starting at `initialPage` (a page restored from the address, X-1). `unusable` (a stable function)
+ * names an answer whose rows cannot be relied on: it is shown as a failed read.
  */
 export function usePagedRead<Row>(
   url: string,
   filters: Readonly<Record<string, string>>,
   initialPage = 1,
+  unusable?: (rows: readonly Row[]) => boolean,
 ): PagedRead<Row> {
   const filterKey = JSON.stringify(filters);
   const getProvider = useDataProvider();
@@ -68,6 +70,11 @@ export function usePagedRead<Row>(
     custom<Page<Row>>({ url, method: 'get', query }).then(
       (response) => {
         if (!current) return;
+        if (unusable?.(response.data.items) === true) {
+          setData(undefined);
+          setStatus('failed');
+          return;
+        }
         setData({ items: response.data.items, total: response.data.total });
         setStatus('ready');
       },
@@ -81,7 +88,7 @@ export function usePagedRead<Row>(
     return () => {
       current = false;
     };
-  }, [getProvider, url, filterKey, page, attempt]);
+  }, [getProvider, url, filterKey, page, attempt, unusable]);
 
   const reload = useCallback(() => {
     setStatus('loading');

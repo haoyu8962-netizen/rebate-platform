@@ -141,11 +141,14 @@ it(
     expect(mainElement().querySelector('.ant-table')).toBeNull();
     custom.unmount();
 
-    const other = mount(undefined, {
-      permissionsProvider: async () => ({ isSuper: true, permissions: [] }),
-      initialRoute: { menuId: 'reports' },
-    });
-    await waitFor(() => expect(screen.queryByText(/尚未接入/)).not.toBeNull());
+    // F1-08gb: 报表 is a page of its own now; without fund.view it says what is still missing and
+    // asks for nothing.
+    const other = mount(undefined, { initialRoute: { menuId: 'reports' } });
+    await waitFor(() =>
+      expect(screen.queryByText('转链与成交漏斗、Agent 看板尚未接入。')).not.toBeNull(),
+    );
+    expect(within(mainElement()).queryByRole('heading', { name: '报表' })).not.toBeNull();
+    expect(mainElement().querySelector('.ant-table')).toBeNull();
     expect(other.server.log).toEqual([]);
   },
   FLOW_TIMEOUT,

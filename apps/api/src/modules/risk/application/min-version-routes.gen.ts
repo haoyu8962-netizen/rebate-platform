@@ -955,6 +955,76 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": true
   },
   {
+    "operationId": "getCampaignCalendar",
+    "method": "GET",
+    "path": "/v1/campaigns/calendar",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "listCampaigns",
+    "method": "GET",
+    "path": "/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "listCampaignVenues",
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "openCampaign",
+    "method": "POST",
+    "path": "/v1/campaigns/:campaign_id/open",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": true
+  },
+  {
+    "operationId": "listCampaignReminders",
+    "method": "GET",
+    "path": "/v1/me/campaign-reminders",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "setCampaignReminder",
+    "method": "PUT",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "removeCampaignReminder",
+    "method": "DELETE",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "gate": true,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "convertLink",
     "method": "POST",
     "path": "/v1/links/convert",
@@ -1055,6 +1125,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminOpenSession",
+    "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminLogout",
     "method": "POST",
     "path": "/admin/v1/auth/logout",
@@ -1088,6 +1168,26 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminGetMyPermissions",
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminDisableMyTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminEnableMyTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "gate": null,
     "sessionScopes": [
       "full"
@@ -1198,6 +1298,26 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminResetAdminTotp",
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminDisableAdminTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminEnableAdminTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "gate": null,
     "sessionScopes": [
       "full"
@@ -1935,6 +2055,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminUploadImageAsset",
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminGetPageConfig",
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
@@ -2185,6 +2315,36 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminListCampaigns",
+    "method": "GET",
+    "path": "/admin/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminCreateCampaign",
+    "method": "POST",
+    "path": "/admin/v1/campaigns",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminUpdateCampaign",
+    "method": "PATCH",
+    "path": "/admin/v1/campaigns/:campaign_id",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminListArticles",
     "method": "GET",
     "path": "/admin/v1/articles",
@@ -2348,6 +2508,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminEnableNotifySms",
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminListNotifyLogs",
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "gate": null,
     "sessionScopes": [
       "full"

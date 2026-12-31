@@ -2811,6 +2811,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/campaigns/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Number of campaigns on each day of a date range
+         * @description Marketing calendar (规划/01 F-H5-08, BR-WATCH-22): one entry for every +08:00 calendar day from
+         *     `date_from` to `date_to` (both included, days without a campaign too), with how many campaigns
+         *     are on that day in total and by platform. A campaign counts on every day its [start_at, end_at)
+         *     touches. Hidden campaigns are not counted. At most 42 days in one call, and only days from
+         *     60 days before to 60 days after today (+08:00): otherwise, or when date_to is before date_from →
+         *     20001 with data.fields=[date_from, date_to]. Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["getCampaignCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Campaigns on one day
+         * @description Campaigns whose [start_at, end_at) touches the +08:00 calendar day `date`, of every platform or
+         *     of one, ordered by start_at then campaign_id, page by page. `phase` and `openable` are judged on
+         *     the server clock when the page is read. The day window is the calendar's: a `date` more than 60
+         *     days from today → 20001 with data.fields=[date]; a cursor of another day or platform, or one that
+         *     cannot be read → 20001 with data.fields=[cursor]. Hidden campaigns are not returned. No upstream
+         *     address is ever returned: a venue is entered with POST /v1/campaigns/{campaign_id}/open only
+         *     (BR-ATTR-29). Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["listCampaigns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Standing campaign venues
+         * @description The venues a union keeps open without any dates (BR-WATCH-22): a fixed list of the server, in no
+         *     calendar day and without a reminder. Only those of the platforms whose
+         *     campaign.open.enabled.<platform> is on, so the list may be empty. One is entered with POST
+         *     /v1/campaigns/{campaign_id}/open, on the same terms as a campaign (BR-ATTR-29); no upstream
+         *     address is returned here. Readable anonymously. Cached up to 60 seconds.
+         */
+        get: operations["listCampaignVenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns/{campaign_id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter a campaign venue — convert the venue link at tap time
+         * @description The only entry into a union campaign page (BR-ATTR-29). Identity requirements are those of a
+         *     purchase tap: not logged in → 10001; platform not authorized → 30101 / 30102 / 30111 / 30153 with
+         *     the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); convert.enabled.<platform> off or no
+         *     promotion slot → 50301 as on open. The server takes the venue from its own campaign record, never
+         *     from the client, and converts it with the identity of BR-ATTR-05 (self_buy slot and the current
+         *     user's attribution parameters); each conversion registers a link_id (BR-ATTR-05). An unknown or
+         *     hidden campaign → 30701. Not enterable now → 30149 with data.reason: not_started, ended,
+         *     open_disabled (campaign.open.enabled.<platform> is off, or the campaign has no venue we can
+         *     convert) or not_convertible (the union refuses this venue). A conversion that fails otherwise →
+         *     50303; exception to the 50303 action for this endpoint: the client only shows a notice (text
+         *     error.30149), offers no 「仍去购买（无返利）」 button and does not jump out. The server never
+         *     answers with a venue address without attribution parameters, and no rebate amount is promised for
+         *     a venue (BR-PRICE-21). A request stopped by 30101, 30102 or 30111 and sent again after the user
+         *     authorized is a new request with a new Idempotency-Key. Version gate: applied.
+         */
+        post: operations["openCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/campaign-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My campaign reminders
+         * @description The caller's reminders that have not fired yet, by start_at then campaign_id (BR-WATCH-23: the user
+         *     can see and remove them); at most 100, so there is no paging. A reminder is deleted when it fires.
+         */
+        get: operations["listCampaignReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/campaign-reminders/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remind me when a campaign starts
+         * @description Set only by the user's own tap (规划/01 F-H5-08: a reminder is never created automatically). One
+         *     per user and campaign; setting it again returns the one already recorded. The reminder is an
+         *     in-app message about 10 minutes before start_at, or at once when less is left; a changed start
+         *     time is followed. campaign.remind.enabled off, or 100 reminders already pending → 30149 with
+         *     data.reason=remind_disabled or reminder_limit. The campaign has started or ended → 30149 with
+         *     data.reason=already_started. Unknown or hidden campaign → 30701. Version gate: applied.
+         */
+        put: operations["setCampaignReminder"];
+        post?: never;
+        /**
+         * Cancel a campaign reminder
+         * @description Physically deletes the caller's reminder; none recorded is success as well. Version gate: applied.
+         */
+        delete: operations["removeCampaignReminder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/links/convert": {
         parameters: {
             query?: never;
@@ -3005,12 +3163,17 @@ export interface paths {
          *     account or password is 10008 without data (an unknown account is not told apart) and
          *     counts towards the consecutive-failure lock; a locked account gets 10009 with
          *     `data.locked_until` even with the right password.
-         *     Success never issues an admin_token: it returns a `login_ticket` for exactly the step in
-         *     `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still on
-         *     the initial password: POST /admin/v1/auth/password, then the binding) or `bind_totp` (no
-         *     authenticator bound: POST /admin/v1/auth/totp/secret, then POST
-         *     /admin/v1/auth/totp/bind). The ticket can call nothing but that step; its lifetime is set
-         *     by the server and given in `ticket_expires_at`.
+         *     This answer never carries an admin_token: it returns a `login_ticket` for exactly the step
+         *     in `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still
+         *     on the initial password: POST /admin/v1/auth/password, then the step it returns),
+         *     `bind_totp` (no authenticator bound: POST /admin/v1/auth/totp/secret, then POST
+         *     /admin/v1/auth/totp/bind) or `session` (two-step verification is off for this account: no
+         *     further step, exchange the ticket at once with POST /admin/v1/auth/session). `session` is
+         *     returned only when the account's two-step verification is switched off and the environment
+         *     allows it: local and test environments only. In production, and where the environment cannot
+         *     be determined (treated as production), the setting has no effect. `change_password` comes
+         *     first when it is due. The ticket can call nothing but that step; its lifetime is set by the
+         *     server and given in `ticket_expires_at`.
          *     Not decided by BR-ID-43 and not fixed here: how the initial password is handed out beyond
          *     the rule itself. The initial password comes from POST /admin/v1/admins; a lost
          *     authenticator is reset by a super admin with POST /admin/v1/admins/{admin_id}/totp/reset.
@@ -3037,8 +3200,10 @@ export interface paths {
          *     The new password must differ from the initial one, which stops working once replaced; a
          *     new password that is rejected is 20001 with `data.fields=[new_password]` and the ticket
          *     stays usable. Password composition rules are not fixed by BR-ID-43 and are left to the
-         *     admin module task. Success consumes the ticket and returns the next step (`bind_totp` for a
-         *     new account) with a new ticket; no admin_token is issued before the binding is done.
+         *     admin module task. Success consumes the ticket and returns the next step with a new ticket,
+         *     never an admin_token: `bind_totp` for a new account, or `session` when two-step verification
+         *     is off for the account (see POST /admin/v1/auth/login), which is then exchanged with POST
+         *     /admin/v1/auth/session.
          *     A ticket that is expired, already used, invalid or issued for another step is 10001 with
          *     `data.reason=login_ticket_expired` (back to the first step). A locked account is 10009.
          */
@@ -3130,6 +3295,34 @@ export interface paths {
          *     account still gets 10009 first.
          */
         post: operations["adminVerifyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the login ticket for the session when two-step verification is off
+         * @description Takes a `login_ticket` whose `next` was `session` (POST /admin/v1/auth/login or POST
+         *     /admin/v1/auth/password) and issues the admin_token (login complete). No code is asked. The
+         *     server decides again from the account as it is now, not from the ticket: when two-step
+         *     verification is no longer off for the account, or the environment does not allow it, no
+         *     admin_token is issued and the answer is 10001 with `data.reason=login_ticket_expired` (back
+         *     to the first step). A ticket that is expired, already used, invalid or issued for another
+         *     step is the same 10001. A locked account is 10009. Success consumes the ticket and clears
+         *     the consecutive-failure count, as every completed login does; the session starts without a
+         *     second-factor verification, so it opens no sudo window.
+         */
+        post: operations["adminOpenSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3239,7 +3432,9 @@ export interface paths {
          *     administrator start the operation again; it must not assume that the token can still be
          *     used. While one request holds the token, another request with it is 10003. An operation
          *     that needs no step-up ignores a token sent with it. Not fixed by BR-ID-34 and left open
-         *     here: whether wrong step-up codes count towards the login-failure lock.
+         *     here: whether wrong step-up codes count towards the login-failure lock. While the step-up
+         *     is waived for the caller (`step_up_waived` of GET /admin/v1/me/permissions) no operation
+         *     needs a token.
          */
         post: operations["adminStepUp"];
         delete?: never;
@@ -3279,10 +3474,73 @@ export interface paths {
          *     二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
+         *     `totp_unbound` is present, and then true, only while the account has no authenticator
+         *     bound: the authenticator method is not offered (BR-ID-34: only the methods the account has
+         *     enabled).
+         *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
+         *     verification is off for the account and the environment allows it: local and test
+         *     environments only, not production and not where the environment cannot be determined
+         *     (treated as production). With `step_up_waived` the console submits step-up operations
+         *     directly, without asking for a code; the tiers above stay as they are.
          */
         get: operations["adminGetMyPermissions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch off two-step verification for the signed-in account
+         * @description For the signed-in account itself, super admins included (no permission point). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call. No request body.
+         *     Once off, login asks for the password only (`next` session, POST /admin/v1/auth/login) and
+         *     the account's operations marked `x-step-up` run without a token (`step_up_waived` of GET
+         *     /admin/v1/me/permissions). The authenticator binding and the verify phone are kept.
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
+         *     Effects, in one transaction: the setting is off, and every admin_token, login ticket and
+         *     step-up token of the account stops working at once, the caller's own session included — the
+         *     console sends the holder back to the login page. Already off: 200, nothing is written and no
+         *     session ends. Audit: action admin_two_factor_disable. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminDisableMyTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/two-factor/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on two-step verification for the signed-in account
+         * @description For the signed-in account itself, super admins included (no permission point). No step-up:
+         *     it only tightens. No request body. Available in every environment.
+         *     Effects, in one transaction: the setting is on, and every admin_token, login ticket and
+         *     step-up token of the account stops working at once, the caller's own session included. The
+         *     next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login.
+         *     Already on: 200, nothing is written and no session ends. Audit: action
+         *     admin_two_factor_enable. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminEnableMyTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3453,7 +3711,8 @@ export interface paths {
          *     afterwards by the holder through PUT /admin/v1/me/verify-phone, or by a super admin
          *     through PUT /admin/v1/admins/{admin_id}/verify-phone), the authenticator is not bound and
          *     the account is on its initial password, so its first login goes through
-         *     `change_password` and then `bind_totp` (POST /admin/v1/auth/login).
+         *     `change_password` and then `bind_totp`, or `session` when two-step verification has been
+         *     switched off for it (POST /admin/v1/auth/login).
          *     `username` (the login name, cannot be changed later) must differ from every existing
          *     account's, disabled accounts included (BR-ID-43「停用后台账号」: a name is never
          *     given out again); a taken name is 20001 with `data.fields=[username]`. `display_name` is
@@ -3669,11 +3928,80 @@ export interface paths {
          *     Effects, in one transaction: the TOTP secret is discarded and the account is back to
          *     not bound (`totp_bound=false`); every admin_token, login ticket and step-up token of the
          *     account stops working at once; its next login binds a newly generated secret (`next`
-         *     bind_totp after the password, POST /admin/v1/auth/login). Permission points, status,
-         *     password and verify phone are unchanged. Audit: action admin_totp_reset with the reason.
+         *     bind_totp after the password, POST /admin/v1/auth/login), except while two-step verification
+         *     is off for the account (`two_factor_off`): then login asks for the password only and the
+         *     binding follows once it is switched on again. Permission points, status, password, verify
+         *     phone and the two-step verification setting are unchanged. Audit: action admin_totp_reset with the reason.
          *     The response is the account as it is now. No Idempotency-Key (04 §6.6).
          */
         post: operations["adminResetAdminTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admins/{admin_id}/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch off two-step verification for another admin account (super admin, reason)
+         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call.
+         *     `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+         *     `admin_id` is 20001 with `data.fields=[admin_id]`.
+         *     Target: any other account, another super admin included, disabled accounts as well. The
+         *     caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+         *     POST /admin/v1/me/two-factor/disable).
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
+         *     Effects, in one transaction: the setting is off (`two_factor_off=true`), and every
+         *     admin_token, login ticket and step-up token of the account stops working at once; its next
+         *     login asks for the password only (an initial password is still changed first). The
+         *     authenticator binding, permission points, status,
+         *     password and verify phone are unchanged. Already off: 200 with the account as it is, nothing
+         *     is written and no session ends. Audit: action admin_two_factor_disable with the reason. The
+         *     response is the account as it is now. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminDisableAdminTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admins/{admin_id}/two-factor/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on two-step verification for another admin account (super admin, reason)
+         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). No step-up:
+         *     it only tightens. Available in every environment.
+         *     `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+         *     `admin_id` is 20001 with `data.fields=[admin_id]`.
+         *     Target: any other account, another super admin included, disabled accounts as well. The
+         *     caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+         *     POST /admin/v1/me/two-factor/enable).
+         *     Effects, in one transaction: the setting is on (`two_factor_off` is no longer returned), and
+         *     every admin_token, login ticket and step-up token of the account stops working at once; its
+         *     next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login
+         *     (an initial password is changed first). Everything else is unchanged. Already on: 200 with
+         *     the account as it is, nothing is written and no session ends. Audit: action
+         *     admin_two_factor_enable with the reason. The response is the account as it is now. No
+         *     Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminEnableAdminTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5254,8 +5582,9 @@ export interface paths {
          *     account without `order.view`, which came in through `user.lookup` with `user_id` (a super
          *     admin holds every point and is not such an account), `last_hold_note`,
          *     `commission_rate_bp` and `commission_split.reserve_bp` are null. The amounts, the statuses,
-         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, and
-         *     the shape of the response does not change. An account holding `order.view` is not affected.
+         *     the `hold_reason` enum, the beneficiaries' shares and every other field are as usual, except
+         *     that the optional `pid` and `union_user_param` are left out (B1-08zzp). An account holding
+         *     `order.view` is not affected.
          */
         get: operations["adminGetOrder"];
         put?: never;
@@ -5302,7 +5631,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminHoldOrder"];
         delete?: never;
@@ -5344,7 +5673,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminUnholdOrder"];
         delete?: never;
@@ -5392,7 +5721,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminSetOrderReasonSub"];
         delete?: never;
@@ -5440,7 +5769,7 @@ export interface paths {
          *     Fields blanked by permission (BR-TEXT-08 internal note; D10-1042, D10-1048): the order
          *     detail in the response is blanked as on GET /admin/v1/orders/{order_id}. For an account
          *     without `order.view`, `last_hold_note`, `commission_rate_bp` and
-         *     `commission_split.reserve_bp` are null; the shape of the response does not change.
+         *     `commission_split.reserve_bp` are null, and `pid` and `union_user_param` are left out.
          */
         post: operations["adminReassignOrder"];
         delete?: never;
@@ -6585,6 +6914,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/image-assets/{purpose}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an operations picture or icon
+         * @description Permission point `content.page`, no step-up (BR-TEXT-28 细则「权限与日志」); the permission is
+         *     checked before `purpose` and the body.
+         *     `multipart/form-data` with one part `file`. The server checks the file for the `purpose` in
+         *     the path and stores it in the OSS media bucket under its content SHA-256: the same content
+         *     uploaded again returns the same `url`. The upload changes no page version; the console
+         *     writes `url` into the page draft. Each upload writes one audit record.
+         *     `purpose=page_image` (banners and other operations pictures): PNG or JPEG, at most 1000000
+         *     bytes, both sides 1 to 4096 px. `purpose=page_icon` (icon grid and 「我的 · 更多服务」 icons,
+         *     BR-TEXT-30 细则「图标」): at most 102400 bytes, a PNG of exactly 120 × 120 px or an SVG. An
+         *     SVG is cleaned as in adminUploadPlatformIcon; `sha256`, `bytes` and `url` are those of the
+         *     cleaned file, and `width` and `height` are left out. The type is judged by the file content,
+         *     never by its name or declared type. Rejections are 20001 with `data.fields=[file]`
+         *     (`[purpose]` for another purpose) and, for a file that was read, an admin-only `data.reason`
+         *     (shown next to the field with admin text, not in the user dictionary): `format` (a type the
+         *     purpose does not take, or a file that cannot be parsed), `too_large` (above the size limit),
+         *     `dimensions` (sides outside the purpose's range) and `svg_unconvertible` (style sheet,
+         *     external reference or conversion limit hit, as `icon_svg_unconvertible` there). A request
+         *     body above the global limit stays 413 with `data.fields=[body]`.
+         */
+        post: operations["adminUploadImageAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/pages/{page_key}": {
         parameters: {
             query?: never;
@@ -7312,6 +7678,62 @@ export interface paths {
         patch: operations["adminUpdatePoolItem"];
         trace?: never;
     };
+    "/admin/v1/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Campaigns of the marketing calendar
+         * @description Permission point `content.page`. Collected and hand-entered campaigns, hidden ones included,
+         *     newest start_at first, page by page.
+         */
+        get: operations["adminListCampaigns"];
+        put?: never;
+        /**
+         * Enter a campaign by hand
+         * @description Permission point `content.page`. For platforms whose union has no campaign list (唯品会, 美团 and
+         *     others): shown in the calendar, never enterable (no venue address is taken here). `campaign_id` is
+         *     a client-generated UUIDv7 reused on every retry of the same create; an id that already exists →
+         *     20902 with data.resource=campaign and nothing is written. end_at not later than start_at, a
+         *     cover_url that is not https, or a text hitting the forbidden-word list → 20001 with data.fields.
+         *     Written to the audit log in the same transaction (action campaign_create).
+         */
+        post: operations["adminCreateCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/campaigns/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit, hide or show a campaign
+         * @description Permission point `content.page`. Target-value semantics: each field sent is set to the value
+         *     given, fields left out keep theirs; an empty body → 20001 data.fields=[body]. On a collected
+         *     campaign (source=api) start_at, end_at and cover_url follow the union and are refused → 20001
+         *     with data.fields. Title, summary, rules and hidden set here are kept: the next collection does not
+         *     overwrite them. The resulting texts are checked as on create (showing a campaign hidden for its
+         *     text again therefore needs a new text). Unknown campaign → 30701. Written to the audit log in the
+         *     same transaction (action campaign_update, before and after).
+         */
+        patch: operations["adminUpdateCampaign"];
+        trace?: never;
+    };
     "/admin/v1/articles": {
         parameters: {
             query?: never;
@@ -7657,8 +8079,8 @@ export interface paths {
          *       (SMS may be turned on or off) and `sms_fixed` (SMS is always on and only its registration
          *       may be replaced: `SMS_CODE`, `UNION_AUTH_EXPIRING`, `UNION_AUTH_EXPIRED`,
          *       `DATA_COPY_CODE`). Codes 08 sends as inbox messages only (the three codes of BR-TEXT-23,
-         *       `BALANCE_ADJUSTED`, and `BALANCE_CORRECTED` by owner decision D10-2092 pending its
-         *       write-back to 08) have both switches false; codes outside the
+         *       `BALANCE_ADJUSTED`, `CAMPAIGN_STARTING` of BR-WATCH-22, and `BALANCE_CORRECTED` by owner
+         *       decision D10-2092 pending its write-back to 08) have both switches false; codes outside the
          *       service category never get SMS (subscription codes, BR-WATCH-15; marketing SMS is P1);
          *       codes without inbox (`SMS_CODE`, the station-owner alerts) cannot get push either.
          *       `sms_billing_confirm` is true for a service code whose default channels have no SMS:
@@ -7941,6 +8363,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/notify-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Send log of inbox messages, pushes and template SMS, newest first
+         * @description The send log (app.notify_logs; 01 F-ADM-15, F-MSG-05; retention BR-ID-30): one row per
+         *     message and channel. Verification code SMS are not in it, and a template whose push is
+         *     closed in the console writes no push row (BR-TEXT-20 细则「短信渠道登记与后台渠道开关」).
+         *     Permission point `notify.channels`, read only, no step-up; lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. Reading does not write an audit record.
+         *     Lists only the console's app rows; rows of other apps never appear.
+         *     Rows are sorted by `created_at` descending, then by `id` descending.
+         *     `from` (inclusive) and `to` (exclusive) are required and bound `created_at`, ISO 8601 times
+         *     with offset (04 §5). `from` not earlier than `to` (equal included), or a window longer than
+         *     31 days, is 20001 with `data.fields=[from, to]`. The other filters are optional and combine
+         *     with AND: `user_id` (a value that is not UUID-shaped is 20001 with `data.fields=[user_id]`),
+         *     `code`, `channel` and `status`; one that names nothing is an empty page.
+         *     Pages with `page` (a page past the last one is `items=[]`) and `page_size` ≤ 200 (above
+         *     200 is 20001, as AdminPageSize); `total` counts all rows matching the filters.
+         *     `status=success` of push and sms means the provider accepted the message (for an SMS alert
+         *     also that its answer was unclear and it is not sent again), never that it was delivered.
+         *     The items carry no dedupe key, provider receipt id, message text or phone number.
+         */
+        get: operations["adminListNotifyLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/app-versions": {
         parameters: {
             query?: never;
@@ -8141,9 +8599,10 @@ export interface paths {
          *     saves a new draft, so a retry after a timeout may leave one more draft and move
          *     `version_no` on; the extra draft can be removed with DELETE
          *     /admin/v1/commission-rules/{rule_version_id} (adminDeleteCommissionRuleDraft). No money
-         *     moves on saving a draft. Saves a new draft (BR-CALC-22): `effective_from` (+08:00,
-         *     required, BR-CALC-11), `base_version_id` (the published version the draft is drafted on,
-         *     normally the latest; null while the app has no published version), `indirect_enabled`,
+         *     moves on saving a draft. Saves a new draft (BR-CALC-22): `effective_from` (+08:00, or null
+         *     for “takes effect on publishing”; the key is required, BR-CALC-11), `base_version_id`
+         *     (the published version the draft is drafted on, normally the latest; null while the app
+         *     has no published version), `indirect_enabled`,
          *     the rule rows `rules`,
          *     the reserve rows `reserves` and an optional `note` (at most 40 characters; longer → 20001
          *     with `data.fields=[note]`). The server assigns `version_no` (increasing within the app,
@@ -8240,7 +8699,8 @@ export interface paths {
          *     ratio 0–8000; per platform and order type the highest own + direct + indirect ratio plus
          *     the activity bonus at most 8000, indirect ratios counted 0 when `indirect_enabled` is
          *     false) and BR-CALC-11 (effective_from at or after now and later than every published,
-         *     unrevoked version's). Answers 200 with `valid` and every problem found; a problem is not
+         *     unrevoked version's; a draft whose effective_from is null is judged with the first whole
+         *     second not before now). Answers 200 with `valid` and every problem found; a problem is not
          *     an error. Each problem has its `code` (one of the fifteen service checks) and, where it
          *     applies, `platform`, `level` and `order_type`; no free-text detail. Validating does not
          *     change the draft's status and does not store any draft content; it writes one audit
@@ -8354,12 +8814,18 @@ export interface paths {
          *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` (draft again
          *     on the new version and run a new trial, BR-CALC-22); every check of GET …/validation, with `effective_from` at or after the
          *     publishing moment and later than every published, unrevoked version's (BR-CALC-11),
-         *     otherwise 20001 with `data.reason=commission_rule_invalid`; a version that is no longer a
-         *     draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
+         *     otherwise 20001 with `data.reason=commission_rule_invalid` — also for a draft whose
+         *     `effective_from` is null when the second it would get is not later than such a version's
+         *     (one published but not yet in effect, or one published within the same second): it is
+         *     refused, never moved on; a version that is no longer a draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
          *     cannot be computed → 50001.
          *
          *     Publishing sets `status` to published, records the account as `publisher_id` (it may be
          *     the drafter; recorded only, not checked) and `published_at`, and writes an audit record.
+         *     A draft whose `effective_from` is null takes effect on publishing: in the same transaction
+         *     the server sets `effective_from` to the first whole second not before the publishing
+         *     moment (never rounded down), and it is not changed afterwards; a draft that names a time
+         *     keeps it (BR-CALC-11, BR-CALC-22).
          *     The version takes effect at `effective_from` (which may equal the publishing moment) for
          *     orders paid from then on; snapshots already written are not changed (BR-CALC-11). A
          *     published version is never edited; a rollback is a new version. The response is the
@@ -13189,6 +13655,18 @@ export interface components {
             reason_sub?: components["schemas"]["OrderReasonSub"] | null;
             est_rebate_fen: components["schemas"]["NullableFen"];
             /**
+             * Format: int64
+             * @description 实返 / 推广收益 (BR-TEXT-02), the same figure as OrderDetail.actual_fen; absent while the
+             *     order is not credited. Optional: added to an existing /v1 shape (contracts/README rule 8).
+             */
+            actual_fen?: number;
+            /**
+             * Format: int64
+             * @description Clawed back so far (BR-TEXT-02), the same figure as OrderDetail.clawback_fen; absent
+             *     when nothing was clawed back. Optional, as actual_fen.
+             */
+            clawback_fen?: number;
+            /**
              * Format: date-time
              * @description Payment time (the final payment of a pre-sale order); null for a pre-sale order still in
              *     DEPOSIT_PAID (BR-ATTR-25 keeps paid_at for the final payment).
@@ -14294,6 +14772,186 @@ export interface components {
             help_section?: components["schemas"]["ArticleHelpSection"];
             /** @description Value of this version row; present only when category is help and the row has one set; absent otherwise (never null). */
             faq_rank?: components["schemas"]["ArticleFaqRank"];
+        };
+        /**
+         * @description Where a campaign stands on the server clock (contracts/enums/ops.yaml campaign_phase).
+         * @enum {string}
+         */
+        CampaignPhase: "upcoming" | "ongoing" | "ended";
+        /**
+         * @description Where a campaign record comes from (contracts/enums/ops.yaml campaign_source).
+         * @enum {string}
+         */
+        CampaignSource: "api" | "manual";
+        /**
+         * @description Why a campaign is not shown (contracts/enums/ops.yaml campaign_hidden_reason).
+         * @enum {string}
+         */
+        CampaignHiddenReason: "text_blocked" | "admin";
+        Campaign: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+            summary: string | null;
+            rules: string | null;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            phase: components["schemas"]["CampaignPhase"];
+            /** @description Whether POST /v1/campaigns/{campaign_id}/open can be offered now; false = show only. */
+            openable: boolean;
+        };
+        CampaignCalendarPlatform: {
+            platform: components["schemas"]["PlatformCode"];
+            /** Format: int32 */
+            count: number;
+        };
+        CampaignCalendarDay: {
+            /** Format: date */
+            date: string;
+            /** Format: int32 */
+            total: number;
+            platforms: components["schemas"]["CampaignCalendarPlatform"][];
+        };
+        CampaignCalendar: {
+            days: components["schemas"]["CampaignCalendarDay"][];
+        };
+        CampaignCalendarResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignCalendar"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignList: {
+            items: components["schemas"]["Campaign"][];
+            next_cursor: string | null;
+        };
+        CampaignListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /** @description A venue without dates (BR-WATCH-22); its id never changes. */
+        CampaignVenue: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+        };
+        CampaignVenueList: {
+            items: components["schemas"]["CampaignVenue"][];
+        };
+        CampaignVenueListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignVenueList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignOpenRequest: {
+            /** @description Default unknown; H5 always sends unknown (BR-ATTR-27 ①). */
+            installed?: components["schemas"]["InstalledState"];
+        };
+        CampaignOpenResult: {
+            jump: components["schemas"]["JumpPlan"];
+        };
+        CampaignOpenResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignOpenResult"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignReminder: {
+            campaign_id: components["schemas"]["Id"];
+            /** Format: date-time */
+            remind_at: string;
+        };
+        CampaignReminderResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignReminder"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        CampaignReminderItem: {
+            /** Format: date-time */
+            remind_at: string;
+            campaign: components["schemas"]["Campaign"];
+        };
+        CampaignReminderList: {
+            items: components["schemas"]["CampaignReminderItem"][];
+        };
+        CampaignReminderListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["CampaignReminderList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaign: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            source: components["schemas"]["CampaignSource"];
+            title: string;
+            summary: string | null;
+            rules: string | null;
+            /** Format: uri */
+            cover_url: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            /** @description Whether a venue the union can convert is known; hand-entered campaigns have none. */
+            has_venue: boolean;
+            hidden_reason: components["schemas"]["CampaignHiddenReason"] | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCampaignResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCampaign"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaignList: {
+            items: components["schemas"]["AdminCampaign"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        AdminCampaignListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCampaignList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCampaignCreateRequest: {
+            campaign_id: components["schemas"]["Id"];
+            platform: components["schemas"]["PlatformCode"];
+            title: string;
+            summary?: string | null;
+            rules?: string | null;
+            /** Format: uri */
+            cover_url?: string | null;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+        };
+        AdminCampaignUpdateRequest: {
+            title?: string;
+            summary?: string | null;
+            rules?: string | null;
+            /** Format: uri */
+            cover_url?: string | null;
+            /** Format: date-time */
+            start_at?: string;
+            /** Format: date-time */
+            end_at?: string;
+            hidden?: boolean;
         };
         /** @description An article with every version row. */
         AdminArticle: {
@@ -16460,10 +17118,10 @@ export interface components {
             code: components["schemas"]["AdminTotpCode"];
         };
         /**
-         * @description Next login step (enum admin_login_step).
+         * @description Next login step (enum admin_login_step); session = no further step, exchange the ticket with POST /admin/v1/auth/session.
          * @enum {string}
          */
-        AdminLoginStep: "totp" | "change_password" | "bind_totp";
+        AdminLoginStep: "totp" | "change_password" | "bind_totp" | "session";
         AdminLoginStepData: {
             next: components["schemas"]["AdminLoginStep"];
             login_ticket: components["schemas"]["AdminLoginTicket"];
@@ -16571,6 +17229,21 @@ export interface components {
             verify_phone_masked: string | null;
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
+            /**
+             * @description Sent only as true, while the account has no authenticator bound; the totp method of POST /admin/v1/auth/step-up is then unavailable (BR-ID-34). Absent = bound.
+             * @enum {boolean}
+             */
+            totp_unbound?: true;
+            /**
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
+             * @enum {boolean}
+             */
+            two_factor_off?: true;
+            /**
+             * @description Sent only as true, while the server runs this account's sudo and strict operations without a step-up token (two-step verification off, local and test environments only; production, or an environment that cannot be determined, never sends it); absent = 10003 is answered as usual.
+             * @enum {boolean}
+             */
+            step_up_waived?: true;
         };
         AdminMeResponse: {
             code: components["schemas"]["SuccessCode"];
@@ -16683,8 +17356,13 @@ export interface components {
             display_name?: string;
             is_super: boolean;
             status: components["schemas"]["AdminAccountStatus"];
-            /** @description false = the next login goes through the first binding. */
+            /** @description false = the next login goes through the first binding, unless two_factor_off is true. */
             totp_bound: boolean;
+            /**
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
+             * @enum {boolean}
+             */
+            two_factor_off?: true;
             verify_phone_masked: string | null;
             /**
              * Format: date-time
@@ -16698,7 +17376,8 @@ export interface components {
             /**
              * @description CAS value of the account (plus 1 on every change made through the /admin/v1/admins
              *     operations: status, display name, permission points, authenticator reset, initial
-             *     password regeneration, verify phone); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
+             *     password regeneration, verify phone, two-step verification — the last one also through
+             *     /admin/v1/me/two-factor); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
              *     expected_row_version. Returned by the reads (adminListAdmins, adminGetAdmin) and the
              *     writes (B1-34h, B1-34k).
              */
@@ -17401,6 +18080,37 @@ export interface components {
             data: components["schemas"]["AdminPopupAssetLottie"] | components["schemas"]["AdminPopupAssetImage"];
             trace_id: components["schemas"]["TraceId"];
         };
+        /** @description multipart/form-data body of an operations picture upload; one part `file`. */
+        AdminImageAssetUploadRequest: {
+            /** @description The file as uploaded. */
+            file: string;
+        };
+        /** @description A stored operations picture; `width` and `height` are left out for an SVG. */
+        AdminImageAsset: {
+            url: components["schemas"]["AdminPopupAssetUrl"];
+            sha256: components["schemas"]["AdminPopupAssetSha256"];
+            /**
+             * Format: int32
+             * @description Size of the stored file.
+             */
+            bytes: number;
+            /**
+             * Format: int32
+             * @description Width in pixels.
+             */
+            width?: number;
+            /**
+             * Format: int32
+             * @description Height in pixels.
+             */
+            height?: number;
+        };
+        AdminImageAssetUploadResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminImageAsset"];
+            trace_id: components["schemas"]["TraceId"];
+        };
         AdminPageConfigDraftRequest: {
             /** @description The whole page; section shape contracts/home-schema.json `$defs/section`. */
             sections: {
@@ -17620,8 +18330,10 @@ export interface components {
              * Format: date-time
              * @description When the version takes effect (+08:00, BR-CALC-11): orders paid at or after it (to the
              *     second) are split with it, until a later published, unrevoked version takes effect.
+             *     Null only for a draft that takes effect on publishing (BR-CALC-22); a published or
+             *     revoked version always has a value.
              */
-            effective_from: string;
+            effective_from: string | null;
             /**
              * @description The published version the draft was drafted on (BR-CALC-22); null when the app had no
              *     published version then (and for the system seed version). Saving checks only that it
@@ -17642,6 +18354,12 @@ export interface components {
              *     (BR-CALC-22: recorded only, not checked).
              */
             publisher_id: string | null;
+            /**
+             * @description Name of the `publisher_id` account to show (display_name, else the username); null
+             *     when there is no publisher or the account is deleted. Only the list and the detail
+             *     return it; the answers to saving, publishing and revoking leave it out.
+             */
+            publisher_name?: string | null;
             /**
              * Format: date-time
              * @description When the draft was saved (+08:00); the list is ordered by it, newest first.
@@ -17710,8 +18428,10 @@ export interface components {
              * Format: date-time
              * @description When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at
              *     or after the publishing moment and later than every published, unrevoked version's.
+             *     Null: it takes effect on publishing — the server sets the first whole second not
+             *     before the publishing moment when the draft is published (BR-CALC-22).
              */
-            effective_from: string;
+            effective_from: string | null;
             /**
              * @description The latest published version the draft is drafted on (BR-CALC-22); null while the app
              *     has no published version. Saving checks only that it is a valid published version
@@ -18522,6 +19242,69 @@ export interface components {
             code: components["schemas"]["SuccessCode"];
             msg: string;
             data: components["schemas"]["AdminNotifySmsResult"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /**
+         * @description One send log row (app.notify_logs). No dedupe key, provider receipt id, message text or
+         *     phone number.
+         */
+        AdminNotifyLogListItem: {
+            id: components["schemas"]["Id"];
+            /** @description The recipient; null for an SMS alert to the station owner. */
+            user_id: string | null;
+            code: components["schemas"]["AdminNotifyTemplateCode"];
+            /**
+             * @description inbox / push / sms.
+             * @enum {string}
+             */
+            channel: "inbox" | "push" | "sms";
+            /**
+             * @description The stored status. success = written (inbox) or accepted by the provider (push, sms),
+             *     not delivered.
+             * @enum {string}
+             */
+            status: "queued" | "success" | "failed" | "suppressed";
+            /**
+             * @description The send was started and its result is not known (yet): a queued push already claimed, or
+             *     a failed SMS without a concluded attempt. Such a row shows as unconfirmed, not as its
+             *     status.
+             */
+            unconfirmed: boolean;
+            /**
+             * @description Why it was not sent (the user turned this kind of push off); null unless status=suppressed.
+             * @enum {string|null}
+             */
+            suppress_reason: "push_disabled" | null;
+            /**
+             * Format: date-time
+             * @description When it was due to be sent.
+             */
+            planned_at: string;
+            /**
+             * Format: date-time
+             * @description The stored time it was written or accepted, returned as is: always set for success, null
+             *     for queued and suppressed. A failed row may carry one.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the row was written.
+             */
+            created_at: string;
+        };
+        AdminNotifyLogPage: {
+            items: components["schemas"]["AdminNotifyLogListItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int32 */
+            total: number;
+        };
+        AdminNotifyLogPageResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminNotifyLogPage"];
             trace_id: components["schemas"]["TraceId"];
         };
         AdminDictSaveRequest: {
@@ -20202,6 +20985,27 @@ export interface components {
              * @description Union commission rate in basis points; null when the union gave none, and on GET /admin/v1/orders/{order_id} for an account without order.view (D10-1048).
              */
             commission_rate_bp: number | null;
+            /** @description The union's shop id (orders.shop_id); absent when the union gave none (B1-08zzp). */
+            shop_id?: string;
+            /** @description The shop's name as the union reported it (orders.shop_name); absent when it gave none (B1-08zzp). */
+            shop_name?: string;
+            /**
+             * @description The promotion slot the order came through (orders.pid). Absent when unknown, and in
+             *     every response with this detail for an account without order.view (B1-08zzp).
+             */
+            pid?: string;
+            /**
+             * @description The user identifier the union reported with the order, as stored: Pinduoduo
+             *     orders.custom_params, JD orders.sub_union_id, Taobao orders.relation_id. What the
+             *     attribution read, for checking an order without a user. Absent when none was reported,
+             *     and in every response with this detail for an account without order.view (B1-08zzp).
+             */
+            union_user_param?: string;
+            /**
+             * Format: int64
+             * @description The union's service fee of this order (orders.service_fee_fen), already deducted from est_commission_fen; absent when the union gave none (B1-08zzp).
+             */
+            service_fee_fen?: number;
             /**
              * Format: int32
              * @description CAS value of the order row (orders.row_version); the expected_row_version of hold and unhold.
@@ -23870,6 +24674,20 @@ export interface components {
             };
         };
         /**
+         * @description This environment does not support switching two-step verification off (production, or an
+         *     environment that cannot be determined, which is treated as production) → 50301 without data;
+         *     nothing changes and a retry does not help. Other server errors as ServerError.
+         */
+        AdminTwoFactorDisableUnavailable: {
+            headers: {
+                "X-Trace-Id": components["headers"]["TraceId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /**
          * @description The test SMS of an admin SMS registration was not accepted by the SMS provider (D10-335 ③): rejected (including a
          *     wrong signature or template CODE) or provider error → 50301; timeout or unknown outcome → 50401. The pending
          *     registration is saved with test.status=failed and the active registration stays in force; other server errors
@@ -24159,6 +24977,8 @@ export interface components {
         PageKeyPath: string;
         /** @description Version of the page, counted per page from 1. */
         PageVersionPath: number;
+        /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+        CampaignIdPath: components["schemas"]["Id"];
         /**
          * @description Article id, a lowercase canonical UUID (04 §6.2 articles); any other spelling, or an id that
          *     does not exist → 30701.
@@ -24225,6 +25045,11 @@ export interface components {
          *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
          *     20001; that is why the header is optional). Only on admin console operations; app
          *     operations use StepUpToken.
+         *     Waived: while two-step verification is off for the calling account and the environment
+         *     allows it (local and test environments only, not production and not where the environment
+         *     cannot be determined, which is treated as production; `step_up_waived` of GET
+         *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+         *     answer 10003 for want of a token, whatever the operation's own description says.
          *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
          *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
          *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -30791,6 +31616,449 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    getCampaignCalendar: {
+        parameters: {
+            query: {
+                /** @description First day (+08:00), included. */
+                date_from: string;
+                /** @description Last day (+08:00), included. */
+                date_to: string;
+            };
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per day, ascending. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "days": [
+                     *           {
+                     *             "date": "2026-12-28",
+                     *             "total": 2,
+                     *             "platforms": [
+                     *               {
+                     *                 "platform": "jd",
+                     *                 "count": 1
+                     *               },
+                     *               {
+                     *                 "platform": "taobao",
+                     *                 "count": 1
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignCalendarResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaigns: {
+        parameters: {
+            query: {
+                /** @description The day (+08:00). */
+                date: string;
+                /** @description Only this platform. */
+                platform?: components["schemas"]["PlatformCode"];
+                /** @description Opaque cursor from `next_cursor`; absent for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size, at most 50 (04 §5). */
+                limit?: components["parameters"]["Limit"];
+            };
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of campaigns. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *             "platform": "jd",
+                     *             "title": "年货节主会场",
+                     *             "summary": "跨店满减，部分商品可叠加优惠券",
+                     *             "rules": null,
+                     *             "cover_url": "https://img.example.test/c/1.jpg",
+                     *             "start_at": "2026-12-28T20:00:00+08:00",
+                     *             "end_at": "2027-01-05T23:59:59+08:00",
+                     *             "phase": "upcoming",
+                     *             "openable": false
+                     *           }
+                     *         ],
+                     *         "next_cursor": null
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaignVenues: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venues that can be entered now. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "01a2be3d-0605-7501-934f-2a1ac9ca3eb7",
+                     *             "platform": "pdd",
+                     *             "title": "超级补贴"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignVenueListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    openCampaign: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description Unix seconds; |server time − ts| ≤ 300 s (BR-ID-09). */
+                "X-Timestamp": components["parameters"]["Timestamp"];
+                /** @description 32 lowercase hex characters; (device_id, nonce) unique within 600 s (BR-ID-09). */
+                "X-Nonce": components["parameters"]["Nonce"];
+                /**
+                 * @description lowercase_hex(HMAC-SHA256(install_secret, METHOD + "\n" + path with raw query + "\n" + ts
+                 *     + "\n" + nonce + "\n" + lowercase_hex(sha256(raw body)))) (BR-ID-09).
+                 */
+                "X-Sign": components["parameters"]["Sign"];
+                /**
+                 * @description Required on operations marked I (04 §6); missing → 20001. Same key while processing →
+                 *     40901; same key with another body → 20901; a retry after a timeout reuses the key and gets
+                 *     the first result (拍板第二批 TRADE-22). On the four sensitive operations
+                 *     (x-sensitive-operation) a key abandoned through POST /v1/idempotency-keys/abandon → 20903,
+                 *     without comparing the body (04 §5「幂等」).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "installed": "true"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CampaignOpenRequest"];
+            };
+        };
+        responses: {
+            /** @description Jump plan into the venue. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "jump": {
+                     *           "primary": {
+                     *             "type": "universal_link",
+                     *             "value": "https://venue.example.test/c/1001?promo=placeholder"
+                     *           },
+                     *           "fallbacks": [],
+                     *           "expire_at": "2026-12-28T20:15:00+08:00"
+                     *         }
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignOpenResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    listCampaignReminders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every pending reminder. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "remind_at": "2026-12-28T19:50:00+08:00",
+                     *             "campaign": {
+                     *               "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *               "platform": "jd",
+                     *               "title": "年货节主会场",
+                     *               "summary": "跨店满减，部分商品可叠加优惠券",
+                     *               "rules": null,
+                     *               "cover_url": "https://img.example.test/c/1.jpg",
+                     *               "start_at": "2026-12-28T20:00:00+08:00",
+                     *               "end_at": "2027-01-05T23:59:59+08:00",
+                     *               "phase": "upcoming",
+                     *               "openable": false
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignReminderListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    setCampaignReminder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder, new or the one already recorded. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "remind_at": "2026-12-28T19:50:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CampaignReminderResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    removeCampaignReminder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No reminder any more. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     convertLink: {
         parameters: {
             query?: never;
@@ -31438,6 +32706,63 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminOpenSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "login_ticket": "example-login-ticket-session"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminLoginTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_token": "example-admin-token",
+                     *         "expires_at": "2026-10-07T18:00:00+08:00",
+                     *         "idle_timeout_sec": 1800
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminSessionResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not signed in (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminLogout: {
         parameters: {
             query?: never;
@@ -31605,6 +32930,123 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminDisableMyTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Two-step verification is off for the account. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched off (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["AdminTwoFactorDisableUnavailable"];
+        };
+    };
+    adminEnableMyTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Two-step verification is on for the account. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched on (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminSendMyVerifyPhoneCode: {
         parameters: {
             query?: never;
@@ -31679,6 +33121,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32004,6 +33451,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32226,6 +33678,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32331,6 +33788,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32396,6 +33858,178 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description Not reset (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminDisableAdminTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
+            };
+            path: {
+                /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
+                admin_id: components["parameters"]["AdminIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "测试环境联调账号，登录只用密码"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, with two-step verification off. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04",
+                     *         "username": "query.xiaoli",
+                     *         "display_name": "查询小狸",
+                     *         "is_super": false,
+                     *         "status": "active",
+                     *         "totp_bound": true,
+                     *         "two_factor_off": true,
+                     *         "verify_phone_masked": "133****4455",
+                     *         "locked_until": null,
+                     *         "permissions": [
+                     *           "user.lookup",
+                     *           "order.view"
+                     *         ],
+                     *         "created_at": "2026-09-20T09:00:00+08:00",
+                     *         "row_version": 7
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched off (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["AdminTwoFactorDisableUnavailable"];
+        };
+    };
+    adminEnableAdminTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
+                admin_id: components["parameters"]["AdminIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "联调结束，恢复两步验证"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, with two-step verification on. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04",
+                     *         "username": "query.xiaoli",
+                     *         "display_name": "查询小狸",
+                     *         "is_super": false,
+                     *         "status": "active",
+                     *         "totp_bound": true,
+                     *         "verify_phone_masked": "133****4455",
+                     *         "locked_until": null,
+                     *         "permissions": [
+                     *           "user.lookup",
+                     *           "order.view"
+                     *         ],
+                     *         "created_at": "2026-09-20T09:00:00+08:00",
+                     *         "row_version": 8
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched on (codes in contracts/error-codes.yaml). */
             "4XX": {
                 headers: {
                     "X-Trace-Id": components["headers"]["TraceId"];
@@ -32930,6 +34564,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33072,6 +34711,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33643,6 +35287,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33730,6 +35379,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33797,6 +35451,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -36645,6 +38304,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -36805,6 +38469,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37213,6 +38882,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37297,6 +38971,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37391,6 +39070,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37500,6 +39184,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -38204,6 +39893,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPopupAssetUploadResponse"];
+                };
+            };
+            /** @description Request body above the global limit (20001 with data.fields=[body]). */
+            413: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 20001,
+                     *       "msg": "参数错误",
+                     *       "data": {
+                     *         "fields": [
+                     *           "body"
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Rejected (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminUploadImageAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description What the picture is for; another value → 20001 with data.fields=[purpose]. */
+                purpose: "page_image" | "page_icon";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AdminImageAssetUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored file (the same url for the same content). */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminImageAssetUploadResponse"];
                 };
             };
             /** @description Request body above the global limit (20001 with data.fields=[body]). */
@@ -40000,6 +41754,193 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminListCampaigns: {
+        parameters: {
+            query?: {
+                /** @description Only this platform. */
+                platform?: components["schemas"]["PlatformCode"];
+                /** @description Only this source. */
+                source?: components["schemas"]["CampaignSource"];
+                /** @description Only hidden (true) or only shown (false) campaigns. */
+                hidden?: boolean;
+                /** @description Page number of an admin list, from 1 (04 §5 后台分页). */
+                page?: components["parameters"]["AdminPage"];
+                /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
+                page_size?: components["parameters"]["AdminPageSize"];
+            };
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of campaigns. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *             "platform": "vip",
+                     *             "source": "manual",
+                     *             "title": "唯品会年终特卖",
+                     *             "summary": null,
+                     *             "rules": null,
+                     *             "cover_url": null,
+                     *             "start_at": "2026-12-28T10:00:00+08:00",
+                     *             "end_at": "2026-12-31T23:59:59+08:00",
+                     *             "has_venue": false,
+                     *             "hidden_reason": null,
+                     *             "updated_at": "2026-12-27T10:00:00+08:00"
+                     *           }
+                     *         ],
+                     *         "page": 1,
+                     *         "page_size": 20,
+                     *         "total": 1
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminCreateCampaign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                 *       "platform": "vip",
+                 *       "title": "唯品会年终特卖",
+                 *       "start_at": "2026-12-28T10:00:00+08:00",
+                 *       "end_at": "2026-12-31T23:59:59+08:00"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCampaignCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The new campaign. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "platform": "vip",
+                     *         "source": "manual",
+                     *         "title": "唯品会年终特卖",
+                     *         "summary": null,
+                     *         "rules": null,
+                     *         "cover_url": null,
+                     *         "start_at": "2026-12-28T10:00:00+08:00",
+                     *         "end_at": "2026-12-31T23:59:59+08:00",
+                     *         "has_venue": false,
+                     *         "hidden_reason": null,
+                     *         "updated_at": "2026-12-27T10:00:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminUpdateCampaign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description The campaign's id; a UUID names the same campaign in either letter case. */
+                campaign_id: components["parameters"]["CampaignIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "hidden": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCampaignUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The campaign as it is now. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "campaign_id": "0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01",
+                     *         "platform": "vip",
+                     *         "source": "manual",
+                     *         "title": "唯品会年终特卖",
+                     *         "summary": null,
+                     *         "rules": null,
+                     *         "cover_url": null,
+                     *         "start_at": "2026-12-28T10:00:00+08:00",
+                     *         "end_at": "2026-12-31T23:59:59+08:00",
+                     *         "has_venue": false,
+                     *         "hidden_reason": null,
+                     *         "updated_at": "2026-12-27T10:00:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCampaignResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminListArticles: {
         parameters: {
             query?: {
@@ -41530,6 +43471,97 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminListNotifyLogs: {
+        parameters: {
+            query: {
+                /** @description Page number of an admin list, from 1 (04 §5 后台分页). */
+                page?: components["parameters"]["AdminPage"];
+                /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
+                page_size?: components["parameters"]["AdminPageSize"];
+                /** @description Earliest created_at, inclusive (ISO 8601 with offset). */
+                from: string;
+                /** @description Latest created_at, exclusive (ISO 8601 with offset); at most 31 days after from. */
+                to: string;
+                /** @description Only rows sent to this user (station-owner alerts, which have no user, never match). */
+                user_id?: components["schemas"]["Id"];
+                /** @description Only rows of this template code. */
+                code?: components["schemas"]["AdminNotifyTemplateCode"];
+                /** @description Only rows of this channel. */
+                channel?: "inbox" | "push" | "sms";
+                /** @description Only rows in this stored status (`unconfirmed` is not a status; see the item). */
+                status?: "queued" | "success" | "failed" | "suppressed";
+            };
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of send log rows, newest first. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a02",
+                     *             "user_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c04",
+                     *             "code": "WD_SUCCESS",
+                     *             "channel": "push",
+                     *             "status": "suppressed",
+                     *             "unconfirmed": false,
+                     *             "suppress_reason": "push_disabled",
+                     *             "planned_at": "2026-12-28T10:20:00+08:00",
+                     *             "sent_at": null,
+                     *             "created_at": "2026-12-28T10:20:00+08:00"
+                     *           },
+                     *           {
+                     *             "id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7a01",
+                     *             "user_id": null,
+                     *             "code": "UNION_AUTH_EXPIRING",
+                     *             "channel": "sms",
+                     *             "status": "success",
+                     *             "unconfirmed": false,
+                     *             "suppress_reason": null,
+                     *             "planned_at": "2026-12-28T09:00:00+08:00",
+                     *             "sent_at": "2026-12-28T09:00:02+08:00",
+                     *             "created_at": "2026-12-28T09:00:00+08:00"
+                     *           }
+                     *         ],
+                     *         "page": 1,
+                     *         "page_size": 20,
+                     *         "total": 2
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminNotifyLogPageResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not available (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminListAppVersions: {
         parameters: {
             query?: never;
@@ -42027,6 +44059,7 @@ export interface operations {
                      *             "indirect_enabled": false,
                      *             "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
                      *             "publisher_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *             "publisher_name": "运营小林",
                      *             "created_at": "2026-11-30T15:00:00+08:00",
                      *             "published_at": "2026-11-30T16:00:00+08:00",
                      *             "revoked_at": null,
@@ -42940,6 +44973,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44043,6 +46081,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44521,6 +46564,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44712,6 +46760,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44990,6 +47043,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -45693,6 +47751,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -46089,6 +48152,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47330,6 +49398,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47740,6 +49813,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47924,6 +50002,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48099,6 +50182,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48271,6 +50359,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with

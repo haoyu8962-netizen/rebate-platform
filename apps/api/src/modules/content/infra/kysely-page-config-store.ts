@@ -23,6 +23,7 @@ import type {
   PageVersionView,
   PageView,
 } from '../application/page-config-admin.ts';
+import { currentConfigValues } from './invite-reward-guard.ts';
 
 const UNION_HOST_BLOCK = 'external_page.union_host_block';
 
@@ -267,6 +268,8 @@ function writeTx(
         .executeTakeFirst();
       return row === undefined ? undefined : (row.value as unknown);
     },
+
+    configValues: (appId, keys) => currentConfigValues(trx, appId, keys),
 
     async ensurePage(appId, key, at) {
       await app

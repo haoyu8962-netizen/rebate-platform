@@ -65,6 +65,7 @@ import {
   yuanStrToFen,
 } from '@couli/money';
 import { makeUnionOrder } from '../../domain/dto.ts';
+import { orderDisplay } from '../../domain/order-display.ts';
 import {
   chooseServiceFeeBp,
   UnionError,
@@ -430,7 +431,7 @@ export interface TaobaoOrderPageData {
 }
 
 /** The JSON tree of `text`, every number as its literal (TaobaoRawNumber); throws when not JSON. */
-function parseRawJson(text: string): unknown {
+export function parseRawJson(text: string): unknown {
   return JSON.parse(text, (_name: string, value: unknown, context?: ReviverContext) =>
     typeof value === 'number'
       ? new TaobaoRawNumber(typeof context?.source === 'string' ? context.source : String(value))
@@ -1084,6 +1085,8 @@ function mapRow(
     if (settled && settleGross === null) throw new Skip(SETTLE_COMMISSION_FIELD);
     if (settled && settleFen === null) throw new Skip(SETTLE_FEE_FIELD);
   }
+  const itemNum = f.integer('item_num');
+  const totalRateBp = f.bp('total_commission_rate');
   const base = makeUnionOrder({
     platform: 'taobao',
     order_id: tradeId,
@@ -1118,7 +1121,7 @@ function mapRow(
     tk_status: tkStatus,
     refund_tag: f.integer('refund_tag'),
     tk_order_role: f.integer('tk_order_role'),
-    item_num: f.integer('item_num'),
+    item_num: itemNum,
     site_id: f.id('site_id'),
     special_id: f.id('special_id'),
     item_price_fen: f.fen('item_price'),
@@ -1129,6 +1132,14 @@ function mapRow(
     tech_service_pre_fee_fen: techPreFee,
     income_rate_bp: f.bp('income_rate'),
     pub_share_rate_bp: f.bp('pub_share_rate'),
-    total_commission_rate_bp: f.bp('total_commission_rate'),
+    total_commission_rate_bp: totalRateBp,
+    // B1-08zzp：只供展示。
+    display: orderDisplay({
+      title: row.item_title,
+      image_url: row.item_img,
+      shop_name: row.seller_shop_title,
+      quantity: itemNum,
+      commission_rate_bp: totalRateBp,
+    }),
   });
 }

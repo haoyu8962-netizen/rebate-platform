@@ -26,15 +26,11 @@ import {
   type UnionPidService,
   type UnionRegistry,
 } from '../../union/index.ts';
-import {
-  CONVERT_CACHE_TTL_SEC,
-  MAX_CONVERT_CACHE_TTL_SEC,
-  intSetting,
-  isSwitchOn,
-} from '../domain/rules.ts';
+import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
 import {
+  convertEnabled,
   convertOffReasonKey,
   convertPausedData,
   type ConvertPausedData,
@@ -449,6 +445,46 @@ export function createConversionPrecheck(options: IdentityReaders) {
   };
 }
 
+/** B1-38: the identity of one campaign venue's conversion (see createVenueIdentity). */
+export interface VenueIdentityInput {
+  /** The owner the open's authorization judged. */
+  readonly owner: LinkOpenOwnerResult;
+  readonly traceId: string;
+  /** The lk stored on the link this conversion answers for; null: none. */
+  readonly linkCode: string | null;
+  /** The account in use (the Pinduoduo composition); absent: the scene's slot app-wide (jd). */
+  readonly unionAccountId?: string;
+}
+
+/**
+ * B1-38 (BR-ATTR-05, BR-ATTR-29): the jd / pdd identity a campaign venue is converted with — the
+ * very one a product conversion of the same owner carries, never a no_rebate one. Fails paused
+ * (50301) as that conversion does.
+ */
+export function createVenueIdentity(options: IdentityReaders) {
+  const { identityFor } = createIdentityBuilder({
+    config: openScopedConfig(options.config),
+    pids: openScopedPids(options.pids),
+    attrCodes: openScopedAttrCodes(options.attrCodes),
+    logger: options.logger,
+  });
+  return async function venueIdentity(input: VenueIdentityInput): Promise<LinkingUnionIdentity> {
+    const platform = input.owner.link.platform;
+    if (platform !== 'jd' && platform !== 'pdd') {
+      throw paused('linking: platform conversion not available');
+    }
+    const { identity } = await identityFor(
+      input.owner,
+      platform,
+      false,
+      input.traceId,
+      input.unionAccountId,
+      input.linkCode,
+    );
+    return identity;
+  };
+}
+
 // TODO(规划/11 §4.5): 真实转链 — blocked on 推广位 / siteId。
 export function createLinkOpenConversion(options: LinkConversionOptions): LinkConversion {
   const { clock, callerContext, registry, logger } = options;
@@ -506,18 +542,13 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
     return at.toISOString();
   }
 
-  async function switchOn(appId: string, key: string): Promise<boolean> {
-    const value = await config.configValue(appId, key);
-    return isSwitchOn(value?.value);
-  }
-
   async function admit(owner: LinkOpenAdmitted): Promise<void> {
     const { platform, app_id: appId } = owner.link;
     if (platform !== 'jd' && platform !== 'pdd') {
       // TODO(规划/11 §4.5): 淘宝百川打开指令 — blocked on B1-06f。
       throw paused('linking: platform conversion not available');
     }
-    if (!(await switchOn(appId, `convert.enabled.${platform}`))) {
+    if (!(await convertEnabled(config, appId, platform))) {
       throw paused(
         'linking: platform conversion switched off',
         await convertPausedData(config, appId, platform),
@@ -583,21 +614,14 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
       // No retry here: one adapter call per conversion (governance owns retries and circuits).
       throw failedConversion('linking: conversion failed');
     }
-    const expireAt = await jumpExpiry(link.app_id);
-    if (platform === 'pdd') {
-      return buildPddPurchaseJump({
-        client: input.client,
-        installed: input.installed ?? 'unknown',
-        paths: pddPurchasePaths(url, schemaUrl, appSchemeOf(options.apps, platform)),
-        expireAt,
-      });
-    }
-    return buildDefaultLinkJump({
+    return buildPromotionJump({
       platform,
       client: input.client,
       installed: input.installed ?? 'unknown',
-      paths: pathsOf(platform, url, appSchemeOf(options.apps, platform)),
-      expireAt,
+      url,
+      schemaUrl,
+      apps: options.apps,
+      expireAt: await jumpExpiry(link.app_id),
     });
   }
 
@@ -673,6 +697,30 @@ export function buildPddPurchaseJump(input: {
   const h5: Step = { type: 'h5', value: paths.h5 };
   if (paths.scheme === null) return { primary: h5, fallbacks: [], expire_at: expireAt };
   return { primary: { type: 'scheme', value: paths.scheme }, fallbacks: [h5], expire_at: expireAt };
+}
+
+/**
+ * The jump plan of a jd / pdd promotion URL as the union returned it: a product's (the conversion
+ * above) and a campaign venue's (B1-38) alike.
+ */
+export function buildPromotionJump(input: {
+  readonly platform: 'jd' | 'pdd';
+  readonly client: LinkOpenRequoteInput['client'];
+  readonly installed: components['schemas']['InstalledState'];
+  readonly url: string;
+  /** Pinduoduo's schema_url as returned; ignored for jd. */
+  readonly schemaUrl: unknown;
+  readonly apps: LinkOpenApps | undefined;
+  readonly expireAt: string;
+}): LinkOpenJump {
+  const { platform, client, installed, url, expireAt } = input;
+  const scheme = appSchemeOf(input.apps, platform);
+  if (platform === 'pdd') {
+    const paths = pddPurchasePaths(url, input.schemaUrl, scheme);
+    return buildPddPurchaseJump({ client, installed, paths, expireAt });
+  }
+  const paths = pathsOf(platform, url, scheme);
+  return buildDefaultLinkJump({ platform, client, installed, paths, expireAt });
 }
 
 const PRODUCT_KEY = /^(jd|pdd):([0-9]{1,20})$/;

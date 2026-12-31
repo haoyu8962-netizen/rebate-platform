@@ -5,29 +5,34 @@
 // `expected_revision` as last read; one write at a time, and after it the detail is read again so
 // the next write uses the new revision. 20902 → re-read, the editor text is kept, nothing is
 // resent; an unknown result (network, unreadable answer, 5xxxx) is reported and re-read, never
-// resent; 20001 lists `data.fields` path by path; a refusal leaves the dialog open
-// with the reason. All requests go through the data provider.
+// resent; 20001 lists `data.fields` path by path, those in sections also in words; a refusal
+// leaves the dialog open with the reason. All requests go through the data provider.
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Input, Modal, message, theme, type GetRef } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useNavigate } from 'react-router';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { useUnsavedFlag } from '../../components/unsaved/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
+import { useLeaveGuard, useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { CAMPAIGNS_PATH } from '../campaigns/index.ts';
 import { EditorView } from './EditorView.tsx';
 import { HistoryView, type VersionDetailState, type VersionsState } from './HistoryView.tsx';
-import { ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
+import { CancelScheduleModal, ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
 import {
   LIST_PAGE_SIZE,
   LIST_URL,
   VERSIONS_PAGE_SIZE,
   actionUrl,
+  beijingMinute,
   codeOf,
   defaultPageKey,
   fieldsOf,
   pageLabel,
   parseSections,
+  scheduleUrl,
   sectionsText,
   serverMessage,
   summarize,
@@ -38,15 +43,20 @@ import {
   type BlockSummary,
   type PageConfig,
   type PageList,
+  type PageSchedule,
   type PageVersion,
   type PreviewToken,
   type Section,
   type VersionList,
   type VersionSummary,
 } from './model.ts';
+import { SearchWordsView } from './search-words/index.ts';
+import { SLOT_PAGES, positionOf } from './slots/slots.ts';
+import { useSlots } from './slots/useSlots.tsx';
 
 export interface HomeConfigPageProps {
   readonly access: AccessControl;
+  readonly clock?: MarkerClock | undefined;
 }
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -56,11 +66,19 @@ type Dialog =
   | { readonly kind: 'adjust' }
   | { readonly kind: 'full' }
   | { readonly kind: 'stop' }
-  | { readonly kind: 'rollback'; readonly version: number };
+  | { readonly kind: 'rollback'; readonly version: number }
+  | { readonly kind: 'cancelSchedule'; readonly schedule: PageSchedule };
 
 type WriteOp =
   | { readonly kind: 'save'; readonly sections: Section[]; readonly text: string }
-  | { readonly kind: 'publish'; readonly version: number; readonly percent: number }
+  | {
+      readonly kind: 'publish';
+      readonly version: number;
+      readonly percent: number;
+      /** Only for a scheduled publish. */
+      readonly publishAt?: string | undefined;
+    }
+  | { readonly kind: 'cancelSchedule'; readonly version: number }
   | { readonly kind: 'adjust'; readonly version: number; readonly percent: number }
   | { readonly kind: 'rollback'; readonly version: number; readonly stop: boolean }
   | { readonly kind: 'preview'; readonly version: number };
@@ -69,6 +87,8 @@ interface Notice {
   readonly type: 'error' | 'warning' | 'info';
   readonly text: string;
   readonly fields?: readonly string[];
+  /** Where each of `fields` stands, in words. */
+  readonly positions?: Readonly<Record<string, string>>;
   readonly reload?: boolean;
 }
 
@@ -93,9 +113,14 @@ function summaryOf(version: PageVersion | null): VersionSummary | null {
   return summary;
 }
 
-export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
+export function HomeConfigPage({
+  access,
+  clock = CONSOLE_CLOCK,
+}: HomeConfigPageProps): ReactElement {
   const allowed = access.can('content.page');
   const getProvider = useDataProvider();
+  const navigate = useNavigate();
+  const guardLeave = useLeaveGuard();
   const [status, setStatus] = useState<Status>(allowed ? 'loading' : 'forbidden');
   const [pageKeys, setPageKeys] = useState<readonly string[]>([]);
   const [pageKey, setPageKey] = useState('');
@@ -112,10 +137,12 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const [blocksStale, setBlocksStale] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
-  const [view, setView] = useState<'editor' | 'history'>('editor');
+  const [view, setView] = useState<'editor' | 'history' | 'searchWords'>('editor');
   const [versions, setVersions] = useState<VersionsState>(EMPTY_VERSIONS);
   const [detail, setDetail] = useState<VersionDetailState | null>(null);
   const [dialog, setDialog] = useState<Dialog>();
+  /** Paths the last save was refused for, while they still point into the text. */
+  const [refusedPaths, setRefusedPaths] = useState<readonly string[]>([]);
   const [writing, setWritingState] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   /** Why the server refused the write of the open dialog. */
@@ -196,23 +223,28 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         const loadedText = sectionsText(state.latest?.sections ?? []);
         applyText(loadedText);
         setBaseline(loadedText);
+        setRefusedPaths([]);
         setBasedOn(state.latest?.version ?? null);
       }
     },
     [applyText],
   );
 
-  /** The page list, the chosen page (preferred if listed, else home, else the first) and it. */
+  /**
+   * The page list, the chosen page (preferred if listed or a slot page not saved yet, else home,
+   * else the first) and it.
+   */
   const fetchAll = useCallback(
     async (
       preferred: string | undefined,
     ): Promise<{ keys: string[]; key: string; state: PageState }> => {
       const list = await readList();
       const keys = list.map((entry) => entry.page_key);
+      const known = [...keys, ...SLOT_PAGES];
       const key =
-        preferred !== undefined && keys.includes(preferred) ? preferred : defaultPageKey(list);
+        preferred !== undefined && known.includes(preferred) ? preferred : defaultPageKey(list);
       const state = await readPage(key);
-      return { keys: keys.includes(key) ? keys : [key, ...keys], key, state };
+      return { keys, key, state };
     },
     [readList, readPage],
   );
@@ -365,7 +397,11 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     switch (op.kind) {
       case 'save':
         return t.success.saved((result as PageVersion).version);
+      case 'cancelSchedule':
+        return t.success.scheduleCancelled(op.version);
       case 'publish':
+        if (op.publishAt !== undefined)
+          return t.success.scheduled(op.version, beijingMinute(op.publishAt));
         return op.percent === 100
           ? t.success.publishedFull(op.version)
           : t.success.publishedGray(op.version, op.percent);
@@ -383,6 +419,8 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     setWriting(true);
     setNotice(undefined);
     setRefusal(undefined);
+    toast.destroy('done');
+    if (op.kind === 'save') setRefusedPaths([]);
     try {
       let result: unknown;
       if (op.kind === 'save') {
@@ -406,10 +444,23 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         // The preview card itself says it worked.
         setPreview(response.data);
         return;
+      } else if (op.kind === 'cancelSchedule') {
+        const response = await custom()<PageConfig>({
+          url: scheduleUrl(key),
+          method: 'delete',
+          query: { expected_revision: revision },
+        });
+        result = response.data;
+        setPage(response.data);
       } else {
         const payload =
           op.kind === 'publish'
-            ? { version: op.version, gray_percent: op.percent, expected_revision: revision }
+            ? {
+                version: op.version,
+                gray_percent: op.percent,
+                expected_revision: revision,
+                ...(op.publishAt === undefined ? {} : { publish_at: op.publishAt }),
+              }
             : op.kind === 'adjust'
               ? { gray_percent: op.percent, expected_revision: revision }
               : { version: op.version, expected_revision: revision };
@@ -437,20 +488,34 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         setDialog(undefined);
         setNotice({ type: 'error', text: t.errors.forbidden });
         setStatus('forbidden');
-      } else if (code === 20902 || writeOutcomeUnknown(cause)) {
+      } else if (
+        code === 20902 ||
+        writeOutcomeUnknown(cause) ||
+        (op.kind === 'cancelSchedule' && code === 30701)
+      ) {
         // What the dialog was opened on may no longer hold.
         setDialog(undefined);
-        const reason = code === 20902 ? t.errors.conflict : t.errors.unknown;
+        const reason =
+          code === 20902 ? t.errors.conflict : code === 30701 ? t.scheduled.gone : t.errors.unknown;
         setNotice({ type: code === 20902 ? 'error' : 'warning', text: reason });
         const ok = await reread(key);
         if (!ok)
           setNotice({ type: 'error', text: `${reason} ${t.errors.rereadFailed}`, reload: true });
       } else if (code === 20001) {
         const fields = fieldsOf(cause);
+        const sent = op.kind === 'save' ? op.sections : [];
+        if (op.kind === 'save') setRefusedPaths(fields);
         refuse(
           fields.length === 0
             ? { type: 'error', text: t.errors.invalidNoFields }
-            : { type: 'error', text: t.errors.invalid, fields },
+            : {
+                type: 'error',
+                text: t.errors.invalid,
+                fields,
+                positions: Object.fromEntries(
+                  fields.map((field) => [field, positionOf(field, key, sent)]),
+                ),
+              },
         );
       } else if (code === 42901) {
         refuse({ type: 'error', text: t.errors.rateLimited });
@@ -481,12 +546,23 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     setDialog(next);
   };
 
+  const cancelSchedule = () => {
+    const schedule = page?.scheduled ?? null;
+    if (schedule !== null) openDialog({ kind: 'cancelSchedule', schedule });
+  };
+
   const openHistory = () => {
     if (writingRef.current) return;
     setNotice(undefined);
     setView('history');
     setDetail(null);
     void loadVersions(pageKey, 1);
+  };
+
+  const openSearchWords = () => {
+    if (writingRef.current) return;
+    setNotice(undefined);
+    setView('searchWords');
   };
 
   const viewVersion = (version: number) => {
@@ -503,6 +579,23 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
       },
     );
   };
+
+  // 营销活动 is a subpage of this menu (same permission point); unsaved text is asked about first.
+  const openCampaigns = () => guardLeave(() => void navigate(CAMPAIGNS_PATH));
+
+  const slots = useSlots({
+    pageKey,
+    text,
+    disabled: writing || switching,
+    refused: refusedPaths,
+    onOpen: () => toast.destroy('done'),
+    onApply: (next, refused) => {
+      setTextError(undefined);
+      applyText(next);
+      setRefusedPaths(refused);
+      void toast.success({ key: 'done', content: t.slots.applied });
+    },
+  });
 
   const noticeNode =
     notice === undefined ? null : (
@@ -527,7 +620,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   if (status !== 'ready')
     return (
       <Flex vertical gap={16} aria-busy={status === 'loading'}>
-        <PageHeader title={t.title} />
+        <PageHeader
+          title={t.title}
+          extra={<Button onClick={openCampaigns}>{t.actions.campaigns}</Button>}
+        />
         <Card>
           {status === 'loading' ? (
             <FirstLoad rows={8} />
@@ -553,7 +649,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         version={dialog.version}
         dirty={dirty}
         current={page?.current_version ?? null}
-        onSubmit={(percent) => void perform({ kind: 'publish', version: dialog.version, percent })}
+        clock={clock}
+        onSubmit={(percent, publishAt) =>
+          void perform({ kind: 'publish', version: dialog.version, percent, publishAt })
+        }
       />
     );
   else if (dialog?.kind === 'adjust' && gray !== null && page !== null)
@@ -587,6 +686,14 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         onSubmit={() => void perform({ kind: 'rollback', version: gray, stop: true })}
       />
     );
+  else if (dialog?.kind === 'cancelSchedule')
+    modal = (
+      <CancelScheduleModal
+        {...common}
+        schedule={dialog.schedule}
+        onSubmit={() => void perform({ kind: 'cancelSchedule', version: dialog.schedule.version })}
+      />
+    );
   else if (dialog?.kind === 'rollback') {
     const target = dialog.version;
     modal = (
@@ -609,7 +716,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
       {toastHolder}
       {view === 'editor' ? (
         <EditorView
-          pageKeys={pageKeys}
+          pageKeys={[...new Set([...pageKeys, ...SLOT_PAGES])]}
           pageKey={pageKey}
           page={page}
           latest={latest}
@@ -627,6 +734,8 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           onSelectPage={selectPage}
           onText={(next) => {
             setTextError(undefined);
+            // Which sections the refused paths meant is unknown once the text is edited by hand.
+            setRefusedPaths([]);
             applyText(next);
           }}
           onSave={save}
@@ -640,7 +749,14 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           }}
           onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
+          onCampaigns={openCampaigns}
+          onSearchWords={openSearchWords}
+          onCancelSchedule={cancelSchedule}
+          blockActions={slots.rowActions}
+          addBlock={slots.add}
         />
+      ) : view === 'searchWords' ? (
+        <SearchWordsView onBack={() => setView('editor')} />
       ) : (
         <HistoryView
           pageKey={pageKey}
@@ -666,9 +782,11 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           onAdjust={() => openDialog({ kind: 'adjust' })}
           onFull={() => openDialog({ kind: 'full' })}
           onStop={() => openDialog({ kind: 'stop' })}
+          onCancelSchedule={cancelSchedule}
         />
       )}
       {modal}
+      {slots.drawer}
     </>
   );
 }
@@ -697,6 +815,7 @@ function NoticeBar({
             {notice.fields.map((field) => (
               <li key={field}>
                 {Object.hasOwn(t.errors.fields, field) ? t.errors.fields[field] : field}
+                {notice.positions?.[field]}
               </li>
             ))}
           </ul>

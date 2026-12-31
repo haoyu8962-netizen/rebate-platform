@@ -48,6 +48,7 @@ import {
   timeColumn,
 } from '../../components/table-preset/index.ts';
 import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
+import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { useAdminTier } from '../../layout/viewport.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -75,6 +76,8 @@ import { RiskTag } from './RiskTag.tsx';
 import { UserDetailView } from './UserDetailView.tsx';
 
 export interface UsersPageProps {
+  /** Passed on to the user's detail; the console clock when left out. */
+  readonly clock?: MarkerClock | undefined;
   readonly access: AccessControl;
 }
 
@@ -108,7 +111,7 @@ function riskOf(value: string | undefined): RiskFilter {
 const USERS_URL = '/admin/v1/users';
 const LOOKUP_URL = `${USERS_URL}/lookup`;
 
-export function UsersPage({ access }: UsersPageProps): ReactElement {
+export function UsersPage({ access, clock }: UsersPageProps): ReactElement {
   const canList = access.can('user.list');
   const canLookup = access.can('user.lookup');
   const canReveal = access.can('pii.reveal_phone');
@@ -123,7 +126,13 @@ export function UsersPage({ access }: UsersPageProps): ReactElement {
     );
   }
   return (
-    <UsersContent access={access} canList={canList} canLookup={canLookup} canReveal={canReveal} />
+    <UsersContent
+      access={access}
+      canList={canList}
+      canLookup={canLookup}
+      canReveal={canReveal}
+      clock={clock}
+    />
   );
 }
 
@@ -132,9 +141,16 @@ interface UsersContentProps {
   readonly canList: boolean;
   readonly canLookup: boolean;
   readonly canReveal: boolean;
+  readonly clock: MarkerClock | undefined;
 }
 
-function UsersContent({ access, canList, canLookup, canReveal }: UsersContentProps): ReactElement {
+function UsersContent({
+  access,
+  canList,
+  canLookup,
+  canReveal,
+  clock,
+}: UsersContentProps): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
@@ -297,6 +313,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
         access={access}
         onBack={backToList}
         onOpenUser={(userId) => open(userId)}
+        clock={clock}
       />
     );
   }
@@ -481,7 +498,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
         </ConfigProvider>
       </Card>
       {canList ? (
-        <Card title={t.listTitle} styles={TABLE_CARD_STYLES}>
+        <Card styles={TABLE_CARD_STYLES}>
           {applied}
           {listed ? (
             <>

@@ -42,14 +42,10 @@
 // same cache key and tag (R-12).
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
-import type { UnionPidRow } from '../../union/index.ts';
+import { UnionIdentity, type RegisteredPlatform, type UnionPidRow } from '../../union/index.ts';
+import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import {
-  CONVERT_CACHE_TTL_SEC,
-  MAX_CONVERT_CACHE_TTL_SEC,
-  intSetting,
-  isSwitchOn,
-} from '../domain/rules.ts';
-import {
+  convertEnabled,
   convertOffReasonKey,
   convertPausedData,
   type ConvertPausedData,
@@ -57,6 +53,11 @@ import {
 import type { LinkOpenService } from './link-open.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import { createPddAuthorization } from './link-open-pdd-auth.ts';
+import {
+  buildPromotionJump,
+  createVenueIdentity,
+  type VenueIdentityInput,
+} from './link-open-conversion.ts';
 import {
   openScopedConfig,
   openScopedPids,
@@ -97,6 +98,9 @@ export type TaobaoLinkOpenOptions = WiredLinkOpenOptions &
     /** B1-04zzzzr: `error` takes the configuration alert of the 30101 / 30102 issuance. */
     readonly logger: WiredLinkOpenOptions['logger'] & Partial<AuthAlertLogger>;
   };
+
+/** The same without the re-quote's ports: all the conversion port is composed from. */
+export type TaobaoConversionOptions = Omit<TaobaoLinkOpenOptions, 'catalog' | 'prices' | 'flights'>;
 
 type PidScene = Parameters<WiredLinkOpenOptions['pids']['getActivePid']>[0]['pidScene'];
 type Step = LinkOpenJump['primary'];
@@ -180,6 +184,30 @@ function promoOf(link: LinkOpenOwnerResult['link'], nowMs: number): string | nul
     return null;
   }
   return parsed.protocol === 'https:' && parsed.host !== '' ? url : null;
+}
+
+/**
+ * The server-built identity of a Taobao promotion link that is no product's (BR-ATTR-05): a shop
+ * (shop-open.ts) or a campaign venue (B1-38). The caller's own user id and active relation_id, with
+ * the self_buy slot of that binding's account. Built in linking only.
+ */
+export class TaobaoUnionIdentity extends UnionIdentity {
+  constructor(claims: {
+    readonly appId: string;
+    readonly userId: string;
+    readonly promotionSlot: string;
+    readonly relationId: string;
+  }) {
+    super({ ...claims, platform: 'taobao' });
+  }
+}
+
+/** The steps of our own Taobao promotion URL: openByUrl then the web page; h5 / web the page only. */
+function promotionSteps(client: LinkOpenConversionInput['client'], url: string): [Step, ...Step[]] {
+  const h5: Step = { type: 'h5', value: url };
+  return client === 'h5' || client === 'web'
+    ? [h5]
+    : [{ type: 'sdk', value: url, sdk: { provider: 'baichuan', open_by: 'url', url } }, h5];
 }
 
 /** A paused conversion (50301), as the open's and the shop entry's stages throw it. */
@@ -396,7 +424,7 @@ export async function taobaoJumpExpiry(
 
 /** The Taobao conversion port: admission, authorization and the Baichuan instruction. */
 function createTaobaoConversion(
-  options: TaobaoLinkOpenOptions,
+  options: TaobaoConversionOptions,
   admission: WiredConversion['admission'],
 ) {
   const { clock, logger, authApps, appEnv } = options;
@@ -432,8 +460,7 @@ function createTaobaoConversion(
   }
 
   async function admit(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']) {
-    const value = await config.configValue(owner.link.app_id, SWITCH);
-    if (!isSwitchOn(value?.value)) {
+    if (!(await convertEnabled(config, owner.link.app_id, PLATFORM))) {
       throw paused(
         'linking: taobao conversion switched off',
         await convertPausedData(config, owner.link.app_id, PLATFORM),
@@ -456,6 +483,7 @@ function createTaobaoConversion(
   async function authorize(input: LinkOpenAuthorizationInput): Promise<LinkOpenAuthorization> {
     const { caller, owner, noRebate, executor } = input;
     const { link, identitySnapshot: snapshot } = owner;
+    const linkId = input.linkless === true ? null : link.link_id;
     const appId = link.app_id;
     const sharedByOther = snapshot.pid_scene === 'share' && snapshot.user_id !== caller.userId;
     const subject = snapshot.user_id;
@@ -523,25 +551,26 @@ function createTaobaoConversion(
       authorized.set(owner, await unattributed());
       return { kind: 'allowed' };
     }
-    return issue(executor, caller, owner, subject, code, accountId, input.traceId);
+    return issue(executor, caller, appId, linkId, subject, code, accountId, input.traceId);
   }
 
   /** 30101 / 30102 with a one-time state bound to uid + device + the link this open serves. */
   function issue(
     executor: Kysely<DB>,
     caller: LinkOpenAuthorizationInput['caller'],
-    owner: LinkOpenOwnerResult,
+    appId: string,
+    linkId: string | null,
     userId: string,
     code: 30101 | 30102,
     accountId: string,
     traceId: string,
   ): Promise<LinkOpenAuthorization> {
     return issueTaobaoAuthState({ config, pids, clock, appEnv, authApps, logger }, executor, {
-      appId: owner.link.app_id,
+      appId,
       caller,
       userId,
       code,
-      linkId: owner.link.link_id,
+      linkId,
       accountId,
       traceId,
     });
@@ -595,18 +624,7 @@ function createTaobaoConversion(
     if (promo !== null) {
       // The plan never outlives the promotion link's W_link.
       if (link.expire_at.getTime() < expireAt.getTime()) expireAt.setTime(link.expire_at.getTime());
-      const h5: Step = { type: 'h5', value: promo };
-      steps =
-        client === 'h5' || client === 'web'
-          ? [h5]
-          : [
-              {
-                type: 'sdk',
-                value: promo,
-                sdk: { provider: 'baichuan', open_by: 'url', url: promo },
-              },
-              h5,
-            ];
+      steps = promotionSteps(client, promo);
     } else {
       if (client === 'h5' || client === 'web') {
         throw paused('linking: no taobao path for this client without our promotion link');
@@ -656,7 +674,49 @@ function createTaobaoConversion(
     return taobaoCacheTag(authorized.get(owner), noRebate);
   }
 
-  return { prepare, admit, authorize, cacheTag, slotPid, convert };
+  /** B1-38: the identity a campaign venue of this authorized owner is converted with. */
+  function venueIdentity(owner: LinkOpenOwnerResult): UnionIdentity {
+    const decided = authorized.get(owner);
+    const taoke = decided === undefined ? null : taobaoTaoke(decided);
+    const userId = owner.identitySnapshot.user_id;
+    if (taoke === null || taoke.relation_id === undefined || userId === null) {
+      throw paused('linking: no relation_id or slot for an attributed taobao venue');
+    }
+    return new TaobaoUnionIdentity({
+      appId: owner.link.app_id,
+      userId,
+      promotionSlot: taoke.pid,
+      relationId: taoke.relation_id,
+    });
+  }
+
+  /** B1-38: the relation_id venueIdentity converts with; undefined when it has none. */
+  function venueRelationId(owner: LinkOpenOwnerResult): string | undefined {
+    const decided = authorized.get(owner);
+    return decided === undefined ? undefined : taobaoTaoke(decided)?.relation_id;
+  }
+
+  return { prepare, admit, authorize, cacheTag, slotPid, convert, venueIdentity, venueRelationId };
+}
+
+/**
+ * B1-38: what a campaign venue's entry (activity-open.ts) takes from the open's composition besides
+ * prepare / admit / authorize / slotPid, so a venue is attributed and handed out as a product is.
+ */
+export interface VenueConversion {
+  /** The identity of an owner `authorize` let through; paused (50301) when it has none. */
+  venueIdentity(input: VenueIdentityInput): Promise<UnionIdentity>;
+  /** The relation_id of that identity, for the link's snapshot; undefined on jd and pdd. */
+  venueRelationId(owner: LinkOpenOwnerResult): string | undefined;
+  /** The admitted jump plan of a venue's promotion URL; paused (50301) when no path is admitted. */
+  venueJump(input: {
+    readonly appId: string;
+    readonly platform: RegisteredPlatform;
+    readonly client: LinkOpenConversionInput['client'];
+    readonly installed: LinkOpenAuthorizationInput['installed'];
+    readonly url: string;
+    readonly schemaUrl: unknown;
+  }): Promise<LinkOpenJump>;
 }
 
 /**
@@ -665,9 +725,9 @@ function createTaobaoConversion(
  * two never judge differently.
  */
 export function composeTaobaoConversion(
-  options: TaobaoLinkOpenOptions,
+  options: TaobaoConversionOptions,
   wired: WiredConversion,
-): LinkOpenConversionPort & LinkOpenSlotReport {
+): Required<LinkOpenConversionPort & LinkOpenSlotReport> & VenueConversion {
   const taobao = createTaobaoConversion(options, wired.admission);
   // B1-06v (ruling D7-11 ⑨): Pinduoduo opens get the Pinduoduo filing check; jd its slot check
   // and the cache tag of that slot (B1-06zu).
@@ -675,6 +735,7 @@ export function composeTaobaoConversion(
   const isTaobao = (owner: LinkOpenAdmitted) => owner.link.platform === PLATFORM;
   // B1-06zt: as the port it is; its admission reads the link's app and platform only.
   const jdPdd: LinkOpenConversionPort = wired.conversion;
+  const jdPddVenueIdentity = createVenueIdentity(options);
   return {
     variant: wired.conversion.variant,
     async prepare(plan) {
@@ -694,6 +755,28 @@ export function composeTaobaoConversion(
       isTaobao(owner) ? taobao.slotPid(owner, noRebate, jump) : pdd.slotPid(owner),
     convert: (input) =>
       isTaobao(input.owner) ? taobao.convert(input) : wired.conversion.convert(pdd.scoped(input)),
+    async venueIdentity(input) {
+      return isTaobao(input.owner)
+        ? taobao.venueIdentity(input.owner)
+        : jdPddVenueIdentity(pdd.scoped(input));
+    },
+    venueRelationId: (owner) => (isTaobao(owner) ? taobao.venueRelationId(owner) : undefined),
+    async venueJump({ appId, platform, client, installed, url, schemaUrl }) {
+      const { clock, environment } = options;
+      const at = await taobaoJumpExpiry(openScopedConfig(options.config), clock, appId);
+      const expireAt = at.toISOString();
+      let jump: LinkOpenJump;
+      if (platform === PLATFORM) {
+        const [primary, ...fallbacks] = promotionSteps(client, url);
+        jump = { primary, fallbacks, expire_at: expireAt };
+      } else {
+        const { apps } = environment;
+        jump = buildPromotionJump({ platform, client, installed, url, schemaUrl, apps, expireAt });
+      }
+      const admitted = wired.admission.jump(platform, client, jump);
+      if (admitted === null) throw paused('linking: no verified jump path for this client');
+      return admitted;
+    },
   };
 }
 

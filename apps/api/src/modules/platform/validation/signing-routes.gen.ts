@@ -467,6 +467,41 @@ export const CONTRACT_SIGNING_ROUTES = [
     "signed": true
   },
   {
+    "method": "GET",
+    "path": "/v1/campaigns/calendar",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/v1/campaigns/venues",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/v1/campaigns/:campaign_id/open",
+    "signed": true
+  },
+  {
+    "method": "GET",
+    "path": "/v1/me/campaign-reminders",
+    "signed": false
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "signed": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/me/campaign-reminders/:campaign_id",
+    "signed": false
+  },
+  {
     "method": "POST",
     "path": "/v1/links/convert",
     "signed": true
@@ -518,6 +553,11 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "signed": false
+  },
+  {
+    "method": "POST",
     "path": "/admin/v1/auth/logout",
     "signed": false
   },
@@ -534,6 +574,16 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "signed": false
   },
   {
@@ -589,6 +639,16 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "signed": false
   },
   {
@@ -957,6 +1017,11 @@ export const CONTRACT_SIGNING_ROUTES = [
     "signed": false
   },
   {
+    "method": "POST",
+    "path": "/admin/v1/image-assets/:purpose",
+    "signed": false
+  },
+  {
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "signed": false
@@ -1083,6 +1148,21 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/campaigns",
+    "signed": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/campaigns/:campaign_id",
+    "signed": false
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/articles",
     "signed": false
   },
@@ -1164,6 +1244,11 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/notify-channels/:code/sms/pending/enable",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/notify-logs",
     "signed": false
   },
   {

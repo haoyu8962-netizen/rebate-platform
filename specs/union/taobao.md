@@ -1,6 +1,6 @@
 # 淘宝联盟映射
 
-本文件记淘宝适配器已定下的映射，依次是订单、商品、转链。订单、维权、违规都经大淘客开放平台取数（D10-486），商品详情与官方搜索走淘宝 TOP。录制只放在私有库，这里只写路径引用：订单字段形状见 `rebate-private/cap-tests/2026-10-31/dataoke/orders-shapes.json`。
+本文件记淘宝适配器已定下的映射，依次是订单、商品、转链、活动。订单、维权、违规都经大淘客开放平台取数（D10-486），商品详情与官方搜索走淘宝 TOP。录制只放在私有库，这里只写路径引用：订单字段形状见 `rebate-private/cap-tests/2026-10-31/dataoke/orders-shapes.json`。
 
 # 淘宝订单映射（B1-04f、B1-04zz、B1-04zzh）
 
@@ -72,8 +72,11 @@
 | `income_rate_bp` | `income_rate` | 百分比转 bp（`pctStrToBp`） |
 | `pub_share_rate_bp` | `pub_share_rate` | 百分比转 bp |
 | `total_commission_rate_bp` | `total_commission_rate` | 百分比转 bp |
+| `display` | `item_title`、`item_img`、`seller_shop_title`、`item_num`、`total_commission_rate` | 只供展示，取法见下文 |
 
-报文里的其他字段不读、不进 DTO。大淘客自算的 income、income_by_one、price_by_one、day 不映射。淘宝订单不给件数与已退件数（`quantity`、`refunded_quantity` 缺键）。
+报文里的其他字段不读、不进 DTO。大淘客自算的 income、income_by_one、price_by_one、day 不映射。淘宝订单没有已退件数字段，顶层 `quantity`、`refunded_quantity` 缺键，退款判断不读 `display.quantity`。
+
+`display`（B1-08zzp，只供展示，不进内容哈希，值缺失或不合格为 null、不丢单，也不为展示另发告警；`item_num`、`total_commission_rate` 本来就是上表的顶层字段，格式不对时照旧按 `taobao_order_field_invalid` 告警）：标题 `item_title`、图 `item_img`（`//` 补 `https:`、`http://` 改 `https://`；不是能解析的 https 绝对地址为 null）、店铺名 `seller_shop_title`、件数 `item_num`（≥ 1）、佣金比例 `total_commission_rate`。
 
 ## 金额
 
@@ -127,3 +130,23 @@ N 是已扣技术服务费的推广者收入（BR-CALC-03、BR-CALC-18、D10-105
 - 淘口令（`taobao.tbk.tpwd.create`）与短链（`taobao.tbk.spread.get`）见 `links.ts`。
 
 转链与商品段的真实返回形状以私有库录制为准，本文件不重复；未录制核对的部分以源码 TODO 为准。
+
+# 淘宝活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/taobao/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 官方没有列活动的接口，用大淘客 `GET /api/category/get-tb-topic-list`（version v1.2.0），`pageSize` 20，`sort` 1，最多 5 页。
+- `data` 收数组与 `{data: […]}` 两种。第 1 页没有 `data` → `upstream_unavailable`，之后的页没有 `data` 当作到底。
+- `targetRef` 取 `promotionSceneId`（联盟官方活动 id，17 位，按原文取），没有则为 null（只展示，不能转链）。`activityId` 依次取 `activityId`、`id`、`promotionSceneId`（文档字段表只有最后一个，返回示例只有 `id`）；三个都没有的行跳过。
+- `activityLink` 带别人的推广位，不读取、不返回。
+
+## 会场转链
+
+- 接口官方 `taobao.tbk.activity.info.get`，参数 `activity_material_id`、`adzone_id`、`relation_id`；不经大淘客。
+- 身份没有 `relation_id` → `invalid_identity`，不发请求。
+- `sub_code` 含 `invalid-parameter-materialId` → `item_unavailable`，其余照 TOP 底座。
+- 结果取 `click_url`，没有才取 `short_click_url`；主机与店铺转链相同（只认 `s.click.taobao.com`），否则 `invalid_dto`。
+
+未录制核对：`promotionSceneId` 的类型与是否每行都有、`data` 的层级、饿了么会场的链接主机。

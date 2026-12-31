@@ -31,7 +31,12 @@ type Group = {
 
 // adminListKillSwitches 的登记默认值与权限，按本任务涉及的登记项顺序列出。
 const groups: readonly Group[] = [
-  { prefix: 'convert.enabled', suffixes: platforms, default: false },
+  {
+    prefix: 'convert.enabled',
+    suffixes: platforms,
+    default: false,
+    overrides: { taobao: true, jd: true, pdd: true },
+  },
   {
     prefix: 'convert.off_reason',
     suffixes: platforms,

@@ -36,7 +36,12 @@ export {
   isPlatform,
   isRegisteredPlatform,
 } from './domain/types.ts';
+export { STANDING_VENUES } from './domain/standing-venues.ts';
+export type { StandingVenue } from './domain/standing-venues.ts';
 export type {
+  ActivityConvertReq,
+  ActivityConvertResult,
+  UnionActivity,
   BindReq,
   BindResult,
   CallCtx,
@@ -85,6 +90,7 @@ export type {
   UnionRefund,
 } from './domain/types.ts';
 export { makeUnionItem, makeUnionOrder } from './domain/dto.ts';
+export type { UnionOrderDisplay } from './domain/order-display.ts';
 export { quoteN } from './domain/quote-n.ts';
 export type { PddQuoteFactors, QuoteNInput } from './domain/quote-n.ts';
 export { mapTaobaoPrice, isPriceAnomaly } from './domain/taobao-price.ts';

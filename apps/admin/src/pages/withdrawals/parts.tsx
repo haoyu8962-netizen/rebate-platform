@@ -34,7 +34,7 @@ function MoreTags({ texts }: { readonly texts: readonly string[] }): ReactElemen
         </Flex>
       }
     >
-      <Button size="small" aria-label={t.moreTags(texts)}>
+      <Button size="small" type="text" aria-label={t.moreTags(texts)}>
         {`+${String(texts.length)}`}
       </Button>
     </Popover>
@@ -44,6 +44,7 @@ function MoreTags({ texts }: { readonly texts: readonly string[] }): ReactElemen
 export function MarkTag({ mark }: { readonly mark: Mark }): ReactElement {
   return (
     <Tag
+      bordered={false}
       color="warning"
       // Why a payout is held up is never cut off: it wraps.
       style={{ marginInlineEnd: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
@@ -69,7 +70,12 @@ export function MarkTags({ row }: { readonly row: WithdrawalRow }): ReactElement
 export function RiskTag({ code }: { readonly code: RiskFlagCode }): ReactElement {
   const label = riskLabel(code);
   return (
-    <Tag color={code === 'blacklist_hit' ? 'error' : 'default'} style={CLIPPED_TAG} title={label}>
+    <Tag
+      bordered={false}
+      color={code === 'blacklist_hit' ? 'error' : 'default'}
+      style={CLIPPED_TAG}
+      title={label}
+    >
       {label}
     </Tag>
   );

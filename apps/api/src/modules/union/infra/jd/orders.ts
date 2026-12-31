@@ -3,9 +3,14 @@
 // （D10-520、D10-522、D10-529；已结算的判定 B2-19a / BR-FUND-02）。
 // 只读下面映射到的字段，从不 spread 整份报文；订单号与金额都取内层数字的原文（JdRawNumber），
 // 不经 JS number。错误信息只带字段名，不带报文内容。
-// 不做：按推广位过滤、拆时间窗（归 order-sync）；状态映射（归 B1-04zg）；图片。
+// 不做：按推广位过滤、拆时间窗（归 order-sync）；状态映射（归 B1-04zg）。
 import { InvalidAmount, yuanStrToFen } from '@couli/money';
 import { makeUnionOrder } from '../../domain/dto.ts';
+import {
+  displayPercentBp,
+  orderDisplay,
+  type UnionOrderDisplay,
+} from '../../domain/order-display.ts';
 import {
   UnionError,
   type TimeWindow,
@@ -298,6 +303,18 @@ export function mapJdOrder(
     raw_payload_id: page.rawPayloadId,
     ...receiveSeqField(page.rawPayloadId, page.receiveSeq),
     ...jdQuantityFields(input),
+    display: jdDisplay(input),
+  });
+}
+
+/** B1-08zzp：只供展示。goodsInfo 要请求带 fields=goodsInfo 才有；件数走 jdQuantityFields，这里不给。 */
+function jdDisplay(row: Readonly<Record<string, unknown>>): UnionOrderDisplay {
+  const goods = isRecord(row.goodsInfo) ? row.goodsInfo : {};
+  return orderDisplay({
+    title: row.skuName,
+    image_url: goods.imageUrl,
+    shop_name: goods.shopName,
+    commission_rate_bp: displayPercentBp(scalarText(row.commissionRate) ?? null),
   });
 }
 

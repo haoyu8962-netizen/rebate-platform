@@ -1,0 +1,41 @@
+id: F1-10q
+repo: rebate-platform
+title: 'F1-10q：消息发送记录——只读接口 GET /admin/v1/notify-logs（时间范围必填、最多 31 天，可按用户、模板、渠道、状态筛选）与后台「消息」页的「发送记录」页签'
+type: impl
+# 2026-12-29 负责人在规划仓库的桌面会话直接指派（规划仓库 docs/changes/20261229-运营后台补齐提前.md，规划 PR couli#226；01 F-ADM-15、F-MSG-05）。
+# 接口：operationId adminListNotifyLogs，只查 app.notify_logs，按 actor 的应用隔离，响应 no-store。权限只认 notify.channels，只读，无二次验证，不写操作日志。
+#   筛选：from、to 必填（按 created_at，含起不含止）；from >= to 或跨度超过 31 天 → 20001，data.fields=[from, to]。可选 user_id（不是 UUID 形状 → 20001，data.fields=[user_id]）、code、channel、status。
+#   分页：后台列表通用的 page / page_size 与 total；按 created_at、id 倒序。
+#   返回字段：id、user_id（可空）、code、channel、status、unconfirmed、suppress_reason、planned_at、sent_at、created_at。
+#   unconfirmed 由服务端推导：（渠道是推送，且状态 queued，且 row_version >= 1）或（渠道是短信，且状态 failed，且 sent_at 为空，且 row_version = 1）。
+#   不返回去重键、短信回执号、站内信正文。
+# 页签：列为创建时间、模板、渠道、状态、说明、用户（空则「站长告警」）、发出时间；筛选默认最近 7 天。
+#   状态文案：站内信 success 写「已写入」，推送和短信 success 写「已受理」；unconfirmed 写「结果未确认」；push_disabled 写「用户关闭了此类推送」。
+#   固定说明：「不含验证码短信；后台关闭推送的模板不产生推送记录。」没有 notify.channels 时页签显示现成的无权限组件、不发请求。
+# 不做：迁移、索引、新权限点、详情、导出、重发、短信回执查询；不并入 sms_send_attempts。
+# 严格档：规则测试由没有看过实现的独立 Claude 写，Codex 评审规则测试与代码。
+refs: [BR-ID-30]
+refs_hash:
+  BR-ID-30: 11148c4ae231
+deps: []
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts'
+  - 'apps/api/src/modules/notification/**'
+  - 'apps/admin/src/pages/messages/**'
+  - 'apps/admin/src/texts/messages.ts'
+test_paths:
+  - 'test/spec/notification/admin-send-logs/**' # 新目录
+  - 'test/spec/frontend/admin-send-logs/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/notification/admin-send-logs/**'
+  - 'test/spec/frontend/admin-send-logs/**'
+status: done
+pr: 1445

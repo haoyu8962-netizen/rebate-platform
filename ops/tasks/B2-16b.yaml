@@ -6,7 +6,7 @@ type: impl
 # 只做 ledger 写入端口与导出；growth 侧接线（把端口注入 invite-reward）若需改 growth 或 app.module，另开装配任务报编排。
 refs: [BR-INV-24, BR-FUND-15, BR-FUND-16]
 refs_hash:
-  BR-INV-24: 1b984112f045
+  BR-INV-24: b2903759e731
   BR-FUND-15: 76fbc2d754e4
   BR-FUND-16: 493ff1223801
 deps: [B2-16a]

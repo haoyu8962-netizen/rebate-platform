@@ -158,6 +158,47 @@ it('[AC-F1-02c] platform and search status read their own switch rules', () => {
   expect(searchStatus(true)).toBe('on');
 });
 
+it('[AC-B1-06zz] an absent conversion switch takes its registered default, off_reason still read', () => {
+  const { config, invalid } = build({
+    'convert.off_reason.taobao': 'maintenance',
+    'convert.off_reason.meituan': 'maintenance',
+  });
+  expect(config!.features.platform_status).toEqual({
+    taobao: 'on',
+    jd: 'on',
+    pdd: 'on',
+    meituan: 'maintenance',
+    vip: 'not_launched',
+    douyin: 'not_launched',
+    eleme: 'not_launched',
+    kuaishou: 'not_launched',
+    suning: 'not_launched',
+  });
+  expect(invalid).toEqual([]);
+});
+
+it('[AC-B1-06zz] a stored conversion switch wins over the default; an invalid one is reported and off', () => {
+  for (const value of [null, 0, 1, 'true', 'off', {}]) {
+    const { config, invalid } = build({
+      'convert.enabled.jd': value,
+      'convert.off_reason.jd': 'maintenance',
+    });
+    expect(config!.features.platform_status.jd).toBe('maintenance');
+    expect(invalid).toEqual(['convert.enabled.jd']);
+  }
+  const { config, invalid } = build({
+    'convert.enabled.jd': false,
+    'convert.enabled.pdd': 'on',
+    'convert.enabled.meituan': true,
+  });
+  expect(config!.features.platform_status).toMatchObject({
+    jd: 'not_launched',
+    pdd: 'on',
+    meituan: 'on',
+  });
+  expect(invalid).toEqual([]);
+});
+
 it('[AC-F1-02c] agent availability: master switch, whitelist and guests', () => {
   const base = { enabled: true, whitelistOnly: true, whitelist: ['u1'] };
   expect(agentOpen({ ...base, userId: null })).toBe(false);
@@ -391,6 +432,54 @@ it('[AC-F1-02j] clipboard.auto_read flags pass through as-is; missing clients ar
     jd_plus_note: true,
   });
   expect(bad.invalid).toEqual(['features.flags']);
+});
+
+it('[AC-F1-02zzzj#u4] a boolean row of the four client flags wins over features.flags; no row fills nothing', () => {
+  const base = { 'ui.grayscale': false, 'clipboard.enabled.jd': true, custom: true };
+  const derived = {
+    'external_page.union_host_block': true,
+    'earnings.dashboard.visible': true,
+    product_feedback: true,
+    jd_plus_note: true,
+  };
+  expect(build({ 'features.flags': base }).config!.features.flags).toEqual({ ...base, ...derived });
+  const over = build({
+    'features.flags': base,
+    'ui.grayscale': true,
+    'clipboard.enabled.taobao': false,
+    'clipboard.enabled.jd': false,
+  });
+  expect(over.config!.features.flags).toEqual({
+    'ui.grayscale': true,
+    'clipboard.enabled.taobao': false,
+    'clipboard.enabled.jd': false,
+    custom: true,
+    ...derived,
+  });
+  expect(over.invalid).toEqual([]);
+  // A malformed dictionary does not take the single rows with it.
+  const alone = build({ 'features.flags': 'x', 'clipboard.enabled.pdd': false });
+  expect(alone.config!.features.flags).toEqual({ 'clipboard.enabled.pdd': false, ...derived });
+  expect(alone.invalid).toEqual(['features.flags']);
+});
+
+it('[AC-F1-02zzzj#u4] a non-boolean flag row is ignored and reported, the dictionary entry stays', () => {
+  for (const value of ['off', 0, null, {}]) {
+    const { config, invalid } = build({
+      'features.flags': { 'ui.grayscale': true },
+      'ui.grayscale': value,
+      'clipboard.enabled.pdd': value,
+    });
+    expect(config!.features.flags).toMatchObject({ 'ui.grayscale': true });
+    expect(config!.features.flags).not.toHaveProperty(['clipboard.enabled.pdd']);
+    expect(invalid).toEqual(['ui.grayscale', 'clipboard.enabled.pdd']);
+  }
+});
+
+it('[AC-F1-02zzzj#u6] the read side still takes a kf address that is not https', () => {
+  const { config, missing } = build({ kf: { url: 'http://kf.example.test/' } });
+  expect(config!.kf).toEqual({ url: 'http://kf.example.test/' });
+  expect(missing).toEqual([]);
 });
 
 const ON = 'growth.invite_reward.enabled';

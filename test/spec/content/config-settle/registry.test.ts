@@ -169,6 +169,13 @@ it('[AC-F1-02zj#2] 16 项按裁定顺序追加；原 29 项及其无 range 行�
     'ledger.auto_correct.enabled',
     'ledger.auto_correct.max_accounts',
     'search.default_word',
+    // F1-02zzzj (BR-ID-16): then the six operations items.
+    'kf',
+    'help_links',
+    'ui.grayscale',
+    'clipboard.enabled.taobao',
+    'clipboard.enabled.jd',
+    'clipboard.enabled.pdd',
     'agent.member_daily_quota',
     'agent.guest_daily_quota',
     'agent.guest_ip_daily_quota',

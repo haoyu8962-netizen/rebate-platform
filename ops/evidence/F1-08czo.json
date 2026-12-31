@@ -1,0 +1,83 @@
+{
+  "task": "F1-08czo",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "8c9ac3579836078d7e313acc98dfec2a53c84485",
+  "red_tests": [
+    "test/spec/frontend/admin-dict-attribution/dictionary-source.test.ts > [AC-F1-08czo#3] 归属与分佣快照同格显示对应字典名和编码，缺名或未知只留编码，空值显示横线",
+    "test/spec/frontend/admin-dict-attribution/dictionary-source.test.ts > [AC-F1-08czo#4] 分佣规则订单类型跟随购买类型字典，未知编码原样返回",
+    "test/spec/frontend/admin-dict-attribution/dictionary.test.ts > [AC-F1-08czo#1] 三组归属字典的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+    "test/spec/frontend/admin-dict-attribution/dictionary.test.ts > [AC-F1-08czo#2] 9 个键各命中普通清单一次，均不命中资金术语清单",
+    "test/spec/frontend/admin-dict-guard/guard.test.ts > [AC-F1-08czi#1] 后台页面文案中没有同一字典组的编码名字表，逐项核对例外"
+  ],
+  "risk_note": "Display only: the console shows the Chinese names of buy_type, scene_basis and user_basis next to the code. No enum value, attribution decision, amount or interface changes. The nine dictionary keys are classed as ordinary in the fund-term list because they name where an attribution came from, not a balance, amount or withdrawal. The commission rules page had its own table of the same enum; it now reads the dictionary and shows the same words. The frozen dictionary guard only loses its buy_type exception, which makes it stricter. Not verified: a real order in the console, there is none on the test environment yet; the page was checked with an order supplied by the test.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "8c9ac3579836078d7e313acc98dfec2a53c84485",
+      "tree": "6ebadcde16dec06ee5768d2c58ac573996858576",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-29T17:00:36Z",
+      "finished_at": "2026-12-29T17:02:21Z",
+      "red_tests": [
+        "test/spec/frontend/admin-dict-attribution/dictionary-source.test.ts > [AC-F1-08czo#3] 归属与分佣快照同格显示对应字典名和编码，缺名或未知只留编码，空值显示横线",
+        "test/spec/frontend/admin-dict-attribution/dictionary-source.test.ts > [AC-F1-08czo#4] 分佣规则订单类型跟随购买类型字典，未知编码原样返回",
+        "test/spec/frontend/admin-dict-attribution/dictionary.test.ts > [AC-F1-08czo#1] 三组归属字典的编码与中文名逐字匹配 BR-TEXT-25，不多不少",
+        "test/spec/frontend/admin-dict-attribution/dictionary.test.ts > [AC-F1-08czo#2] 9 个键各命中普通清单一次，均不命中资金术语清单",
+        "test/spec/frontend/admin-dict-guard/guard.test.ts > [AC-F1-08czi#1] 后台页面文案中没有同一字典组的编码名字表，逐项核对例外"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-dict-attribution/dictionary-source.test.ts",
+        "test/spec/frontend/admin-dict-attribution/dictionary.test.ts",
+        "test/spec/frontend/admin-dict-guard/guard.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "90bbdffb8e4648259a076f62cf3eeb7d59d66279301faaf5c78f0be12b11befe"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex in a new read-only session, reasoning effort low (the owner's instruction of 2026-12-29); implementation by a Claude session. Round 1: pass, no S0, S1 or S2. It compared the nine names with BR-TEXT-25, the fund-term classes with the generated file, the four places on the order page, the null, unknown and unnamed cases, and searched the console for other pages with the same enums. It read code only and ran no tests. After it the two commits were moved onto the new main without a change to their content."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low). Reviewed by an independent Claude subagent that wrote neither side, by reading. Pass, two S2 left open: the fallback to the bare code is not tested for self and share, and pid, link, fallback and admin are checked in the dictionary but not on the page; the implementation has neither fault. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "ed949c07aaea638348fc7321903f47bad17e64a5",
+    "specs": "07ff62a4f27a4a10c1820ad866217fa1aa66bce0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -2,38 +2,38 @@
 //   run.ts static [--cwd <dir>] [--allow-missing-spec]
 //     Checks that need no git history (part of `pnpm verify:fast`, also run in the verify
 //     container, which has no .git and no planning repository).
-//   run.ts git --base <ref> [--task <id>] [--cwd <dir>] [--pr-number <n>]
+//   run.ts git --base <ref> [--task <id>] [--cwd <dir>] [--head-ref <branch>] [--pr-number <n>]
 //     Checks of a diff against <ref>; run on the host by the orchestrator or by CI.
-//     With --pr-number (CI job guard-git), when protected-paths or the add-only part of
-//     test-guard has problems, the owner approval of that pull request is looked up for the
-//     checked commit (HEAD of --cwd, which must be clean) through the GitHub API, exactly as the
-//     protected-paths workflow does (lib/owner-approval.mjs, 规划/11 §4.4). Approved: those
-//     problems are printed as warnings and do not fail; every other problem still fails.
-//     Not approved, or the API cannot be read: unchanged, the problems fail.
+//     Protected-paths problems and the add-only problems of test-guard are warnings when the
+//     change is released (lib/declared-release.mjs, 规划/11 §4.4; the approval label is gone, owner
+//     decision 2026-12-25): declared in the task's ledger at HEAD, or allowed by its content. Every
+//     other problem still fails. The branch is --head-ref, else the environment's HEAD_REF (set by
+//     CI), else task/<id> of --task. --pr-number is accepted and unused (older ci.yml pass it).
 //     With --task (a task/<id> branch), the path guard is split at the spec_commit of
 //     ops/evidence/<id>.json at HEAD once it is verified to be an ancestor of HEAD and a
-//     descendant of --base (owner decision 2026-10-02, ops/approvals.yaml id 14):
+//     descendant of the fork point, the merge base of --base and HEAD (owner decisions
+//     2026-10-02 and 2026-12-27, ops/approvals.yaml ids 14 and 305):
 //     path-guard checks spec_commit..HEAD (plus the working tree) against the task paths, and
-//     path-guard-author checks --base..spec_commit against the rule-test author's paths
-//     (lib/spec-base.ts). Without a usable spec_commit, path-guard runs from --base as before.
-//     protected-paths and test-guard always run from --base.
+//     path-guard-author checks fork point..spec_commit against the rule-test author's paths
+//     (lib/spec-base.ts). Without a usable spec_commit, path-guard runs from the fork point.
+//     A branch behind --base that changes a funds or attribution path fails path-guard: it must
+//     be re-attached. protected-paths and test-guard run from the fork point.
 //     ledger-overwrite and migration-sequence (CT-06q, 2026-10-18) run on every branch: a task
 //     file ops/tasks/<id>.yaml that exists at the fork point (merge base of --base and HEAD)
 //     keeps its id, type and title, a done one stays done, none is deleted or renamed
 //     (lib/ledger-overwrite.ts); the migrations db/migrations/NNNN_*.sql the tree adds to
 //     --base are numbered max(base) + 1, + 2, … with no gap, repeat or number the base has
-//     (lib/migration-sequence.ts). The owner label waives neither.
+//     (lib/migration-sequence.ts). A declaration waives neither. A task branch changes no
+//     ledger of another task (规划/11 §7.3 row 26).
 //     Commits of that range marked `Couli-Mechanical: contract-codegen` (ops/approvals.yaml id 31)
 //     are held to the ledger's mechanical_paths instead (planned markers removed from the
 //     contract, files regenerated; lib/mechanical.ts), every other commit to the task paths
 //     (lib/checks.ts taskPathGuardCheck). path-guard.ts (post-run.sh) keeps the task paths only.
-//     The task ledger comes from the trusted root; only when the trusted root has no
-//     ops/tasks/<id>.yaml and the PR adds it (absent at --base, present at HEAD) is the head's
-//     copy used (owner decision 2026-10-02, ops/approvals.yaml id 17, lib/checks.ts guardTask).
+//     The task ledger is the one at HEAD (规划/11 §7.3 row 26), the trusted root's when HEAD has
+//     none (lib/checks.ts guardTask).
 // One summary line per check on stdout, details on stderr, exit 1 when any check failed.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tryGit } from '../lib/git.ts';
 import {
   addOnlyProblem,
   agentsPairCheck,
@@ -44,8 +44,10 @@ import {
   ledgerOverwriteCheck,
   lockfileCheck,
   migrationSequenceCheck,
+  forkPoint,
   protectedPathsCheck,
   protectedSyncCheck,
+  releaseVerdicts,
   riskMapCoverageCheck,
   schemaLintCheck,
   specRefCheck,
@@ -57,9 +59,7 @@ import {
 } from './lib/checks.ts';
 import { UsageError, parseArgs, report, resolveRoot, runCli } from './lib/cli.ts';
 import type { CheckResult } from './lib/cli.ts';
-import { ownerApprovalFromEnv } from './lib/owner-approval-env.ts';
-import type { OwnerApproval } from './lib/owner-approval-env.ts';
-import { resolveSpecBase } from './lib/spec-base.ts';
+import { fundsBranchBehindBase, resolveSpecBase } from './lib/spec-base.ts';
 import type { SpecBase } from './lib/spec-base.ts';
 import { listTreeFiles } from './lib/tree.ts';
 import { ledgerWritersCheck, trackedFiles } from './ledger-writers.ts';
@@ -92,17 +92,6 @@ function runAll(label: string, checks: [name: string, run: () => CheckResult][])
   );
 }
 
-/** The committed head of `root`, or the reason an approval cannot be bound to it. */
-function cleanHead(root: string): { head: string } | { reason: string } {
-  const head = tryGit(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root });
-  if (head.status !== 0) return { reason: `${root} has no HEAD commit` };
-  const status = tryGit(['status', '--porcelain', '--untracked-files=all'], { cwd: root });
-  if (status.status !== 0 || status.stdout.trim() !== '') {
-    return { reason: `${root} has uncommitted changes: an approval binds to a commit only` };
-  }
-  return { head: head.stdout.trim() };
-}
-
 function runStatic(argv: string[]): number {
   const args = parseArgs(argv, { values: ['cwd'], flags: ['allow-missing-spec'] });
   if (args.rest.length > 0) throw new UsageError(`unexpected argument "${args.rest[0]}"`);
@@ -130,8 +119,8 @@ function runStatic(argv: string[]): number {
   ]);
 }
 
-async function runGit(argv: string[]): Promise<number> {
-  const args = parseArgs(argv, { values: ['base', 'task', 'cwd', 'pr-number'] });
+function runGit(argv: string[]): number {
+  const args = parseArgs(argv, { values: ['base', 'task', 'cwd', 'pr-number', 'head-ref'] });
   if (args.rest.length > 0) throw new UsageError(`unexpected argument "${args.rest[0]}"`);
   const base = args.values.get('base');
   if (base === undefined) throw new UsageError('--base is required');
@@ -162,9 +151,10 @@ async function runGit(argv: string[]): Promise<number> {
     }
     if (spec.ok) {
       const specCommit = spec.specCommit;
+      const specFork = spec.forkPoint;
       const note =
         `implementer scope starts at spec_commit ${specCommit.slice(0, 12)} (${spec.evidenceFile}, ` +
-        'an ancestor of the head and a descendant of the base); the commits before it are ' +
+        `an ancestor of the head and a descendant of the fork point ${spec.forkPoint.slice(0, 12)}); the commits before it are ` +
         "checked as the rule-test author's (path-guard-author)";
       results.push(
         runCheck('path-guard', () => {
@@ -174,72 +164,91 @@ async function runGit(argv: string[]): Promise<number> {
       );
       results.push(
         runCheck('path-guard-author', () =>
-          authorPathsCheck(root, base, specCommit, { id: taskId ?? '', ...task }),
+          authorPathsCheck(root, specFork, specCommit, { id: taskId ?? '', ...task }),
         ),
       );
     } else {
-      const note = `implementer scope starts at the base: ${spec.reason}`;
+      const note = `implementer scope starts at the fork point of the base: ${spec.reason}`;
+      // A funds or attribution branch behind the base fails here whatever the path check says
+      // (规划/11 §7.3 row 28, ops/approvals.yaml id 305): with or without an evidence file.
+      const reattach = fundsBranchBehindBase(root, base, 'HEAD');
       results.push(
         runCheck('path-guard', () => {
-          const check = taskPathGuardCheck(root, base, task);
-          return { ...check, notices: [...ledgerNotes, note, ...check.notices] };
+          // From the fork point: what the base merged meanwhile is not the branch's change.
+          const check = taskPathGuardCheck(root, forkPoint(root, base).ref, task);
+          const problems = reattach === null ? check.problems : [...check.problems, reattach];
+          return {
+            ...check,
+            status: problems.length === 0 ? check.status : 'fail',
+            problems,
+            notices: [...ledgerNotes, note, ...check.notices],
+          };
         }),
       );
     }
   }
   // CT-06q: a task file that exists at the fork point is not turned into another task, and the
   // migrations added to the base continue its numbering (lib/ledger-overwrite.ts,
-  // lib/migration-sequence.ts). Neither is waived by the owner label.
-  results.push(runCheck('ledger-overwrite', () => ledgerOverwriteCheck(root, base)));
+  // lib/migration-sequence.ts). Neither is waived by a declaration.
+  results.push(runCheck('ledger-overwrite', () => ledgerOverwriteCheck(root, base, taskId)));
   results.push(runCheck('migration-sequence', () => migrationSequenceCheck(root, base)));
+  const branch =
+    args.values.get('head-ref') ??
+    (process.env['HEAD_REF'] || (taskId === undefined ? null : `task/${taskId}`));
+  let verdicts: ReturnType<typeof releaseVerdicts> = [];
   results.push(
-    runCheck('protected-paths', () => protectedPathsCheck(root, base, task?.type).check),
+    runCheck('protected-paths', () => {
+      const { check, hits } = protectedPathsCheck(root, base, task?.type);
+      verdicts = releaseVerdicts(root, base, branch, hits);
+      return check;
+    }),
   );
-  let addOnly = new Set<string>();
+  let addOnly = new Map<string, string>();
   results.push(
     runCheck('test-guard', () => {
       const check = testGuardCheck(root, listTreeFiles(root), base);
-      addOnly = new Set(check.add_only_violations.map(addOnlyProblem));
+      addOnly = new Map(check.add_only_violations.map((h) => [addOnlyProblem(h), h.path]));
       return check;
     }),
   );
 
-  // Only the protected-path problems and the add-only test-asset problems can be approved.
-  const waivable = (check: CheckResult, problem: string): boolean =>
-    !problem.startsWith('internal error:') &&
-    (check.name === 'protected-paths' || (check.name === 'test-guard' && addOnly.has(problem)));
-  const needsApproval = results.some((c) => c.problems.some((p) => waivable(c, p)));
-  if (prNumber !== undefined && needsApproval) {
-    const head = cleanHead(root);
-    const approval: OwnerApproval =
-      'head' in head
-        ? await ownerApprovalFromEnv(prNumber, head.head)
-        : { label: '-', approved: false, actor: null, reason: head.reason };
-    for (let i = 0; i < results.length; i++) {
-      const check = results[i];
-      if (check === undefined || !check.problems.some((p) => waivable(check, p))) continue;
-      results[i] = approval.approved
-        ? waiveProblems(
-            check,
-            (p) => waivable(check, p),
-            `owner approval of PR #${prNumber}: ${approval.reason}; the problems below are ` +
-              'reported as warnings (规划/11 §4.4)',
-          )
-        : {
-            ...check,
-            notices: [
-              ...check.notices,
-              `owner approval of PR #${prNumber}: no (${approval.reason})`,
-            ],
-          };
-    }
-  }
-  return reportAll('guard git', results);
+  // Only the protected-path problems and the add-only test-asset problems of a released path are
+  // warnings; a refused one keeps failing and says why.
+  const released = new Set(verdicts.filter((v) => v.released).map((v) => v.problem));
+  const releasedAssets = new Set(
+    verdicts.filter((v) => v.released && v.cls === 1).map((v) => v.path),
+  );
+  const refused = verdicts.filter((v) => !v.released);
+  return reportAll(
+    'guard git',
+    results.map((check) => {
+      if (check.name === 'protected-paths') {
+        const judged = waiveProblems(
+          check,
+          (p) => released.has(p),
+          'declared by the task ledger or allowed by their content: the problems below are ' +
+            'reported as warnings (规划/11 §4.4)',
+        );
+        return {
+          ...judged,
+          notices: [...judged.notices, ...refused.map((v) => `${v.path}: refused: ${v.reason}`)],
+        };
+      }
+      if (check.name === 'test-guard') {
+        return waiveProblems(
+          check,
+          (p) => releasedAssets.has(addOnly.get(p) ?? ''),
+          'the test assets below are declared by the task ledger (规划/11 §4.4)',
+        );
+      }
+      return check;
+    }),
+  );
 }
 
 runCli(
   'run.ts static [--cwd <dir>] [--allow-missing-spec] | ' +
-    'run.ts git --base <ref> [--task <id>] [--cwd <dir>] [--pr-number <n>]',
+    'run.ts git --base <ref> [--task <id>] [--cwd <dir>] [--head-ref <branch>] [--pr-number <n>]',
   (argv) => {
     const [mode, ...tail] = argv;
     // `pnpm guard:git -- --base <ref>` forwards the separator as an argument.

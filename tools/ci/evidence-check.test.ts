@@ -23,6 +23,18 @@ import {
 } from './evidence-check.ts';
 import type { HandoverPolicy, RedRequirement } from './evidence-check.ts';
 import { loadProtected } from '../guard/lib/protected.ts';
+import {
+  MAPPING,
+  MAPPING_MONEY,
+  MAPPING_NEXT,
+  MAPPING_TEST,
+  MAPPING_TEXT,
+  ORDERS,
+  ORDERS_MONEY,
+  ORDERS_NEXT,
+  ORDERS_TEXT,
+  UNION,
+} from '../lib/mixed.test-kit.ts';
 import { MONEY_PATHS as TASK_FILE_MONEY_PATHS, loadTask } from '../lib/task-file.ts';
 import { mixedOnlyFiles, mixedOnlyNote, ruleTestsLeftOut } from '../guard/lib/red-check.ts';
 import { loadRiskMap } from '../guard/lib/risk.ts';
@@ -635,7 +647,7 @@ it('[CR-09] checkEvidence refuses a handover on a money task and accepts one on 
   ).toMatch(
     /reviews.claude.commit: changed after the Claude review .*: packages\/evals\/src\/index.ts/,
   );
-  // The ledger comes from the trusted root: the head rewriting it changes nothing.
+  // Its paths come from the trusted root: the head rewriting them changes nothing.
   const rewritten = readFileSync(join(TRUSTED, 'ops/tasks/B3-01z.yaml'), 'utf8').replace(
     'packages/evals/**',
     'packages/db/**',
@@ -711,33 +723,499 @@ function branchFromBase(name: string, files: Record<string, string>): string {
   return head;
 }
 
-const approved = (head: string) => ({
-  label: `owner-approved-${head.slice(0, 12)}`,
-  approved: true,
-  actor: 'o',
-  reason: `label \`owner-approved-${head.slice(0, 12)}\` added by the owner account o`,
-});
-
-it('owner waiver: a non-task RV2 branch outside the money paths passes with a valid approval', () => {
-  const head = branchFromBase('chore/gate-fix', { 'tools/guard/new-guard.ts': 'export {};\n' });
-  const input = { prDir: repo, base, head, headRef: 'chore/gate-fix', trusted: TRUSTED };
-  const waived = checkEvidence({ ...input, approval: approved(head) });
-  expect(waived).toMatchObject({ ok: true, risk: 'RV2', task: null, waivable: true, waived: true });
-  expect(waived.notices.join('\n')).toContain('evidence file waived by the owner approval');
-
-  const noApproval = checkEvidence(input);
-  expect(noApproval).toMatchObject({ ok: false, waivable: true, waived: false });
-  expect(noApproval.notices.join('\n')).toContain('looked up only with --pr-number');
-
-  const refused = checkEvidence({
-    ...input,
-    approval: { ...approved(head), approved: false, actor: 'ci-bot', reason: 'added by `ci-bot`' },
+it('CT-06flow: a plain change of a task with new frontend tests needs no funds evidence; anything else keeps the full check', () => {
+  const PAGE = 'apps/admin/src/pages/app-versions/CreateDialog.tsx';
+  const FROZEN = 'test/spec/frontend/admin-app-versions/list.test.ts';
+  const NEW_TEST = 'test/spec/frontend/admin-app-versions-create/create.test.ts';
+  const OWN = 'ops/evidence/F1-10zz.json';
+  const ledger = [
+    'id: F1-10zz',
+    'repo: rebate-platform',
+    'title: plain page fixture',
+    'type: impl',
+    'refs: []',
+    'refs_hash: {}',
+    'deps: []',
+    'paths:',
+    "  - 'apps/admin/src/pages/app-versions/**'",
+    "  - 'test/spec/frontend/admin-app-versions-create/**'",
+    'impl: claude',
+    'tester: none',
+    'accept:',
+    "  - 'pnpm verify'",
+    'status: todo',
+    'pr: null',
+    '',
+  ].join('\n');
+  const LEDGER = 'ops/tasks/F1-10zz.yaml';
+  const UNIT = 'apps/admin/src/pages/app-versions/model.test.ts';
+  /** The same task with a rule-test author, as in-flight ledgers have it. */
+  const withTester = ledger
+    .replace('tester: none', 'tester: codex')
+    .replace("  - 'test/spec", "test_paths:\n  - 'test/spec");
+  const start = branchFromBase('plain-base', {
+    [PAGE]: 'export const a = 1;\n',
+    [UNIT]: "it('models', () => {});\n",
+    [FROZEN]: "it('lists', () => {});\n",
+    'ops/tasks/F1-10zz.yaml': ledger,
   });
-  expect(refused).toMatchObject({ ok: false, waived: false });
-  expect(refused.problems.join('\n')).toContain('owner approval: no (added by `ci-bot`)');
+  let n = 0;
+  const run = (
+    files: Record<string, string>,
+    opts: { remove?: string[]; move?: [string, string]; task?: string } = {},
+  ) => {
+    git(repo, ['checkout', '-q', '-b', `plain-${n++}`, start]);
+    if (opts.move !== undefined) {
+      mkdirSync(dirname(join(repo, opts.move[1])), { recursive: true });
+      git(repo, ['mv', ...opts.move]);
+    }
+    for (const file of opts.remove ?? []) git(repo, ['rm', '-q', file]);
+    write(repo, files);
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'plain']);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['checkout', '-q', 'task/B2-01a']);
+    return checkEvidence({
+      prDir: repo,
+      base: start,
+      head,
+      headRef: `task/${opts.task ?? 'F1-10zz'}`,
+      trusted: TRUSTED,
+    });
+  };
+  const page = { [PAGE]: 'export const a = 2;\n' };
+  const added = { [NEW_TEST]: "it('creates', () => {});\n" };
+  const ok = { ok: true, risk: 'RV1', problems: [] };
+
+  expect(run({ ...page, ...added })).toMatchObject(ok);
+  expect(run({ ...page, ...added, [OWN]: '{"task":"F1-10zz"}\n' })).toMatchObject(ok);
+  // The evidence file, when there is one, is still this task's.
+  for (const text of ['{"task":"F1-10ha"}\n', '[]\n', '{\n']) {
+    expect(run({ ...page, ...added, [OWN]: text }).ok, text).toBe(false);
+  }
+
+  const strict: [string, ReturnType<typeof run>][] = [
+    ['tests only', run(added)],
+    ['evidence only', run({ [OWN]: '{"task":"F1-10zz"}\n' })],
+    ['frozen test modified', run({ ...page, [FROZEN]: "it('lists less', () => {});\n" })],
+    ['frozen test removed', run(page, { remove: [FROZEN] })],
+    [
+      'frozen test renamed',
+      run(page, { move: [FROZEN, 'test/spec/frontend/admin-app-versions-create/list.test.ts'] }),
+    ],
+    ['page removed only', run(added, { remove: [PAGE] })],
+    [
+      'page moved only',
+      run(added, { move: [PAGE, 'apps/admin/src/pages/dashboard/CreateDialog.tsx'] }),
+    ],
+    ['evidence of another task', run({ ...page, 'ops/evidence/F1-10ha.json': '{}\n' })],
+    [
+      'funds test',
+      run({ ...page, 'test/spec/frontend/admin-withdrawals/x.test.ts': "it('x', () => {});\n" }),
+    ],
+    [
+      'funds page',
+      run({ ...page, ...added, 'apps/admin/src/pages/withdrawals/model.ts': 'export {};\n' }),
+    ],
+    [
+      'sign-in page',
+      run({ ...page, ...added, 'apps/admin/src/pages/login/LoginPage.tsx': 'export {};\n' }),
+    ],
+    ['money package', run({ ...page, 'packages/money/src/index.ts': 'export const a = 9;\n' })],
+    ['tool', run({ ...page, 'tools/x.ts': 'export {};\n' })],
+    ['no ledger', run({ ...page, ...added }, { task: 'F1-10zy' })],
+    ['rule-test author', run({ ...page, ...added, [LEDGER]: withTester })],
+    [
+      'declared protected path',
+      run({
+        ...page,
+        ...added,
+        [LEDGER]: ledger.replace(
+          'impl: claude',
+          "protected_paths:\n  - 'turbo.json'\nimpl: claude",
+        ),
+      }),
+    ],
+    [
+      'plain page outside the ledger',
+      run({ ...page, ...added, 'apps/admin/src/pages/dashboard/model.ts': 'export {};\n' }),
+    ],
+    ['unit test removed', run({ ...page, ...added }, { remove: [UNIT] })],
+    ['unit test only', run({ ...added, [UNIT]: "it('models more', () => {});\n" })],
+  ];
+  for (const [name, report] of strict) {
+    expect(report, name).toMatchObject({ ok: false, risk: 'RV2' });
+  }
+
+  // Sensitive behaviour behind a plain path: no exemption, and the notice says why.
+  const guarded = { [PAGE]: "export const a = checkPermission('content.page');\n" };
+  const sensitive = run({ ...guarded, ...added });
+  expect(sensitive).toMatchObject({ ok: false, risk: 'RV2' });
+  expect(sensitive.notices.join('\n')).toContain('strict delivery');
+
+  // A task without a rule-test author is refused for sensitive business by itself: without new rule
+  // tests (the paths alone are RV1), beside other files, and whatever its new ledger declares.
+  const REFUSED = '请改走严格独立写测流程';
+  const LOGIN_CSS = 'apps/admin/src/pages/login/login.css';
+  const css = { [LOGIN_CSS]: '.card { color: red; }\n' };
+  const other = { 'apps/admin/src/layout/shell.ts': 'export {};\n' };
+  const wide = ledger.replace('pages/app-versions/**', '**');
+  const refused: [string, ReturnType<typeof run>, string][] = [
+    ['permission', run(guarded), PAGE],
+    ['amount', run({ [PAGE]: 'export const a = formatMoney(amountFen);\n' }), PAGE],
+    ['consent', run({ [PAGE]: "export const a = '接受隐私协议';\n" }), PAGE],
+    ['beside an unknown file', run({ ...guarded, ...other }), PAGE],
+    ['beside a document', run({ ...guarded, 'docs/x.md': '# x\n' }), PAGE],
+    ['sign-in style', run(css), LOGIN_CSS],
+    ['sign-in style beside a plain page', run({ ...page, ...css }), LOGIN_CSS],
+    [
+      'sign-in selector in the shared style sheet',
+      run({ 'apps/admin/src/styles/admin.css': '.login-form {\n  color: red;\n}\n' }),
+      'apps/admin/src/styles/admin.css',
+    ],
+    ['ledger that is not plain', run({ ...guarded, [LEDGER]: wide }), PAGE],
+  ];
+  for (const [name, report, file] of refused) {
+    expect(report.ok, name).toBe(false);
+    const problem = report.problems.find((p) => p.includes(REFUSED));
+    expect(problem, name).toContain(file);
+  }
+  expect(refused[0]?.[1].risk).toBe('RV2');
+
+  // Plain behaviour, unknown application files, no ledger: as before.
+  const passes: [string, ReturnType<typeof run>][] = [
+    ['plain page', run(page)],
+    ['plain page beside an unknown file', run({ ...page, ...other })],
+    ['plain page, no ledger', run(page, { task: 'F1-10zy' })],
+  ];
+  for (const [name, report] of passes) expect(report, name).toMatchObject(ok);
+  // A rule-test author or sensitive code without a ledger: RV1 paths, but the evidence is wanted.
+  const wanted: [string, ReturnType<typeof run>][] = [
+    ['rule-test author, plain page', run({ ...page, [LEDGER]: withTester })],
+    ['rule-test author, sensitive page', run({ ...guarded, [LEDGER]: withTester })],
+    ['sensitive page, no ledger', run(guarded, { task: 'F1-10zy' })],
+  ];
+  for (const [name, report] of wanted) {
+    expect(report, name).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(report.problems.join('\n'), name).toContain('RV2 change without ops/evidence/');
+    expect(report.problems.join('\n'), name).not.toContain(REFUSED);
+  }
+  // Tools are no application code, whatever they are named.
+  const tool = run({ 'tools/withdrawals.ts': 'export const checkPermission = 1;\n' });
+  expect(tool.problems.join('\n')).not.toContain(REFUSED);
+
+  // The base has the ledger with a rule-test author: the head cannot drop the author.
+  write(TRUSTED, { [LEDGER]: withTester });
+  try {
+    expect(run({ ...page, ...added })).toMatchObject({ ok: false, risk: 'RV2' });
+    // An agreed plain task stays plain for plain changes only.
+    write(TRUSTED, { [LEDGER]: ledger });
+    expect(run(page)).toMatchObject(ok);
+    expect(run({ ...page, ...added })).toMatchObject(ok);
+    for (const files of [guarded, { ...guarded, ...added }]) {
+      const agreed = run(files);
+      expect(agreed).toMatchObject({ ok: false, risk: 'RV2' });
+      expect(agreed.problems.join('\n')).toContain(REFUSED);
+    }
+    // Naming the author in the same pull request is the way out: then the full check applies.
+    const upgraded = run({ ...guarded, [LEDGER]: withTester }).problems.join('\n');
+    expect(upgraded).not.toContain(REFUSED);
+    expect(upgraded).toContain(`without ${OWN}`);
+    // One agreed as strict without an author keeps its flow: the evidence, no refusal.
+    write(TRUSTED, { [LEDGER]: wide });
+    const strictAgreed = run(guarded);
+    expect(strictAgreed).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(strictAgreed.problems.join('\n')).not.toContain(REFUSED);
+    expect(strictAgreed.problems.join('\n')).toContain(`without ${OWN}`);
+  } finally {
+    rmSync(join(TRUSTED, LEDGER));
+  }
 });
 
-it('owner waiver: touching a money / attribution implementation path still needs evidence', () => {
+it('CT-06flow: an agreed rule-test author cannot be dropped, and sensitive code needs a task on any branch', () => {
+  const ID = 'F1-10zx';
+  const LEDGER = `ops/tasks/${ID}.yaml`;
+  const PAGE = 'apps/admin/src/pages/messages/List.tsx';
+  const UNIT = 'apps/admin/src/pages/messages/model.test.ts';
+  const TESTS = 'test/spec/frontend/admin-messages-list/**';
+  const MORE = 'test/spec/frontend/admin-messages-more/**';
+  const ledgerOf = (
+    tester: string,
+    testPaths: string[],
+    opts: { status?: string; declared?: string } = {},
+  ): string =>
+    [
+      `id: ${ID}`,
+      'repo: rebate-platform',
+      'title: agreed page fixture',
+      'type: impl',
+      'refs: []',
+      'refs_hash: {}',
+      'deps: []',
+      'paths:',
+      "  - 'apps/admin/src/pages/messages/**'",
+      ...(testPaths.length === 0 ? [] : ['test_paths:', ...testPaths.map((p) => `  - '${p}'`)]),
+      ...(opts.declared === undefined ? [] : ['protected_paths:', `  - '${opts.declared}'`]),
+      'impl: claude',
+      `tester: ${tester}`,
+      'accept:',
+      "  - 'pnpm verify'",
+      `status: ${opts.status ?? 'todo'}`,
+      'pr: null',
+      '',
+    ].join('\n');
+  const agreed = ledgerOf('codex', [TESTS, MORE]);
+  const plain = ledgerOf('none', []);
+  let n = 0;
+  const run = (files: Record<string, string>, headRef = `task/${ID}`) =>
+    checkEvidence({
+      prDir: repo,
+      base,
+      head: branchFromBase(`agreed-${n++}`, files),
+      headRef,
+      trusted: TRUSTED,
+    });
+  const page = { [PAGE]: 'export const a = 2;\n' };
+  const pass = { ok: true, problems: [] };
+  const DOWN = '台账降档';
+
+  write(TRUSTED, { [LEDGER]: agreed });
+  try {
+    // The reported hole: the author and the tests dropped, only a plain RV1 page changed, no JSON.
+    const dropped = run({ ...page, [LEDGER]: plain });
+    expect(dropped).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(dropped.problems.join('\n')).toContain(DOWN);
+    expect(dropped.problems.join('\n')).toContain(`without ops/evidence/${ID}.json`);
+    // The ledger left alone, or broken so that it cannot be read: the page still needs the evidence.
+    for (const files of [page, { ...page, [LEDGER]: 'id: x\n' }]) {
+      expect(run(files)).toMatchObject({ ok: false, risk: 'RV2' });
+    }
+    // Ledgers only, on any branch: it would lower the base of the next pull request.
+    for (const headRef of [`task/${ID}`, 'chore/ledger']) {
+      const lowered = run({ [LEDGER]: plain }, headRef);
+      expect(lowered, headRef).toMatchObject({ ok: false, risk: 'RV0' });
+      expect(lowered.problems.join('\n'), headRef).toContain('tester: codex → none');
+    }
+    const fewer = run({ [LEDGER]: ledgerOf('codex', [TESTS]) }).problems.join('\n');
+    expect(fewer).toContain(MORE);
+    expect(fewer).not.toContain(TESTS);
+    // A directory narrowed to a part of itself is no move, however many entries replace it.
+    const inside = (name: string): string => MORE.replace('**', name);
+    const narrowed: string[][] = [
+      [inside('login.test.ts')],
+      [inside('login/**')],
+      [inside('login.test.ts'), inside('list.test.ts')],
+      [inside('login.test.ts'), 'test/spec/frontend/admin-messages-new/**'],
+    ];
+    for (const paths of narrowed) {
+      const report = run({ [LEDGER]: ledgerOf('codex', [TESTS, ...paths]) });
+      expect(report.ok, paths.join()).toBe(false);
+      expect(report.problems.join('\n'), paths.join()).toContain(`test_paths：${MORE}）`);
+    }
+
+    // No downgrade: a status, another author, moved or merged tests, documents, a unit test.
+    const fine: [string, Record<string, string>][] = [
+      ['done', { [LEDGER]: ledgerOf('codex', [TESTS, MORE], { status: 'done' }) }],
+      ['void', { [LEDGER]: ledgerOf('codex', [TESTS, MORE], { status: 'void' }) }],
+      ['another author', { [LEDGER]: ledgerOf('claude-independent', [TESTS, MORE]) }],
+      [
+        'moved tests',
+        { [LEDGER]: ledgerOf('codex', [TESTS, 'test/spec/frontend/admin-messages-new/**']) },
+      ],
+      ['merged tests', { [LEDGER]: ledgerOf('codex', ['test/spec/frontend/**']) }],
+      [
+        'more tests',
+        { [LEDGER]: ledgerOf('codex', [TESTS, MORE, MORE.replace('**', 'login.test.ts')]) },
+      ],
+      ['new ledger', { 'ops/tasks/F1-10zw.yaml': plain.replace(ID, 'F1-10zw') }],
+      ['document', { 'docs/note.md': '# note\n' }],
+      ['unit test', { [UNIT]: "it('models', () => {});\n" }],
+    ];
+    for (const [name, files] of fine) expect(run(files), name).toMatchObject(pass);
+
+    // A strict ledger without an author: dropping what it declared is a downgrade too.
+    write(TRUSTED, { [LEDGER]: ledgerOf('none', [], { declared: 'turbo.json' }) });
+    expect(run({ [LEDGER]: plain }).problems.join('\n')).toContain('把严格台账改成了普通台账');
+
+    // A legacy ledger keeps what it had: no evidence for an RV1 page.
+    write(TRUSTED, {
+      [LEDGER]: ledgerOf('claude', []),
+      'tools/guard/legacy-tasks.json': JSON.stringify({ baseline: 'fixture', tasks: [ID] }),
+    });
+    expect(run(page)).toMatchObject({ ...pass, risk: 'RV1' });
+  } finally {
+    rmSync(join(TRUSTED, LEDGER));
+    write(TRUSTED, {
+      'tools/guard/legacy-tasks.json': JSON.stringify({ baseline: 'fixture', tasks: [] }),
+    });
+  }
+
+  // No task branch: plain pages, unit tests and generated files pass, sensitive code does not.
+  const RISK = 'apps/api/src/modules/risk/application';
+  for (const files of [
+    page,
+    { [`${RISK}/rules.test.ts`]: "it('x', () => {});\n" },
+    { [`${RISK}/min-version-routes.gen.ts`]: 'export {};\n' },
+  ]) {
+    expect(run(files, 'fix/page'), Object.keys(files)[0]).toMatchObject({ ...pass, risk: 'RV1' });
+  }
+  const sensitive: Record<string, string>[] = [
+    { [PAGE]: "export const a = checkPermission('content.page');\n" },
+    { [PAGE]: 'export const a = formatMoney(amountFen);\n' },
+    { [`${RISK}/rules.ts`]: 'export {};\n' },
+    // A new rule test beside it does not make it a light change.
+    {
+      [PAGE]: 'export const a = formatMoney(amountFen);\n',
+      'test/spec/money/beside.test.ts': "it('x', () => {});\n",
+    },
+  ];
+  for (const files of sensitive) {
+    const report = run(files, 'fix/page');
+    expect(report, Object.keys(files)[0]).toMatchObject({ ok: false, risk: 'RV2', waived: false });
+    expect(report.problems.join('\n')).toContain('the branch must be task/<id>');
+  }
+});
+
+it('CT-06flow: a proven display change of a mixed file needs no funds evidence; anything beside it does', () => {
+  const ID = 'B1-90zz';
+  const LEDGER = `ops/tasks/${ID}.yaml`;
+  const OLD_TEST = `${UNION}/goods.test.ts`;
+  const ledgerOf = (tester: string, paths: string[]): string =>
+    [
+      `id: ${ID}`,
+      'repo: rebate-platform',
+      'title: display fixture',
+      'type: impl',
+      'refs: []',
+      'refs_hash: {}',
+      'deps: []',
+      'paths:',
+      ...paths.map((p) => `  - '${p}'`),
+      ...(tester === 'none' ? [] : ['test_paths:', "  - 'test/spec/union/**'"]),
+      'impl: claude',
+      `tester: ${tester}`,
+      'accept:',
+      "  - 'pnpm verify'",
+      'status: todo',
+      'pr: null',
+      '',
+    ].join('\n');
+  const paths = [MAPPING, OLD_TEST, MAPPING_TEST, ORDERS];
+  const ledger = ledgerOf('none', paths);
+  const start = branchFromBase('display-base', {
+    [MAPPING]: MAPPING_TEXT,
+    [OLD_TEST]: "it('maps', () => {});\n",
+    [ORDERS]: ORDERS_TEXT,
+  });
+  let n = 0;
+  const run = (files: Record<string, string>, headRef = `task/${ID}`) => {
+    git(repo, ['checkout', '-q', '-b', `display-${n++}`, start]);
+    write(repo, files);
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'display']);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['checkout', '-q', 'task/B2-01a']);
+    return checkEvidence({ prDir: repo, base: start, head, headRef, trusted: TRUSTED });
+  };
+  const mapping = { [MAPPING]: MAPPING_NEXT, [LEDGER]: ledger };
+  const added = { [MAPPING_TEST]: "it('reads', () => {});\n" };
+  const ok = { ok: true, risk: 'RV1', problems: [] };
+
+  expect(run(mapping)).toMatchObject(ok);
+  expect(run({ ...mapping, ...added })).toMatchObject(ok);
+  expect(run({ [ORDERS]: ORDERS_NEXT, [LEDGER]: ledger })).toMatchObject(ok);
+
+  const strict: [string, ReturnType<typeof run>][] = [
+    ['money beside it', run({ ...mapping, [MAPPING]: MAPPING_MONEY })],
+    ['an existing test changed', run({ ...mapping, [OLD_TEST]: "it('less', () => {});\n" })],
+    ['only a test', run({ ...added, [LEDGER]: ledger })],
+    ['another union file', run({ ...mapping, [`${UNION}/orders.ts`]: 'export {};\n' })],
+    ['a new union rule test', run({ ...mapping, 'test/spec/union/x.test.ts': '// x\n' })],
+    ['a rule-test author', run({ ...mapping, [LEDGER]: ledgerOf('codex', paths) })],
+    ['a wide ledger', run({ ...mapping, [LEDGER]: ledgerOf('none', [`${UNION}/**`]) })],
+    ['no task', run(mapping, 'fix/image')],
+    ['a funds text', run({ [ORDERS]: ORDERS_MONEY, [LEDGER]: ledger })],
+  ];
+  for (const [name, report] of strict) {
+    expect(report, name).toMatchObject({ ok: false, risk: 'RV2' });
+  }
+
+  // What the trusted root agreed is not lowered by the head's ledger.
+  try {
+    for (const agreed of [ledgerOf('codex', paths), ledgerOf('none', [`${UNION}/**`])]) {
+      write(TRUSTED, { [LEDGER]: agreed });
+      expect(run(mapping)).toMatchObject({ ok: false, risk: 'RV2' });
+    }
+  } finally {
+    rmSync(join(TRUSTED, LEDGER));
+  }
+
+  // A mixed file that becomes a protected path keeps the full check.
+  const GATES = 'tools/guard/protected-paths.json';
+  const gates = readFileSync(join(TRUSTED, GATES), 'utf8');
+  try {
+    write(TRUSTED, {
+      [GATES]: JSON.stringify({ ...loadProtected(TRUSTED), class3_gates: [MAPPING] }),
+    });
+    expect(run(mapping)).toMatchObject({ ok: false, risk: 'RV2' });
+  } finally {
+    write(TRUSTED, { [GATES]: gates });
+  }
+});
+
+it('light changes: a non-task RV2 branch needs no evidence only for new rule tests, appended approvals or a moved SPEC_REF', () => {
+  const check = (name: string, files: Record<string, string>) =>
+    checkEvidence({
+      prDir: repo,
+      base,
+      head: branchFromBase(name, files),
+      headRef: name,
+      trusted: TRUSTED,
+    });
+  const added = check('test/more', { 'test/spec/money/more.test.ts': "it('more', () => {});\n" });
+  expect(added).toMatchObject({ ok: true, risk: 'RV2', task: null, waived: true });
+  expect(check('chore/spec-ref', { SPEC_REF: `${'a'.repeat(40)}\n` })).toMatchObject({
+    ok: true,
+    waived: true,
+  });
+  expect(check('chore/spec-ref-bad', { SPEC_REF: 'main\n' })).toMatchObject({ ok: false });
+  // A gate file, a module without a risk entry, a migration, a shared double: a task branch.
+  for (const file of [
+    'tools/guard/new-guard.ts',
+    'apps/api/src/modules/growth/index.ts',
+    'db/migrations/0002_x.sql',
+    'packages/testing/src/new.ts',
+  ]) {
+    const report = check(`chore/${file.replace(/[^a-z]/g, '-')}`, {
+      [file]: '-- x\n',
+      'test/spec/money/more.test.ts': "it('more', () => {});\n",
+    });
+    expect(report, file).toMatchObject({ ok: false, waived: false });
+    expect(report.problems.join('\n'), file).toContain('the branch must be task/<id>');
+    expect(report.notices.join('\n'), file).toContain(`needs a task: ${file}`);
+  }
+});
+
+it('light changes: ops/approvals.yaml may only gain entries at its end', () => {
+  const FILE = 'ops/approvals.yaml';
+  const start = branchFromBase('approvals-base', { [FILE]: 'approvals:\n  - id: 1\n' });
+  const check = (name: string, text: string) => {
+    git(repo, ['checkout', '-q', '-b', name, start]);
+    write(repo, { [FILE]: text });
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', name]);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['checkout', '-q', 'task/B2-01a']);
+    return checkEvidence({ prDir: repo, base: start, head, headRef: name, trusted: TRUSTED });
+  };
+  const appended = check('chore/append', 'approvals:\n  - id: 1\n  - id: 2\n');
+  expect(appended).toMatchObject({ ok: true, waived: true });
+  const edited = check('chore/edit', 'approvals:\n  - id: 3\n  - id: 2\n');
+  expect(edited).toMatchObject({ ok: false, waived: false });
+  expect(edited.notices.join('\n')).toContain('ops/approvals.yaml changes entries that exist');
+});
+
+it('light changes: money / attribution paths and task branches always need the evidence file', () => {
   const cases: [string, Record<string, string>][] = [
     ['chore/money', { 'packages/money/src/index.ts': 'export const a = 3;\n' }],
     ['chore/domain', { 'packages/domain/src/period.ts': 'export {};\n' }],
@@ -746,114 +1224,16 @@ it('owner waiver: touching a money / attribution implementation path still needs
     ['chore/migration', { 'db/migrations/0002_x.sql': 'select 1;\n' }],
   ];
   for (const [branch, files] of cases) {
-    const head = branchFromBase(branch, { 'tools/x.ts': 'export {};\n', ...files });
-    const report = checkEvidence({
-      prDir: repo,
-      base,
-      head,
-      headRef: branch,
-      trusted: TRUSTED,
-      approval: approved(head),
-    });
-    expect(report, branch).toMatchObject({ ok: false, waivable: false, waived: false });
+    const head = branchFromBase(branch, files);
+    const report = checkEvidence({ prDir: repo, base, head, headRef: branch, trusted: TRUSTED });
+    expect(report, branch).toMatchObject({ ok: false, waived: false });
     expect(report.money_paths, branch).toEqual(Object.keys(files));
-    expect(report.problems.join('\n'), branch).toContain(
-      'an owner approval label does not waive the evidence file',
-    );
   }
-  // A module that is not on the list and not in the risk map (here: growth) is waivable.
-  // (identity, catalog, then notification, were the example until they got their own RV1 entries in ops/risk-map.yaml.)
-  const growth = branchFromBase('chore/growth', {
-    'apps/api/src/modules/growth/index.ts': 'export {};\n',
-  });
-  expect(
-    checkEvidence({
-      prDir: repo,
-      base,
-      head: growth,
-      headRef: 'chore/growth',
-      trusted: TRUSTED,
-      approval: approved(growth),
-    }),
-  ).toMatchObject({ ok: true, waived: true, money_paths: [] });
-});
-
-it('owner waiver: task branches are unchanged', () => {
   const head = git(repo, ['rev-parse', 'task/B2-01a~1']); // the implementation, no evidence
-  const report = checkEvidence({
-    prDir: repo,
-    base,
-    head,
-    headRef: 'task/B2-01a',
-    trusted: TRUSTED,
-    approval: approved(head),
-  });
-  expect(report).toMatchObject({ ok: false, task: 'B2-01a', waivable: false, waived: false });
+  const input = { prDir: repo, base, head, headRef: 'task/B2-01a', trusted: TRUSTED };
+  const report = checkEvidence(input);
+  expect(report).toMatchObject({ ok: false, task: 'B2-01a', waived: false });
   expect(report.problems.join('\n')).toContain('without ops/evidence/B2-01a.json');
-});
-
-it('the CLI looks the approval up with --pr-number, exactly like the protected-paths workflow', () => {
-  const head = branchFromBase('chore/cli-waiver', { 'tools/y.ts': 'export {};\n' });
-  const script = join(REPO, 'tools/ci/evidence-check.ts');
-  const run = (labels: string[], labeledBy = 'o', liveHead = head) => {
-    const routes = join(SCRATCH, `routes-${labels.join('-')}-${labeledBy}-${liveHead}.json`);
-    writeFileSync(
-      routes,
-      JSON.stringify({
-        '/repos/o/r/pulls/7': {
-          status: 200,
-          body: { head: { sha: liveHead }, labels: labels.map((name) => ({ name })) },
-        },
-        '/repos/o/r/issues/7/events?per_page=100&page=1': {
-          status: 200,
-          body: labels.map((name) => ({
-            event: 'labeled',
-            label: { name },
-            actor: { login: labeledBy },
-          })),
-        },
-      }),
-    );
-    const res = spawnSync(
-      process.execPath,
-      [
-        '--import',
-        join(REPO, 'tools/ci/testing/fake-github.ts'),
-        script,
-        '--pr',
-        repo,
-        '--base',
-        base,
-        '--head',
-        head.slice(0, 12),
-        '--head-ref',
-        'chore/cli-waiver',
-        '--pr-number',
-        '7',
-        '--json',
-      ],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          COULI_FAKE_GITHUB: routes,
-          GITHUB_API_URL: 'https://api.github.invalid',
-          GITHUB_REPOSITORY: 'o/r',
-          GITHUB_REPOSITORY_OWNER: 'o',
-          GH_TOKEN: 'not-a-real-token',
-        },
-      },
-    );
-    return { status: res.status, report: JSON.parse(res.stdout) as Record<string, unknown> };
-  };
-  const label = `owner-approved-${head.slice(0, 12)}`;
-  expect(run([label])).toMatchObject({ status: 0, report: { ok: true, waived: true } });
-  expect(run([`owner-approved-${base.slice(0, 12)}`])).toMatchObject({
-    status: 1,
-    report: { ok: false, waived: false },
-  });
-  expect(run([label], 'ci-bot')).toMatchObject({ status: 1, report: { ok: false } });
-  expect(run([label], 'o', 'e'.repeat(40))).toMatchObject({ status: 1, report: { ok: false } });
 });
 
 it('[CR-02] a verify:fast record never stands in for the full verification', () => {
@@ -2652,17 +3032,16 @@ const modEvidence =
     ...(records === 'omit' ? {} : { modify_existing: records }),
   });
 
-const modCheck = (head: string, trusted: string, approval?: unknown) =>
+const modCheck = (head: string, trusted: string) =>
   checkEvidence({
     prDir: modRepo,
     base: modBase,
     head,
     headRef: 'task/B2-09v',
     trusted,
-    ...(approval === undefined ? {} : { approval: approval as ReturnType<typeof approved> }),
   });
 
-it('[CT-06zzzg] with the owner label and every change inside the declared block, the frozen test may change after spec_commit', () => {
+it('[CT-06zzzg] with every change inside the declared block, the frozen test may change after spec_commit', () => {
   modRepo = join(SCRATCH, 'modify-repo');
   mkdirSync(modRepo, { recursive: true });
   git(modRepo, ['init', '-q', '-b', 'main']);
@@ -2676,44 +3055,43 @@ it('[CT-06zzzg] with the owner label and every change inside the declared block,
   modBase = git(modRepo, ['rev-parse', 'HEAD']);
   const trusted = modTrusted('trusted-modify', 'tighten_only');
   const head = modBranch('mod-good', modSource(MOD_NEW), modEvidence());
-  const ok = modCheck(head, trusted, approved(head));
+  const ok = modCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok).toMatchObject({ ok: true, risk: 'RV2', task: 'B2-09v', approval_wanted: true });
   // Without modify_existing in the trusted ledger the same change is refused as before (and a
   // record without a ledger entry too).
-  const plain = modCheck(head, modTrusted('trusted-modify-none', null), approved(head));
+  const plain = modCheck(head, modTrusted('trusted-modify-none', null));
   expect(plain.ok).toBe(false);
   expect(plain.approval_wanted).toBe(false);
   expect(plain.problems.join('\n')).toContain(
     `spec_commit: rule tests changed after the rule-test commit: ${MOD_FILE} (M)`,
   );
   expect(plain.problems.join('\n')).toContain(
-    'modify_existing: the trusted ledger declares no modify_existing: a record without a ledger entry is refused',
+    'modify_existing: the task ledger declares no modify_existing: a record without a ledger entry is refused',
   );
 });
 
-it('[CT-06zzzg] without the owner label (not looked up, or not the owner) the entries do not apply', () => {
-  const trusted = modTrusted('trusted-modify', 'tighten_only');
-  const head = modBranch('mod-nolabel', modSource(MOD_NEW), modEvidence());
-  const local = modCheck(head, trusted);
-  expect(local.ok).toBe(false);
-  expect(local.approval_wanted).toBe(true);
-  const text = local.problems.join('\n');
-  expect(text).toContain(
-    `spec_commit: rule tests changed after the rule-test commit: ${MOD_FILE} (M) [declared in modify_existing, but without the owner approval label]`,
-  );
-  expect(text).toContain(
-    `modify_existing: the ledger declares 1 change(s) of frozen tests (modify_existing, CT-06zzzg, D10-701): they apply only with the owner's approval label \`owner-approved-${head.slice(0, 12)}\` on the PR head`,
-  );
-  expect(text).toContain('the label was not looked up (CI looks it up with --pr-number');
-  const refused = modCheck(head, trusted, {
-    ...approved(head),
-    approved: false,
-    actor: 'ci-bot',
-    reason: 'added by `ci-bot`',
+it('a change outside the declared block is refused before spec_commit too, unless protected_paths names the file', () => {
+  // The undeclared test is gutted in the rule-test commit itself: spec_commit is the head's parent.
+  git(modRepo, ['checkout', '-q', '-b', 'mod-early', modBase]);
+  write(modRepo, { [MOD_FILE]: modSource(MOD_NEW, { other: 'expect(2).toBe(2);' }) });
+  git(modRepo, ['commit', '-q', '-am', 'rule tests']);
+  const spec = git(modRepo, ['rev-parse', 'HEAD']);
+  const tree = git(modRepo, ['rev-parse', 'HEAD:test/spec']);
+  write(modRepo, {
+    'ops/evidence/B2-09v.json': JSON.stringify({ ...modEvidence()(tree), spec_commit: spec }),
   });
-  expect(refused.ok).toBe(false);
-  expect(refused.problems.join('\n')).toContain('owner approval: no (added by `ci-bot`)');
+  git(modRepo, ['add', '-A']);
+  git(modRepo, ['commit', '-q', '-m', 'evidence']);
+  const head = git(modRepo, ['rev-parse', 'HEAD']);
+  const dir = modTrusted('trusted-modify-early', 'tighten_only');
+  expect(modCheck(head, dir).problems.join('\n')).toMatch(
+    new RegExp(`${MOD_FILE}: .*changed outside the declared blocks: test block 1`),
+  );
+  const ledgerFile = join(dir, 'ops/tasks/B2-09v.yaml');
+  const text = readFileSync(ledgerFile, 'utf8');
+  writeFileSync(ledgerFile, `${text.trimEnd()}\nprotected_paths:\n  - ${MOD_FILE}\n`);
+  expect(modCheck(head, dir).problems).toEqual([]);
 });
 
 it('[CT-06zzzg] a change outside the declared block (an import, a helper, another test, a removed test) or the block removed stays refused', () => {
@@ -2748,7 +3126,7 @@ it('[CT-06zzzg] a change outside the declared block (an import, a helper, anothe
   ];
   for (const [name, content, want] of cases) {
     const head = modBranch(name, content, modEvidence());
-    const report = modCheck(head, trusted, approved(head));
+    const report = modCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
@@ -2805,7 +3183,7 @@ it('[CT-06zzzg] the evidence records each declared block before and after, chara
       }
       return d;
     });
-    const report = modCheck(head, trusted, approved(head));
+    const report = modCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
@@ -2815,7 +3193,7 @@ it('[CT-06zzzg] the evidence records each declared block before and after, chara
     modSource(MOD_OLD),
     modEvidence([modRecord({ after: MOD_OLD })]),
   );
-  expect(modCheck(same, trusted, approved(same)).problems.join('\n')).toContain(
+  expect(modCheck(same, trusted).problems.join('\n')).toContain(
     "modify_existing[0]: the declared block is the merge base's: the entry is redundant",
   );
 });
@@ -2830,7 +3208,7 @@ it('[CT-06zzzg] a flake_fix record needs loops: at least 20 runs, all green, whe
     ),
   ];
   const good = modBranch('mod-flake-good', modSource(MOD_NEW), modEvidence(flake({})));
-  expect(modCheck(good, trusted, approved(good)).problems).toEqual([]);
+  expect(modCheck(good, trusted).problems).toEqual([]);
   const cases: [string, Evidence][] = [
     ['19 runs', { loops: { ...LOOPS, runs: 19 } }],
     ['not all green', { loops: { ...LOOPS, all_green: false } }],
@@ -2844,7 +3222,7 @@ it('[CT-06zzzg] a flake_fix record needs loops: at least 20 runs, all green, whe
       modSource(MOD_NEW),
       modEvidence(flake(extra)),
     );
-    expect(modCheck(head, trusted, approved(head)).problems.join('\n'), name).toContain(
+    expect(modCheck(head, trusted).problems.join('\n'), name).toContain(
       'modify_existing[0].loops: a flake_fix record says { runs: an integer ≥ 20, all_green: true',
     );
   }
@@ -2853,7 +3231,7 @@ it('[CT-06zzzg] a flake_fix record needs loops: at least 20 runs, all green, whe
     modSource(MOD_NEW),
     modEvidence(flake({ mutation: MUTATION })),
   );
-  expect(modCheck(mutation, trusted, approved(mutation)).problems.join('\n')).toContain(
+  expect(modCheck(mutation, trusted).problems.join('\n')).toContain(
     'modify_existing[0].mutation: unknown field for a flake_fix record',
   );
 });
@@ -2896,7 +3274,7 @@ it('[CT-06zzzg] a rule-test file whose every change lies in its declared blocks 
   expect(req(same)).toEqual({ required: true, expected: [MOD_FILE] });
 });
 
-it('[CT-06zzzg] Codex r1 S2: a ledger only at the PR head never applies modify_existing: the file stays expected and the check fails', () => {
+it('[CT-06zzzg] a ledger at the PR head applies its modify_existing (规划/11 §7.3 row 26): the file is left out, the record is still wanted', () => {
   // The trusted root has no B2-09v ledger; the head adds one with modify_existing.
   const dir = join(SCRATCH, 'trusted-modify-absent');
   for (const file of ['tools/guard/protected-paths.json', 'ops/risk-map.yaml']) {
@@ -2940,7 +3318,7 @@ it('[CT-06zzzg] Codex r1 S2: a ledger only at the PR head never applies modify_e
     ],
   };
   const text = JSON.stringify(doc);
-  // A stays expected: the head's ledger is not read for modify_existing.
+  // A is left out: every change of it lies in the block the ledger declares.
   expect(
     redRequirement(
       { prDir: modRepo, base: modBase, head: spec, headRef: 'task/B2-09v', trusted: dir },
@@ -2948,18 +3326,15 @@ it('[CT-06zzzg] Codex r1 S2: a ledger only at the PR head never applies modify_e
       modBase,
       text,
     ),
-  ).toEqual({ required: true, expected: [B, MOD_FILE] });
+  ).toEqual({ required: true, expected: [B] });
   write(modRepo, { 'ops/evidence/B2-09v.json': `${JSON.stringify(doc, null, 2)}\n` });
   git(modRepo, ['add', '-A']);
   git(modRepo, ['commit', '-q', '-m', 'evidence']);
   const head = git(modRepo, ['rev-parse', 'HEAD']);
-  // No label, no record of each block: the red run does not cover A, the check fails.
   const report = modCheck(head, dir);
-  expect(report.ok).toBe(false);
-  expect(report.approval_wanted).toBe(false);
-  expect(report.problems.join('\n')).toContain(
-    `runs[0].expected: does not cover ${MOD_FILE}, a rule-test file the task added`,
-  );
+  expect(report).toMatchObject({ ok: false, approval_wanted: true });
+  expect(report.problems.join('\n')).toMatch(/modify_existing/);
+  expect(report.problems.join('\n')).not.toContain('does not cover');
 });
 
 // CT-06zzzzzr (D10-2125; spec-test r1 S2 out of scope): redRequirement takes its expected list
@@ -3037,7 +3412,7 @@ it('[CT-06zzzzzr] redRequirement leaves out a file with both kinds of declared c
 });
 
 // CT-06zzzk (D10-738 A, after B2-04zx): rows of .each tables declared by their expanded titles.
-it('[CT-06zzzk] the B2-04zx shape: every row of both .each tables declared, only the callbacks changed, with the label — the class 1 change passes; a row left out or a record without its row is refused', () => {
+it('[CT-06zzzk] the B2-04zx shape: every row of both .each tables declared, only the callbacks changed — the class 1 change passes; a row left out or a record without its row is refused', () => {
   const FILE = 'test/spec/orders/x/success-after-closed.int.test.ts';
   const inline = (body: string): string =>
     [
@@ -3179,7 +3554,6 @@ it('[CT-06zzzk] the B2-04zx shape: every row of both .each tables declared, only
       head,
       headRef: 'task/B2-04zx',
       trusted: dir,
-      approval: approved(head),
     });
   const all = [0, 1, 2, 3].map((i) => record(i));
   const good = branch('each-good', all);
@@ -3214,13 +3588,13 @@ const evTrusted = (name: string): string => {
 const evRecord = (extra: Evidence = {}): Evidence =>
   modRecord({ retitle_to: EV_NEW_TITLE, after: EV_RETITLED, ...extra });
 
-it('[CT-06zzzzr] a renamed frozen test: with the label, the record carrying the ledger retitle_to and the blocks of the old name at the base and the new at the head, the change after spec_commit passes', () => {
+it('[CT-06zzzzr] a renamed frozen test: the record carrying the ledger retitle_to and the blocks of the old name at the base and the new at the head, the change after spec_commit passes', () => {
   const trusted = evTrusted('trusted-retitle');
   expect(readFileSync(join(trusted, 'ops/tasks/B2-09v.yaml'), 'utf8')).toContain(
     `retitle_to: '${EV_NEW_TITLE}'`,
   );
   const head = modBranch('retitle-good', modSource(EV_RETITLED), modEvidence([evRecord()]));
-  const ok = modCheck(head, trusted, approved(head));
+  const ok = modCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok).toMatchObject({ ok: true, task: 'B2-09v', approval_wanted: true });
   // before / after are checked by the new name at the head: the old-titled text is not the head's.
@@ -3229,7 +3603,7 @@ it('[CT-06zzzzr] a renamed frozen test: with the label, the record carrying the 
     modSource(EV_RETITLED),
     modEvidence([evRecord({ after: MOD_NEW })]),
   );
-  expect(modCheck(oldAfter, trusted, approved(oldAfter)).problems.join('\n')).toContain(
+  expect(modCheck(oldAfter, trusted).problems.join('\n')).toContain(
     "modify_existing[0].after: must be the block's text at the head, character for character",
   );
   const newBefore = modBranch(
@@ -3237,7 +3611,7 @@ it('[CT-06zzzzr] a renamed frozen test: with the label, the record carrying the 
     modSource(EV_RETITLED),
     modEvidence([evRecord({ before: modTest(EV_NEW_TITLE, 'await waitFor(60_000);') })]),
   );
-  expect(modCheck(newBefore, trusted, approved(newBefore)).problems.join('\n')).toContain(
+  expect(modCheck(newBefore, trusted).problems.join('\n')).toContain(
     "modify_existing[0].before: must be the block's text at the merge base, character for character",
   );
   // The record's test stays the ledger's (old) name.
@@ -3246,7 +3620,7 @@ it('[CT-06zzzzr] a renamed frozen test: with the label, the record carrying the 
     modSource(EV_RETITLED),
     modEvidence([evRecord({ test: EV_NEW_TITLE })]),
   );
-  expect(modCheck(newTest, trusted, approved(newTest)).problems.join('\n')).toContain(
+  expect(modCheck(newTest, trusted).problems.join('\n')).toContain(
     `modify_existing[0].test: must be "${MOD_TEST}" (ledger order)`,
   );
 });
@@ -3261,7 +3635,7 @@ it('[CT-06zzzzr] the record retitle_to must be the ledger value, character for c
       Object.fromEntries(Object.entries(evRecord()).filter(([k]) => k !== 'retitle_to')),
     ]),
   );
-  const m = modCheck(missing, trusted, approved(missing));
+  const m = modCheck(missing, trusted);
   expect(m.ok).toBe(false);
   expect(m.problems.join('\n')).toContain(want);
   const cases: [string, unknown][] = [
@@ -3276,7 +3650,7 @@ it('[CT-06zzzzr] the record retitle_to must be the ledger value, character for c
       modSource(EV_RETITLED),
       modEvidence([evRecord({ retitle_to: value })]),
     );
-    const report = modCheck(head, trusted, approved(head));
+    const report = modCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toContain(want);
   }
@@ -3286,7 +3660,7 @@ it('[CT-06zzzzr] the record retitle_to must be the ledger value, character for c
     modSource(MOD_NEW),
     modEvidence([modRecord({ retitle_to: EV_NEW_TITLE })]),
   );
-  const p = modCheck(plain, modTrusted('trusted-modify', 'tighten_only'), approved(plain));
+  const p = modCheck(plain, modTrusted('trusted-modify', 'tighten_only'));
   expect(p.ok).toBe(false);
   expect(p.problems.join('\n')).toMatch(/modify_existing\[0\]\.retitle_to: /);
 });
@@ -3299,7 +3673,7 @@ it('[CT-06zzzzr] a ledger rename the head did not make (old title kept, or the o
     modSource(MOD_NEW),
     modEvidence([evRecord({ after: MOD_NEW })]),
   );
-  const k = modCheck(kept, trusted, approved(kept));
+  const k = modCheck(kept, trusted);
   expect(k.ok).toBe(false);
   expect(k.problems.join('\n')).toContain(
     `spec_commit: rule tests changed after the rule-test commit: ${MOD_FILE} (M) [declared in modify_existing, but`,
@@ -3313,14 +3687,14 @@ it('[CT-06zzzzr] a ledger rename the head did not make (old title kept, or the o
     modSource(`${MOD_OLD}\n${EV_RETITLED}`),
     modEvidence([evRecord()]),
   );
-  const c = modCheck(copied, trusted, approved(copied));
+  const c = modCheck(copied, trusted);
   expect(c.ok).toBe(false);
   expect(c.problems.join('\n')).toContain(
     `spec_commit: rule tests changed after the rule-test commit: ${MOD_FILE} (M) [declared in modify_existing, but`,
   );
   // The positive control: the plain rename passes with the same ledger.
   const good = modBranch('retitle-good-2', modSource(EV_RETITLED), modEvidence([evRecord()]));
-  expect(modCheck(good, trusted, approved(good)).problems).toEqual([]);
+  expect(modCheck(good, trusted).problems).toEqual([]);
 });
 
 // CT-06zzzzw (FU-MODIFY-EXISTING-RULE-CHANGE, D10-1299 ③, after B3-08zc): a frozen test changed
@@ -3351,12 +3725,12 @@ const rwRecord = (extra: Evidence = {}): Evidence =>
     ).filter(([, v]) => v !== undefined),
   );
 
-it('[CT-06zzzzw] a rule_change record with a non-empty mutation and the ledger br passes with the label after spec_commit', () => {
+it('[CT-06zzzzw] a rule_change record with a non-empty mutation and the ledger br passes after spec_commit', () => {
   const trusted = rwTrusted('trusted-rule-change');
   const ledger = readFileSync(join(trusted, 'ops/tasks/B2-09v.yaml'), 'utf8');
   expect(ledger).toContain('    reason: rule_change\n    br: [BR-PAY-09, BR-PAY-11a]\n');
   const head = modBranch('rw-good', modSource(MOD_NEW), modEvidence([rwRecord()]));
-  const ok = modCheck(head, trusted, approved(head));
+  const ok = modCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok).toMatchObject({ ok: true, risk: 'RV2', task: 'B2-09v', approval_wanted: true });
   // A note is allowed as for the other reasons.
@@ -3365,13 +3739,7 @@ it('[CT-06zzzzw] a rule_change record with a non-empty mutation and the ledger b
     modSource(MOD_NEW),
     modEvidence([rwRecord({ note: 'old rule put back: the test turns red' })]),
   );
-  expect(modCheck(noted, trusted, approved(noted)).problems).toEqual([]);
-  // Without the label the entries do not apply, as for the other reasons.
-  const local = modCheck(head, trusted);
-  expect(local.ok).toBe(false);
-  expect(local.problems.join('\n')).toContain(
-    `spec_commit: rule tests changed after the rule-test commit: ${MOD_FILE} (M) [declared in modify_existing, but without the owner approval label]`,
-  );
+  expect(modCheck(noted, trusted).problems).toEqual([]);
 });
 
 it('[CT-06zzzzw] a rule_change record is refused without a non-empty mutation, with a br other than the ledger, with loops, or under another reason', () => {
@@ -3415,7 +3783,7 @@ it('[CT-06zzzzw] a rule_change record is refused without a non-empty mutation, w
       modSource(MOD_NEW),
       modEvidence([rwRecord(extra)]),
     );
-    const report = modCheck(head, trusted, approved(head));
+    const report = modCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
@@ -3425,7 +3793,7 @@ it('[CT-06zzzzw] a rule_change record is refused without a non-empty mutation, w
     modSource(MOD_NEW),
     modEvidence([rwRecord({ loops: LOOPS })]),
   );
-  expect(modCheck(loops, trusted, approved(loops)).problems).toEqual([
+  expect(modCheck(loops, trusted).problems).toEqual([
     expect.stringMatching(
       /^ops\/evidence\/B2-09v\.json: modify_existing\[0\]\.loops: unknown field/,
     ),
@@ -3438,7 +3806,7 @@ it('[CT-06zzzzw] tighten_only and flake_fix records may not carry br (unknown fi
     modSource(MOD_NEW),
     modEvidence([modRecord({ br: ['BR-PAY-09'] })]),
   );
-  const t = modCheck(tight, modTrusted('trusted-modify', 'tighten_only'), approved(tight));
+  const t = modCheck(tight, modTrusted('trusted-modify', 'tighten_only'));
   expect(t.ok).toBe(false);
   expect(t.problems.join('\n')).toMatch(/modify_existing\[0\]\.br: unknown field/);
   const flake = modBranch(
@@ -3452,7 +3820,7 @@ it('[CT-06zzzzw] tighten_only and flake_fix records may not carry br (unknown fi
       ),
     ]),
   );
-  const f = modCheck(flake, modTrusted('trusted-modify-flake', 'flake_fix'), approved(flake));
+  const f = modCheck(flake, modTrusted('trusted-modify-flake', 'flake_fix'));
   expect(f.ok).toBe(false);
   expect(f.problems.join('\n')).toMatch(/modify_existing\[0\]\.br: unknown field/);
 });
@@ -3477,10 +3845,10 @@ const rmRecord = (extra: Evidence = {}): Evidence =>
     ...extra,
   });
 
-it('[AC-CT-06zzzzzzzt-UNIT#14] a rule_change record with a removal_check on a block that only removes passes with the label; both records, neither, a bad field or no note is refused', () => {
+it('[AC-CT-06zzzzzzzt-UNIT#14] a rule_change record with a removal_check on a block that only removes passes; both records, neither, a bad field or no note is refused', () => {
   const trusted = rwTrusted('trusted-removal-check');
   const head = modBranch('rm-good', modSource(RM_NEW), modEvidence([rmRecord()]));
-  const ok = modCheck(head, trusted, approved(head));
+  const ok = modCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok).toMatchObject({ ok: true, risk: 'RV2', task: 'B2-09v', approval_wanted: true });
   const cases: [string, Evidence, RegExp][] = [
@@ -3534,7 +3902,7 @@ it('[AC-CT-06zzzzzzzt-UNIT#14] a rule_change record with a removal_check on a bl
       modSource(RM_NEW),
       modEvidence([rmRecord(extra)]),
     );
-    const report = modCheck(branch, trusted, approved(branch));
+    const report = modCheck(branch, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
@@ -3547,13 +3915,13 @@ it('[AC-CT-06zzzzzzzt-UNIT#15] removal_check on a block that adds a statement is
     modSource(MOD_NEW),
     modEvidence([rmRecord({ after: MOD_NEW })]),
   );
-  const report = modCheck(head, trusted, approved(head));
+  const report = modCheck(head, trusted);
   expect(report.ok).toBe(false);
   expect(report.problems.join('\n')).toMatch(
     /modify_existing\[0\]\.removal_check: the block does not only remove whole statements \(such a block needs mutation killed\): [^\n]*: f \. send = \( \) => expect \. fail \( 'sent' \) ;/,
   );
   const mutated = modBranch('rm-adds-mutation', modSource(MOD_NEW), modEvidence([rwRecord()]));
-  expect(modCheck(mutated, trusted, approved(mutated)).problems).toEqual([]);
+  expect(modCheck(mutated, trusted).problems).toEqual([]);
 });
 
 it('[AC-CT-06zzzzzzzt-UNIT#16] a tighten_only record may not carry removal_check', () => {
@@ -3562,7 +3930,7 @@ it('[AC-CT-06zzzzzzzt-UNIT#16] a tighten_only record may not carry removal_check
     modSource(MOD_NEW),
     modEvidence([modRecord({ removal_check: REMOVAL_CHECK })]),
   );
-  const report = modCheck(head, modTrusted('trusted-modify', 'tighten_only'), approved(head));
+  const report = modCheck(head, modTrusted('trusted-modify', 'tighten_only'));
   expect(report.ok).toBe(false);
   expect(report.problems.join('\n')).toMatch(
     /modify_existing\[0\]\.removal_check: unknown field for a tighten_only record: removal_check is only allowed on a rule_change record/,
@@ -3571,7 +3939,7 @@ it('[AC-CT-06zzzzzzzt-UNIT#16] a tighten_only record may not carry removal_check
 
 // CT-06zzzzzb (D10-1356 ②): a trusted ledger whose rule_change br names an id outside its refs is
 // refused by parseTaskFile, so evidence-check cannot read it: as for any unreadable trusted ledger
-// (readTrustedLedger) no modify_existing applies, the change of the frozen test is refused and the
+// (readLedger) no modify_existing applies, the change of the frozen test is refused and the
 // record has no ledger entry.
 it('[CT-06zzzzzb] a trusted ledger whose rule_change br is not in its refs cannot be read: the declared change does not apply', () => {
   const trusted = rwTrusted('trusted-rule-change-br-outside');
@@ -3582,7 +3950,7 @@ it('[CT-06zzzzzb] a trusted ledger whose rule_change br is not in its refs canno
   expect(outside).toContain('    br: [BR-PAY-09, BR-PAY-11a]\n');
   write(trusted, { 'ops/tasks/B2-09v.yaml': outside });
   const head = modBranch('rw-br-outside', modSource(MOD_NEW), modEvidence([rwRecord()]));
-  const report = modCheck(head, trusted, approved(head));
+  const report = modCheck(head, trusted);
   expect(report.ok).toBe(false);
   expect(report.approval_wanted).toBe(false);
   const text = report.problems.join('\n');
@@ -3591,11 +3959,11 @@ it('[CT-06zzzzzb] a trusted ledger whose rule_change br is not in its refs canno
   );
   expect(text).not.toContain('[declared in modify_existing');
   expect(text).toContain(
-    'modify_existing: the trusted ledger declares no modify_existing: a record without a ledger entry is refused',
+    'modify_existing: the task ledger declares no modify_existing: a record without a ledger entry is refused',
   );
   // The positive control: the same head with the ledger's refs naming both ids passes.
   const good = rwTrusted('trusted-rule-change-br-inside');
-  expect(modCheck(head, good, approved(head)).problems).toEqual([]);
+  expect(modCheck(head, good).problems).toEqual([]);
 });
 
 // CT-06zzzzzb (D10-1356 ③): a rule_change record's before / after are held to the blocks at the
@@ -3635,7 +4003,7 @@ it('[CT-06zzzzzb] a rule_change record whose before or after differs from the ac
       modSource(MOD_NEW),
       modEvidence([rwRecord(extra)]),
     );
-    const report = modCheck(head, trusted, approved(head));
+    const report = modCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
@@ -3645,7 +4013,7 @@ it('[CT-06zzzzzb] a rule_change record whose before or after differs from the ac
     modSource(MOD_NEW),
     modEvidence([rwRecord({ after: `${MOD_NEW} ` })]),
   );
-  expect(modCheck(off, trusted, approved(off)).problems).toEqual([
+  expect(modCheck(off, trusted).problems).toEqual([
     expect.stringMatching(
       /^ops\/evidence\/B2-09v\.json: modify_existing\[0\]\.after: must be the block's text at the head/,
     ),
@@ -3700,14 +4068,13 @@ function rcBranch(name: string, content: string, records: unknown[]): string {
   git(rcRepo, ['commit', '-q', '-m', 'evidence']);
   return git(rcRepo, ['rev-parse', 'HEAD']);
 }
-const rcCheck = (head: string, trusted: string, approval?: ReturnType<typeof approved>) =>
+const rcCheck = (head: string, trusted: string) =>
   checkEvidence({
     prDir: rcRepo,
     base: rcBase,
     head,
     headRef: 'task/B2-09v',
     trusted,
-    ...(approval === undefined ? {} : { approval }),
   });
 const rcRecord = (extra: Evidence = {}): Evidence =>
   Object.fromEntries(
@@ -3729,25 +4096,20 @@ it('[CT-06zzzzzh] MONEY_PATHS is still exported by evidence-check: the one list 
   expect(MONEY_PATHS).toContain('packages/money/src/**');
 });
 
-it('[CT-06zzzzzh] a ruling_correction record with mutation and the ledger overturned and basis passes with the label after spec_commit; without the label it does not apply', () => {
+it('[CT-06zzzzzh] a ruling_correction record with mutation and the ledger overturned and basis passes after spec_commit', () => {
   const trusted = rcTrusted('trusted-ruling-correction');
   const ledger = readFileSync(join(trusted, 'ops/tasks/B2-09v.yaml'), 'utf8');
   expect(ledger).toContain(
     `    reason: ruling_correction\n    overturned: D10-1488\n    basis: '${RC_BASIS}'\n    ruling: D10-1519\n`,
   );
   const head = rcBranch('rc-good', modSource(MOD_NEW), [rcRecord()]);
-  const ok = rcCheck(head, trusted, approved(head));
+  const ok = rcCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok).toMatchObject({ ok: true, risk: 'RV2', task: 'B2-09v', approval_wanted: true });
   const noted = rcBranch('rc-good-note', modSource(MOD_NEW), [
     rcRecord({ note: 'the later ruling put back to the old one: the test turns red' }),
   ]);
-  expect(rcCheck(noted, trusted, approved(noted)).problems).toEqual([]);
-  const local = rcCheck(head, trusted);
-  expect(local.ok).toBe(false);
-  expect(local.problems.join('\n')).toContain(
-    `spec_commit: rule tests changed after the rule-test commit: ${RC_FILE} (M) [declared in modify_existing, but without the owner approval label]`,
-  );
+  expect(rcCheck(noted, trusted).problems).toEqual([]);
 });
 
 it('[CT-06zzzzzh] a ruling_correction record is refused without a killed mutant, with overturned or basis missing or not the ledger, with br or loops, under another reason, or with before / after off', () => {
@@ -3796,13 +4158,13 @@ it('[CT-06zzzzzh] a ruling_correction record is refused without a killed mutant,
     const head = rcBranch(`rc-rec-${name.replace(/ /g, '-')}`, modSource(MOD_NEW), [
       rcRecord(extra),
     ]);
-    const report = rcCheck(head, trusted, approved(head));
+    const report = rcCheck(head, trusted);
     expect(report.ok, name).toBe(false);
     expect(report.problems.join('\n'), name).toMatch(want);
   }
   // The only fault of a record whose basis is off: the basis.
   const off = rcBranch('rc-basis-only', modSource(MOD_NEW), [rcRecord({ basis: '规划/04 §3' })]);
-  expect(rcCheck(off, trusted, approved(off)).problems).toEqual([
+  expect(rcCheck(off, trusted).problems).toEqual([
     expect.stringMatching(/^ops\/evidence\/B2-09v\.json: modify_existing\[0\]\.basis: must be /),
   ]);
 });
@@ -3815,7 +4177,7 @@ it('[CT-06zzzzzh] tighten_only and rule_change records may not carry overturned 
       modSource(MOD_NEW),
       modEvidence([modRecord({ [key]: value })]),
     );
-    const t = modCheck(tight, modTrusted('trusted-modify', 'tighten_only'), approved(tight));
+    const t = modCheck(tight, modTrusted('trusted-modify', 'tighten_only'));
     expect(t.ok, key).toBe(false);
     expect(t.problems.join('\n'), key).toContain(`modify_existing[0].${key}: unknown field`);
     const rw = modBranch(
@@ -3823,7 +4185,7 @@ it('[CT-06zzzzzh] tighten_only and rule_change records may not carry overturned 
       modSource(MOD_NEW),
       modEvidence([rwRecord({ [key]: value })]),
     );
-    const r = modCheck(rw, rwTrusted('trusted-rule-change'), approved(rw));
+    const r = modCheck(rw, rwTrusted('trusted-rule-change'));
     expect(r.ok, key).toBe(false);
     expect(r.problems.join('\n'), key).toContain(`modify_existing[0].${key}: unknown field`);
   }
@@ -3837,7 +4199,7 @@ it('[CT-06zzzzzh] a trusted ledger whose ruling_correction entry names a money o
     modSource(MOD_NEW),
     modEvidence([rcRecord({ file: MOD_FILE })]),
   );
-  const report = modCheck(head, trusted, approved(head));
+  const report = modCheck(head, trusted);
   expect(report.ok).toBe(false);
   expect(report.approval_wanted).toBe(false);
   const text = report.problems.join('\n');
@@ -3846,12 +4208,12 @@ it('[CT-06zzzzzh] a trusted ledger whose ruling_correction entry names a money o
   );
   expect(text).not.toContain('[declared in modify_existing');
   expect(text).toContain(
-    'modify_existing: the trusted ledger declares no modify_existing: a record without a ledger entry is refused',
+    'modify_existing: the task ledger declares no modify_existing: a record without a ledger entry is refused',
   );
 });
 
 // CT-06zzzzzi (D10-1662): a file-level support entry (scope: support) of a frozen rule-test file:
-// its code outside the blocks may change after spec_commit, with the label and the file's record;
+// its code outside the blocks may change after spec_commit, with the file's record;
 // an assertion line there, or a block changed without its own entry, is refused. On the
 // CT-06zzzg fixture repository (modRepo, built by the first [CT-06zzzg] case above).
 // Round 3 (D10-1689 whitelist A): a new const, tokens only inserted (no arrow, no default value).
@@ -3895,7 +4257,7 @@ it('[CT-06zzzzzi] evidence-check: a support entry lets tokens inserted outside t
   expect(supLedger()).toContain('scope: support');
   const good = modSource(MOD_OLD, { extra: SUP_HELPER_NEW });
   const head = modBranch('sup-good', good, modEvidence([supRecord(good)]));
-  const ok = modCheck(head, trusted, approved(head));
+  const ok = modCheck(head, trusted);
   expect(ok.problems).toEqual([]);
   expect(ok.approval_wanted).toBe(true);
   // An added line outside the blocks with an assertion: named with its head line (line 2).
@@ -3903,7 +4265,7 @@ it('[CT-06zzzzzi] evidence-check: a support entry lets tokens inserted outside t
     extra: 'const check = (v: number) => expect(v).toBe(1);',
   });
   const a = modBranch('sup-assert', asserting, modEvidence([supRecord(asserting)]));
-  const refused = modCheck(a, trusted, approved(a)).problems.join('\n');
+  const refused = modCheck(a, trusted).problems.join('\n');
   expect(refused).toContain(
     `${MOD_FILE} (M) [declared in modify_existing (scope: support), but outside the test blocks a support file may only gain tokens`,
   );
@@ -3916,25 +4278,25 @@ it('[CT-06zzzzzi] evidence-check: a support entry lets tokens inserted outside t
     "import { it } from 'vitest';",
   );
   const u = modBranch('sup-unimport', unimported, modEvidence([supRecord(unimported)]));
-  const ru = modCheck(u, trusted, approved(u)).problems.join('\n');
+  const ru = modCheck(u, trusted).problems.join('\n');
   expect(ru).toContain('an assertion line changed outside the test blocks');
   expect(ru).toContain("base line 1: `import { expect, it } from 'vitest';`");
   expect(ru).toContain('base line 1: `expect` removed or changed');
   // The declared-block change without a block entry: the support entry does not cover it.
   const block = modSource(MOD_NEW, { extra: SUP_HELPER_NEW });
   const b = modBranch('sup-block', block, modEvidence([supRecord(block)]));
-  expect(modCheck(b, trusted, approved(b)).problems.join('\n')).toContain(
+  expect(modCheck(b, trusted).problems.join('\n')).toContain(
     `test block 2 ("${MOD_TEST}") is not declared and differs from the base`,
   );
   // The file unchanged at the head: the record says so and the entry is redundant.
   const same = modSource(MOD_OLD);
   const c = modBranch('sup-same', same, modEvidence([supRecord(same)]));
-  expect(modCheck(c, trusted, approved(c)).problems.join('\n')).toContain(
+  expect(modCheck(c, trusted).problems.join('\n')).toContain(
     "modify_existing[0]: the file is the merge base's: the entry is redundant",
   );
   // A block record shape on a support entry: test / before / after / mutation are unknown fields.
   const d = modBranch('sup-shape', good, modEvidence([{ ...supRecord(good), test: MOD_TEST }]));
-  expect(modCheck(d, trusted, approved(d)).problems.join('\n')).toContain(
+  expect(modCheck(d, trusted).problems.join('\n')).toContain(
     'modify_existing[0].test: unknown field for a support record (rule_change)',
   );
 });
@@ -3964,26 +4326,26 @@ it('[CT-06zzzzzi] evidence-check round 2: a support file changed in the rule-tes
   // Data only, in the rule-test commit: passes.
   const good = modSource(MOD_OLD, { extra: SUP_HELPER_NEW });
   const g = supBranchVia('sup-r2-good', good);
-  expect(modCheck(g, trusted, approved(g)).problems).toEqual([]);
+  expect(modCheck(g, trusted).problems).toEqual([]);
   // An assertion line added in the rule-test commit: no class 1 hit after spec_commit, still refused.
   const asserting = modSource(MOD_OLD, {
     extra: 'const check = (v: number) => expect(v).toBe(1);',
   });
   const a = supBranchVia('sup-r2-assert', asserting);
-  const ra = modCheck(a, trusted, approved(a)).problems.join('\n');
+  const ra = modCheck(a, trusted).problems.join('\n');
   expect(ra).not.toContain('rule tests changed after the rule-test commit');
   expect(ra).toContain(`${where} outside the test blocks a support file may only gain tokens`);
   expect(ra).toContain('head line 2: an assertion call inserted (`expect`)');
   // An assertion helper called (S1-2), in the rule-test commit.
   const helper = modSource(MOD_OLD, { extra: 'void helpers.expectAmount(1);' });
   const h = supBranchVia('sup-r2-helper', helper);
-  expect(modCheck(h, trusted, approved(h)).problems.join('\n')).toContain(
+  expect(modCheck(h, trusted).problems.join('\n')).toContain(
     'head line 2: an assertion call inserted (`expectAmount`)',
   );
   // A block changed in the rule-test commit without its block entry.
   const block = modSource(MOD_NEW, { extra: SUP_HELPER_NEW });
   const b = supBranchVia('sup-r2-block', block);
-  expect(modCheck(b, trusted, approved(b)).problems.join('\n')).toContain(
+  expect(modCheck(b, trusted).problems.join('\n')).toContain(
     `${where} test block 2 ("${MOD_TEST}") is not declared and differs from the base`,
   );
 });
@@ -4120,7 +4482,6 @@ it('[CT-06zzzzzr] checkEvidence: rows of it.each(ACTIONS) with ACTIONS from a sa
       head,
       headRef: 'task/B1-02k',
       trusted,
-      approval: approved(head),
     });
   // The same-directory kit: both rows expanded from it on both sides; the change passes.
   const good = branch('kit-good', null, source(NEW, './kit.ts'));
@@ -4196,7 +4557,7 @@ it('[CT-06zzzzzv] expectedRedFiles: the risk-state step-up row declared by its f
 });
 
 // CT-06zzzzzz (D10-2341): the early shape check, merge-base(base, spec) → spec against the ledger
-// at spec; no evidence file, no owner label. (The rule tests of test/spec/ci/evidence-check-early
+// at spec; no evidence file. (The rule tests of test/spec/ci/evidence-check-early
 // cover the CLI; these the cases next to them.)
 const EARLY_FROZEN = 'test/spec/identity/early/frozen.test.ts';
 const earlyLedger = (modifyExisting = ''): string =>
@@ -4263,7 +4624,7 @@ it('[CT-06zzzzzz] checkEarly reports a frozen file renamed out of the class 1 pa
   expect(report.problems[0]).toMatch(/removed or renamed/u);
 });
 
-it('[CT-06zzzzzz] checkEarly passes an untouched declared file with a note, notes the label once, and ignores an evidence file', () => {
+it('[CT-06zzzzzz] checkEarly passes an untouched declared file with a note, and ignores an evidence file', () => {
   const { dir, spec } = earlyRepo('declared-unchanged', {
     'ops/tasks/X1-07.yaml': earlyLedger(EARLY_SUPPORT),
     'ops/evidence/X1-07.json': 'not json\n',
@@ -4273,7 +4634,6 @@ it('[CT-06zzzzzz] checkEarly passes an untouched declared file with a note, note
   const report = checkEarly({ prDir: dir, task: 'X1-07', base: 'main', spec, trusted: REPO });
   expect(report.problems).toEqual([]);
   expect(report.notes).toHaveLength(2);
-  expect(report.notes.filter((n) => n.includes('owner-approved-'))).toHaveLength(1);
   expect(report.notes.find((n) => n.startsWith(EARLY_FROZEN))).toMatch(/unchanged/u);
 });
 
@@ -4394,7 +4754,6 @@ it('[CT-06zzzzzzzc] r2 S1-1: whether an entry is a whole block is ruled at the m
     head: r.head,
     headRef: 'task/B2-09v',
     trusted,
-    approval: approved(r.head),
   });
   expect(report.problems.filter((p) => p.includes('spec_commit'))).toEqual([]);
   // The control: a change outside the block after spec_commit is still refused.
@@ -4410,7 +4769,6 @@ it('[CT-06zzzzzzzc] r2 S1-1: whether an entry is a whole block is ruled at the m
     head: outside.head,
     headRef: 'task/B2-09v',
     trusted,
-    approval: approved(outside.head),
   });
   expect(refused.problems.join('\n')).toMatch(
     /spec_commit: rule tests changed after the rule-test commit: .*changed outside the declared blocks/u,

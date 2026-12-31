@@ -27,7 +27,7 @@ function rejected(code: number, data?: unknown): Response {
 
 type Handler = () => Response | Promise<Response>;
 
-function setup(next: 'totp' | 'change_password' | 'bind_totp' = 'totp') {
+function setup(next: 'totp' | 'change_password' | 'bind_totp' | 'session' = 'totp') {
   const queues = new Map<string, Handler[]>();
   const calls: { path: string; body: unknown; authorization: string | null }[] = [];
   const values = new Map<string, string>();
@@ -50,6 +50,7 @@ function setup(next: 'totp' | 'change_password' | 'bind_totp' = 'totp') {
         return ok({ next: 'bind_totp', login_ticket: 'ticket-bind', ticket_expires_at: 'x' });
       case '/admin/v1/auth/totp/secret':
         return ok(SECRET);
+      case '/admin/v1/auth/session':
       case '/admin/v1/auth/totp':
       case '/admin/v1/auth/totp/bind':
         return ok(SESSION);
@@ -303,5 +304,77 @@ it('a revoke that never answers is given up after 10 seconds; the local session 
   expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   await expect(request).resolves.toMatchObject({ success: true, redirectTo: '/login' });
+  expect(h.auth.getToken()).toBeNull();
+});
+
+it('next=session: the ticket is exchanged at once, with no step shown in between', async () => {
+  const h = setup('session');
+  const shown: string[] = [];
+  h.auth.subscribe(() => shown.push(h.auth.getSnapshot().step));
+  expect(await h.auth.login(CREDENTIALS)).toEqual({ success: true });
+  expect(h.calls.map(({ path, body }) => ({ path, body }))).toEqual([
+    { path: '/admin/v1/auth/login', body: { username: 'ops-yi', password: 'p' } },
+    { path: '/admin/v1/auth/session', body: { login_ticket: 'ticket-session' } },
+  ]);
+  expect(new Set(shown)).toEqual(new Set(['credentials', 'done']));
+  expect(h.auth.getSnapshot()).toEqual({
+    step: 'done',
+    username: 'ops-yi',
+    finishedAt: 'credentials',
+  });
+  expect(h.auth.getToken()).toBe(SESSION.admin_token);
+});
+
+it('next=session after the initial password was changed finishes the login too', async () => {
+  const h = setup('change_password');
+  await h.auth.login(CREDENTIALS);
+  h.queue('/admin/v1/auth/password', () =>
+    ok({ next: 'session', login_ticket: 'ticket-2', ticket_expires_at: 'x' }),
+  );
+  expect(await h.auth.login({ step: 'change_password', newPassword: 'n' })).toEqual({
+    success: true,
+  });
+  expect(h.calls.at(-1)).toMatchObject({
+    path: '/admin/v1/auth/session',
+    body: { login_ticket: 'ticket-2' },
+  });
+  expect(h.auth.getSnapshot()).toMatchObject({ step: 'done', finishedAt: 'change_password' });
+});
+
+it('a refused exchange goes back to the first step without a session; so does a network failure', async () => {
+  const h = setup('session');
+  h.queue('/admin/v1/auth/session', () => rejected(10001, { reason: 'login_ticket_expired' }));
+  expect(await h.auth.login(CREDENTIALS)).toMatchObject({ success: false });
+  expect(h.auth.getSnapshot()).toEqual({
+    step: 'credentials',
+    username: 'ops-yi',
+    error: { key: 'error.10001.login_ticket_expired' },
+  });
+  h.queue('/admin/v1/auth/login', () =>
+    ok({ next: 'change_password', login_ticket: 'ticket-1', ticket_expires_at: 'x' }),
+  );
+  await h.auth.login(CREDENTIALS);
+  h.queue('/admin/v1/auth/password', () =>
+    ok({ next: 'session', login_ticket: 'ticket-2', ticket_expires_at: 'x' }),
+  );
+  h.queue('/admin/v1/auth/session', () => Promise.reject(new TypeError('offline')));
+  await h.auth.login({ step: 'change_password', newPassword: 'n' });
+  expect(h.auth.getSnapshot()).toEqual({
+    step: 'credentials',
+    username: 'ops-yi',
+    error: { key: 'error.network' },
+  });
+  expect(h.auth.getToken()).toBeNull();
+});
+
+it('leaving the login page while the ticket is exchanged starts no session', async () => {
+  const h = setup('session');
+  const answer = deferred();
+  h.queue('/admin/v1/auth/session', () => answer.promise);
+  const login = h.auth.login(CREDENTIALS);
+  await vi.waitFor(() => expect(h.calls).toHaveLength(2));
+  h.auth.resetLogin();
+  answer.resolve(ok(SESSION));
+  expect(await login).toEqual({ success: false });
   expect(h.auth.getToken()).toBeNull();
 });

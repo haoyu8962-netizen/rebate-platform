@@ -309,7 +309,7 @@ export const errorCodes = {
     retry: "刷新后",
     retry_kind: "after_action",
     retry_kind_by_reason: {},
-    data: {"resource":["order","order_attribution","withdrawal","settle_batch","platform_icon","config_item","kill_switch","user_risk_state","union_binding","page","agreement","article","dict_item","claim_item","app_version","risk_rule","union_pid","admin_account","pay_order","pay_refund","appeal","recon_diff","product_pool","admin_adjustment","bad_debt_writeoff","union_receipt","settle_adjust_batch","agent_report","commission_rule_version","commission_rule_trial"],"reason":["base_version_changed","already_effective","trial_expired","trial_sample_changed"]},
+    data: {"resource":["order","order_attribution","withdrawal","settle_batch","platform_icon","config_item","kill_switch","user_risk_state","union_binding","page","agreement","article","dict_item","claim_item","app_version","risk_rule","union_pid","admin_account","pay_order","pay_refund","appeal","recon_diff","product_pool","admin_adjustment","bad_debt_writeoff","union_receipt","settle_adjust_batch","agent_report","commission_rule_version","commission_rule_trial","campaign"],"reason":["base_version_changed","already_effective","trial_expired","trial_sample_changed"]},
     headers: [],
     sources: ["BR-FUND-09","BR-FUND-01","BR-FUND-04","BR-ATTR-20","BR-WDR-08","BR-ID-36","BR-WDR-17","BR-INV-21","BR-ID-12","BR-TEXT-13","BR-TEXT-12","BR-ID-01","BR-ATTR-02","BR-ID-34","BR-PAY-02","BR-PAY-06","BR-FUND-22","BR-FUND-24","BR-FUND-12","BR-FUND-16","BR-FUND-20","BR-ID-15","BR-CALC-22","BR-CALC-11"],
     phase: null,
@@ -536,6 +536,20 @@ export const errorCodes = {
     data: {},
     headers: [],
     sources: ["D10-1059","01 F-PROD-08","BR-PROD-08"],
+    phase: null,
+    deprecated: false,
+  },
+  30149: {
+    http: 422,
+    http_also: [],
+    meaning: "营销活动现在不能进入或不能提醒（campaign_unavailable；POST /v1/campaigns/{campaign_id}/open：未开始 not_started、已结束 ended、本平台入口开关关闭或活动没有可转链的会场 open_disabled、联盟拒绝为该会场生成推广链接 not_convertible；PUT /v1/me/campaign-reminders/{campaign_id}：提醒开关关闭 remind_disabled、待提醒数已到上限 reminder_limit、活动已开始 already_started）；活动不存在或已隐藏用 30701；转链上游失败用 50303",
+    action: "只提示，不外跳",
+    retry: "否",
+    retry_kind: "never",
+    retry_kind_by_reason: {},
+    data: {"reason":["not_started","ended","open_disabled","not_convertible","remind_disabled","reminder_limit","already_started"]},
+    headers: [],
+    sources: ["BR-WATCH-22","BR-ATTR-29","BR-TEXT-14"],
     phase: null,
     deprecated: false,
   },
@@ -1466,9 +1480,9 @@ export const errorCodes = {
   50301: {
     http: 503,
     http_also: [],
-    meaning: "依赖的外部服务处于不可用状态：① 该平台转链暂停——`convert.enabled.<platform>` 关闭（运营维护、熔断触发的关闭，或平台未开放），或该平台转链依赖的站长授权已失效（BR-ID-24，按 maintenance）（`data.platform`、`data.reason` ∈ {maintenance, not_launched}，取值见 规划/04 §10.2 `convert.off_reason.<platform>`；熔断触发的关闭按 maintenance）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）。②～④ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）",
+    meaning: "依赖的外部服务处于不可用状态：① 该平台转链暂停——`convert.enabled.<platform>` 关闭（运营维护、熔断触发的关闭，或平台未开放），或该平台转链依赖的站长授权已失效（BR-ID-24，按 maintenance）（`data.platform`、`data.reason` ∈ {maintenance, not_launched}，取值见 规划/04 §10.2 `convert.off_reason.<platform>`；熔断触发的关闭按 maintenance）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）",
     action: "maintenance 弹 Toast、购买按钮禁用；not_launched 购买按钮禁用、不弹 Toast；无 reason 按 maintenance",
-    retry: "maintenance：稍后；not_launched：否",
+    retry: "maintenance：稍后；not_launched：否；⑤（不带 reason）：否",
     retry_kind: "later",
     retry_kind_by_reason: {"maintenance":"later","not_launched":"never"},
     data: {"platform":null,"reason":["maintenance","not_launched"]},
@@ -1494,14 +1508,14 @@ export const errorCodes = {
   50303: {
     http: 503,
     http_also: [],
-    meaning: "暂时无法确认价格或生成链接（点击复核失败且无缓存，或取价成功但转链失败）；进店（POST /v1/products/{product_key}/shop/open）转链失败（没有生成带用户归因的店铺推广链接）同码（BR-PRICE-21 细则「进店」）",
-    action: "不外跳返利链接；给重试主按钮与无返利购买次按钮（BR-PRICE-08）。进店（POST /v1/products/{product_key}/shop/open）转链失败例外：只提示（客户端文案取 error.30146「暂时不能进入这家店铺」），不给「仍去购买（无返利）」次按钮，不外跳、不改跳无推广参数的店铺页",
+    meaning: "暂时无法确认价格或生成链接（点击复核失败且无缓存，或取价成功但转链失败）；进店（POST /v1/products/{product_key}/shop/open）转链失败（没有生成带用户归因的店铺推广链接）同码（BR-PRICE-21 细则「进店」）；进会场（POST /v1/campaigns/{campaign_id}/open）除联盟拒绝该会场（30149 not_convertible）以外的转链失败同码（BR-ATTR-29 ③）",
+    action: "不外跳返利链接；给重试主按钮与无返利购买次按钮（BR-PRICE-08）。进店（POST /v1/products/{product_key}/shop/open）转链失败例外：只提示（客户端文案取 error.30146「暂时不能进入这家店铺」），不给「仍去购买（无返利）」次按钮，不外跳、不改跳无推广参数的店铺页。进会场（POST /v1/campaigns/{campaign_id}/open）转链失败同样例外：只提示（客户端文案取 error.30149），不给「仍去购买（无返利）」次按钮，不外跳",
     retry: "稍后",
     retry_kind: "later",
     retry_kind_by_reason: {},
     data: {},
     headers: [],
-    sources: ["BR-PRICE-08","BR-PRICE-13","BR-PRICE-21"],
+    sources: ["BR-PRICE-08","BR-PRICE-13","BR-PRICE-21","BR-ATTR-29"],
     phase: null,
     deprecated: false,
   },
@@ -1564,6 +1578,14 @@ export const errorCodes = {
 } as const;
 export type ErrorCode = keyof typeof errorCodes;
 export type ErrorRetryKind = (typeof errorCodes)[ErrorCode]["retry_kind"];
+
+/**
+ * retry_kind_by_operation of the codes that have one: operationId → retry kind, instead of
+ * retry_kind when the answer carries no data.reason.
+ */
+export const errorRetryKindByOperation = {
+  50301: {"adminDisableMyTwoFactor":"never","adminDisableAdminTwoFactor":"never"},
+} as const;
 
 /** Code ranges reserved as a whole (e.g. the JSBridge-only 90001–90500). */
 export const errorCodeRanges = [{"from":90001,"to":90500,"meaning":"JSBridge 专用码段"}] as const;

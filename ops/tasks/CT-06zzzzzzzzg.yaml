@@ -1,0 +1,43 @@
+id: CT-06zzzzzzzzg
+repo: rebate-platform
+title: '低风险前端路径（verify-frontend）贴着 60 分钟时限：前端规则测试拆成三个并行作业，时限不调大'
+type: guard-change
+# 2026-12-30 入账（approvals 316）。门禁改动，负责人在任务会话里选定「拆 3 片，每片 45 分钟」。
+# 现象：verify-frontend 一个作业在一台托管运行机上跑完构建、两端单测、前端规则测试、浏览器用例与冒烟。
+#   #1449（运行 52776620311）52 分钟通过；#1451（运行 52806600279）第 1、2 次都在 60 分钟处被取消，没有失败用例，第 3 次 52 分钟通过。
+#   各步耗时（四次）：pnpm build 3.3–4.0 分钟；两端单测 6.0–8.3；前端规则测试 39.9–47.5（760 个文件 4426 条）；浏览器用例 1.3–1.4；冒烟几秒。
+#   慢的两次是运行机整体慢约 15%–18%（规则测试 2393 秒对 2825 秒），不是哪个文件拖慢。主干当天又多了 20 个前端规则测试文件（780 个）。
+# 做：前端规则测试那一步搬到三个新作业 verify-frontend-spec-1 / 2 / 3，命令相同、末尾加 --shard=i/3（verify-spec-1 / 2 / 3 的写法），每片时限 45 分钟；
+#   它们不需要构建（规则测试从源码解析工作区包），所以每片只多一次装依赖。verify-frontend 留构建、单测、浏览器用例与冒烟，时限 60 → 40。
+#   ci-gate 的 needs 与判定加上三个新作业：每个跑了没成功（失败、取消、超时）都判失败；前端轻路径要四个作业全部 success 才认重型作业的跳过。
+#   按 #1451 的逐文件耗时估算：慢运行机上最慢一片约 18 分钟（加装依赖约 20），verify-frontend 约 17 分钟。
+# 不做：不改任何测试文件、路径过滤、触发条件与基线判定脚本；不动 verify-spec / verify-int / verify-props 的分片；verified-… 复用记录仍不写。
+# 跟着改的工具测试：钉住 verify-frontend 的命令清单、ci-gate 的 needs 与环境变量名的五个 tools/ci/*-workflow.test.ts，并补「任一片失败 / 取消 / 跳过」的门禁场景。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - '.github/workflows/ci.yml'
+  - 'tools/ci/ci-frontend-workflow.test.ts'
+  - 'tools/ci/ci-int-shards-workflow.test.ts'
+  - 'tools/ci/ci-ledger-only-workflow.test.ts'
+  - 'tools/ci/ci-replay-workflow.test.ts'
+  - 'tools/ci/ci-reuse-push-workflow.test.ts'
+  - 'tools/README.md'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - '.github/workflows/ci.yml'
+  - 'tools/ci/ci-frontend-workflow.test.ts'
+  - 'tools/ci/ci-int-shards-workflow.test.ts'
+  - 'tools/ci/ci-ledger-only-workflow.test.ts'
+  - 'tools/ci/ci-replay-workflow.test.ts'
+  - 'tools/ci/ci-reuse-push-workflow.test.ts'
+  - 'tools/README.md'
+owner_approval: 316
+impl: claude
+tester: none
+accept:
+  - 'pnpm test:tools'
+  - 'pnpm verify:fast'
+status: done
+pr: 1459
