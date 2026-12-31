@@ -1,5 +1,5 @@
 import type { Schema } from '@couli/contracts-ts';
-import { formatYuan, formatYuanRange } from '@couli/money';
+import { formatYuan } from '@couli/money';
 import type { PlatformKey } from '../../../../components/platform/index.ts';
 import { t } from '../../../../shared/texts.ts';
 import { customTexts } from '../../../../texts/custom.ts';
@@ -105,9 +105,9 @@ function mapRebate(card: ProductCard): ProductCardView['rebate'] {
     case 'price_compare_risk': {
       const min = fen(card.rebate_min_fen);
       const max = fen(card.rebate_max_fen);
-      if (min === null || max === null || min < 0n || min > max) return null;
-      const amount = formatYuanRange(min, max);
-      return amount === null ? null : { text: `${t('tag.rebate')} ${amount}`, isAmount: true };
+      if (min === null || max === null || min < 0n || min > max || max === 0n) return null;
+      const from = min === max ? '' : `${formatYuan(min)}–`;
+      return { text: `${t('tag.rebate')} ${from}${formatYuan(max)}`, isAmount: true };
     }
     case 'login_required':
       return { text: t('rebate_login_to_view'), isAmount: false };

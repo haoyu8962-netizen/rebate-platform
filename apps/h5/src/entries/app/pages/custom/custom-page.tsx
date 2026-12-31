@@ -1,6 +1,6 @@
 import { call, has, on } from '@couli/bridge-sdk';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router';
 import { ErrorState } from '../../../../components/base/index.ts';
 import { AlertIcon } from '../../../../components/icons/index.tsx';
@@ -17,6 +17,7 @@ import {
   nextBoundary,
   type CustomPageData,
   type CustomSection,
+  type ProductSection,
 } from './decode.ts';
 import { loadFirstCards } from './items.ts';
 import {
@@ -27,7 +28,7 @@ import {
   type ProductCardView,
 } from './product-card.ts';
 import { ProductGrid, ProductGridFailure, ProductGridSkeleton } from './product-grid.tsx';
-import { useNavOpen } from './use-nav-open.tsx';
+import { useNavOpen } from './use-nav-open.ts';
 
 /** `slug` of the CustomPage route (contracts/routes.json). */
 const SLUG = /^[a-z0-9_-]{1,57}$/;
@@ -162,15 +163,50 @@ function useActiveSections(sections: readonly CustomSection[]): CustomSection[] 
   useEffect(() => {
     const next = nextBoundary(sections, now);
     if (next === null) return;
-    const started = Date.now();
-    const due = Math.min(next, started + MAX_DELAY_MS);
-    // A timer may fire a fraction early; what was due then still changes at once.
-    const timer = setTimeout(() => setNow(Math.max(Date.now(), due)), Math.max(due - started, 0));
+    const delay = Math.min(Math.max(next - Date.now(), 0), MAX_DELAY_MS);
+    const timer = setTimeout(() => setNow(Date.now()), delay);
     return () => clearTimeout(timer);
   }, [sections, now]);
   // Timers may stand still in the background: read the clock again when the App is back.
   useEffect(() => on('app.resume', () => setNow(Date.now())), []);
   return activeSections(sections, now);
+}
+
+/** Loads one product grid; shown until the page has its cards, so a failure stays in this block. */
+function GridLoader({
+  api,
+  pageKey,
+  section,
+  onLoaded,
+}: {
+  api: H5ApiClient;
+  pageKey: string;
+  section: ProductSection;
+  onLoaded: (id: string, cards: ProductCard[]) => void;
+}): ReactElement {
+  const { id, columns } = section;
+  const list = useQuery({
+    ...ONCE,
+    queryKey: ['custom-page', pageKey, 'items', id],
+    queryFn: () =>
+      loadFirstCards((cursor) =>
+        api.request('GET', '/v1/pages/{page_key}/sections/{section_id}/items', {
+          params: {
+            path: { page_key: pageKey, section_id: id },
+            query: cursor === null ? {} : { cursor },
+          },
+        }),
+      ),
+  });
+  const { data } = list;
+  useEffect(() => {
+    if (data !== undefined) onLoaded(id, data);
+  }, [data, id, onLoaded]);
+  return list.isError && !list.isFetching ? (
+    <ProductGridFailure error={list.error} onRetry={() => void list.refetch()} />
+  ) : (
+    <ProductGridSkeleton columns={columns} />
+  );
 }
 
 function Sections({
@@ -183,55 +219,42 @@ function Sections({
   data: CustomPageData;
 }): ReactElement {
   const sections = useActiveSections(data.sections);
-  const { open, notice } = useNavOpen();
+  const { open, failed } = useNavOpen();
   const notLaunched = useQuery({
     ...ONCE,
     queryKey: ['custom-page', 'not-launched'],
     queryFn: loadNotLaunched,
   }).data;
-  const grids = sections.filter((section) => section.type === 'product_grid');
-  const lists = useQueries({
-    queries: grids.map((section) => ({
-      ...ONCE,
-      queryKey: ['custom-page', pageKey, 'items', section.id],
-      queryFn: (): Promise<ProductCard[]> =>
-        loadFirstCards((cursor) =>
-          api.request('GET', '/v1/pages/{page_key}/sections/{section_id}/items', {
-            params: {
-              path: { page_key: pageKey, section_id: section.id },
-              query: cursor === null ? {} : { cursor },
-            },
-          }),
-        ),
-    })),
-  });
+  /** Cards of every grid loaded so far, by section id. */
+  const [lists, setLists] = useState<ReadonlyMap<string, ProductCard[]>>(new Map());
+  const onLoaded = useCallback((id: string, cards: ProductCard[]) => {
+    setLists((current) => new Map(current).set(id, cards));
+  }, []);
 
-  const listOf = new Map(grids.map((section, index) => [section.id, lists[index]]));
-
-  // Only settled, empty lists hide a grid: one still loading or failed keeps the page open.
-  const shown = sections.filter(
-    (section) => section.type === 'banner' || listOf.get(section.id)?.data?.length !== 0,
-  );
+  // Only a loaded, empty list hides a grid: one still loading or failed keeps the page open.
+  const shown = sections.filter((section) => lists.get(section.id)?.length !== 0);
   if (shown.length === 0) return <Message text={customTexts.ended} />;
 
   const allViews: ProductCardView[] = [];
   const blocks = shown.map((section) => {
     if (section.type === 'banner') return <Banner key={section.id} section={section} open={open} />;
-    const list = listOf.get(section.id);
-    if (list !== undefined && list.isError && !list.isFetching) {
+    const cards = lists.get(section.id);
+    if (cards === undefined) {
       return (
-        <ProductGridFailure
+        <GridLoader
           key={section.id}
-          error={list.error}
-          onRetry={() => void list.refetch()}
+          api={api}
+          pageKey={pageKey}
+          section={section}
+          onLoaded={onLoaded}
         />
       );
     }
     // Until the platform status is known no card is drawn, so no rebate shows and disappears again.
-    if (list?.data === undefined || notLaunched === undefined) {
+    if (notLaunched === undefined) {
       return <ProductGridSkeleton key={section.id} columns={section.columns} />;
     }
-    const views = list.data.flatMap(
+    const views = cards.flatMap(
       (card) => mapProductCard(card, notLaunched.includes(card.platform)) ?? [],
     );
     allViews.push(...views);
@@ -249,7 +272,15 @@ function Sections({
           ))}
         </div>
       )}
-      {notice}
+      {/* Stays in view at the bottom, however far the page is scrolled. */}
+      {failed ? (
+        <p
+          role="alert"
+          className="sticky bottom-couli-6 rounded-couli-button bg-couli-background-muted px-couli-3 py-couli-2 text-center text-couli-footnote leading-couli-footnote"
+        >
+          {customTexts.openFailed}
+        </p>
+      ) : null}
     </Page>
   );
 }

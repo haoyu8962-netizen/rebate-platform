@@ -1,14 +1,14 @@
 import { useState, type ReactElement } from 'react';
 import { AsyncImage, Button, Card, Sheet, Skeleton } from '../../../../components/base/index.ts';
+import { AlertIcon } from '../../../../components/icons/index.tsx';
 import { PlatformBadge } from '../../../../components/platform/index.ts';
 import { loadFailureDescription } from '../load-failure.ts';
-import { InfoIcon } from '../find-order/icons.tsx';
 import { t } from '../../../../shared/texts.ts';
 import { customTexts } from '../../../../texts/custom.ts';
 import { AdLabel } from './ad-label.tsx';
 import type { ProductSection } from './decode.ts';
 import { disclaimerText, type ProductCard, type ProductCardView } from './product-card.ts';
-import type { OpenTarget } from './use-nav-open.tsx';
+import type { OpenTarget } from './use-nav-open.ts';
 
 const CAPTION = 'text-couli-caption leading-couli-caption text-couli-text-secondary';
 const GRID = { 1: 'grid grid-cols-1 gap-couli-3', 2: 'grid grid-cols-2 gap-couli-3' } as const;
@@ -144,7 +144,8 @@ function ProductItem({
             onClick={onNote}
           >
             <span className="rounded-couli-pill bg-couli-background-surface text-couli-text-secondary">
-              <InfoIcon className="size-couli-5" />
+              {/* Upside down the exclamation mark is an "i"; a second icon file costs this route. */}
+              <AlertIcon className="size-couli-5 rotate-180" />
             </span>
           </Button>
         </div>

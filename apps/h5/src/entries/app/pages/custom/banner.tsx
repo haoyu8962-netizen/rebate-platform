@@ -3,7 +3,7 @@ import { AsyncImage, Card } from '../../../../components/base/index.ts';
 import { customTexts } from '../../../../texts/custom.ts';
 import { AdLabel } from './ad-label.tsx';
 import type { BannerSection } from './decode.ts';
-import type { OpenTarget } from './use-nav-open.tsx';
+import type { OpenTarget } from './use-nav-open.ts';
 
 /** One image, or several swiped by hand; never moves on its own. */
 export function Banner({
