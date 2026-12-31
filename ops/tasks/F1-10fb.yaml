@@ -17,6 +17,7 @@ paths:
   - 'apps/admin/src/resources/risk-menu.test.ts' # 新文件
   - 'apps/admin/src/pages/risk/RiskPage.tsx' # 只改注释
 test_paths:
+  - 'test/spec/frontend/admin-risk-menu/**' # 新目录
   - 'test/spec/frontend/admin-shell/fixtures.ts'
   - 'test/spec/frontend/admin-risk-rules/list.test.ts'
 protected_paths:
@@ -31,6 +32,7 @@ impl: claude
 tester: codex
 accept:
   - 'pnpm verify'
+  - 'test/spec/frontend/admin-risk-menu/**'
   - 'test/spec/frontend/admin-shell/**'
   - 'test/spec/frontend/admin-risk-rules/**'
 status: todo
