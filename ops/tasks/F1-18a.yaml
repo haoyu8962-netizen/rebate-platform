@@ -65,4 +65,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/contracts/custom-page/**'
   - 'test/spec/content/custom-page/**'
-status: todo
+status: done
+pr: 1472
