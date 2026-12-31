@@ -1,0 +1,47 @@
+id: CT-06callcap
+repo: rebate-platform
+title: '取消每任务 10 次模型调用的总上限'
+type: guard-change
+# 2026-12-31 入账（approvals 317）。负责人当天在任务会话决定取消总次数上限，由 GPT-6.3 轻度评审，最多两轮。
+# 只删 state.ts 里「累计满 10 次即停」这一道，两个引擎都删；看板文字、说明与注释随之改。
+# 不变：写测 3、规则测试评审 2、代码评审 3 等轮次上限与逐次登记的追加；连续 3 次无产出即停；Opus 失败熔断；
+# 第 297 条的一次放行；评审通过的条件、先红与必过检查。
+# 去掉之后不另加新上限：有产出的调用由轮次管，没产出的由连续 3 次管；模型容量或额度错误两边都不计，
+# 但仓库里没有自动重派的循环，每次重试都由会话发起。
+# 第 300 条的单测原来用「满 10 次」与「连续无产出」两种熔断举例，只留后一种；第 297 条的单测去掉「10 次不放行」一段。
+# 台账与批准随本 PR 走，保护路径按下面的 protected_paths 放行（先例 CT-06zzzzzzzzf）。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/ops/state.ts'
+  - 'tools/ops/state.test.ts'
+  - 'tools/ops/status.ts'
+  - 'tools/ops/status.test.ts'
+  - 'tools/ops/usage.ts'
+  - 'tools/ops/README.md'
+  - 'tools/agent/codex-run.sh'
+  - 'tools/agent/dispatch.sh'
+  - 'tools/agent/dispatch.test.ts'
+  - 'tools/agent/next-action.ts'
+  - 'tools/agent/README.md'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - 'tools/ops/state.ts'
+  - 'tools/ops/state.test.ts'
+  - 'tools/ops/status.ts'
+  - 'tools/ops/status.test.ts'
+  - 'tools/ops/usage.ts'
+  - 'tools/ops/README.md'
+  - 'tools/agent/codex-run.sh'
+  - 'tools/agent/dispatch.sh'
+  - 'tools/agent/dispatch.test.ts'
+  - 'tools/agent/next-action.ts'
+  - 'tools/agent/README.md'
+owner_approval: 317
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+status: todo
+pr: null
