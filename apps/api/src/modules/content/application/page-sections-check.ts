@@ -6,9 +6,8 @@
 // sha256 (MEDIA_PUBLIC_BASE_URL; without it no reference is valid); the file is never fetched.
 // B1-36 (BR-TEXT-28～30): me, search and custom:* (F1-18a) are checked by their admission
 // definitions, and every page by ../domain/pages/slots.ts. A WebPage target of these pages must be
-// on a whitelisted origin: the stored bridge_origins, or the h5_base_url origin alone when that value
-// is absent or unusable (no usable h5_base_url: none). A list without the h5_base_url origin is
-// unusable on me and search, as GET /v1/config signs it; custom:* takes the list as written.
+// on an origin GET /v1/config signs for the app: the stored bridge_origins, or the h5_base_url origin alone when that value is
+// absent or unusable (no usable h5_base_url: none).
 import { bridge } from '@couli/contracts-ts';
 import {
   getLinkPatterns,
@@ -17,19 +16,13 @@ import {
   MediaStoreUnavailableError,
   mediaUrlOf,
 } from '../../platform/index.ts';
-import {
-  h5Origin,
-  listedBridgeOrigins,
-  storedBridgeOrigins,
-  webPageOrigin,
-} from '../domain/bridge-origins.ts';
+import { h5Origin, storedBridgeOrigins, webPageOrigin } from '../domain/bridge-origins.ts';
 import {
   mergeFields,
   sectionEnvelopeFields,
   shapeIssueFields,
   type ShapeIssue,
 } from '../domain/pages/admin-sections.ts';
-import { isCustomPage } from '../domain/pages/custom-page.ts';
 import { popupLottieFields } from '../domain/pages/popup-lottie.ts';
 import { slotFields, type SlotTargetRules } from '../domain/pages/slots.ts';
 import { validatePageSections } from '../domain/pages/validate/index.ts';
@@ -61,13 +54,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 function targetRules(page: SlotPage, mediaPublicBaseUrl: string | undefined): SlotTargetRules {
   const home = h5Origin(page.h5BaseUrl);
-  let origins: readonly string[] = [];
-  if (home !== null) {
-    const listed = isCustomPage(page.key)
-      ? listedBridgeOrigins(page.bridgeOrigins)
-      : storedBridgeOrigins(page.bridgeOrigins, home);
-    origins = listed ?? [home];
-  }
+  const origins = home === null ? [] : (storedBridgeOrigins(page.bridgeOrigins, home) ?? [home]);
   return {
     routes: routeTable(),
     webPageAllowed(url) {

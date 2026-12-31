@@ -7006,8 +7006,7 @@ export interface paths {
          *     BR-TEXT-28; it binds saving and publishing only, content already stored is still served);
          *     on `me`, `search` and `custom:<name>` every jump target registered in
          *     contracts/routes.json with entry in_app, not ExternalPage, not a core entry,
-         *     WebPage only to a `bridge_origins` https origin (BR-TEXT-30), and each `icon.url` file
-         *     named by its `icon.sha256`; an item's
+         *     WebPage only to a `bridge_origins` https origin (BR-TEXT-30), and each `icon.url` file named by its `icon.sha256`; an item's
          *     `start_at`..`end_at` inside its section's range and start before end (BR-TEXT-29); jump
          *     targets (an ExternalPage url whose host is in the `union_host` category of the
          *     platform link-pattern table while switch `external_page.union_host_block` is on, BR-ATTR-29

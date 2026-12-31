@@ -274,17 +274,6 @@ it('[AC-F1-18a#u11] 专题页 banner 可跳白名单来源的 WebPage', () => {
   expect(slotCheck([banner('b', web('https://h5.test/a'))], true, topic)).toEqual([]);
 });
 
-it('[AC-F1-18a#u13] 显式名单不含 h5_base_url 的来源时，专题页只认名单，me / search 仍按签发口径回落', () => {
-  const only = { origins: ['https://act.test'] };
-  const custom = slotPage('custom:618', only);
-  expect(slotCheck([banner('b', web('https://act.test/a'))], true, custom)).toEqual([]);
-  expect(slotCheck([banner('b', web('https://h5.test/a'))], true, custom)).toContain(ACTION);
-  expect(slotCheck(top(web('https://h5.test/a')), true, slotPage('search', only))).toEqual([]);
-  // 名单本身不可用时回落到 h5_base_url。
-  const broken = slotPage('custom:618', { origins: ['*'] });
-  expect(slotCheck([banner('b', web('https://h5.test/a'))], true, broken)).toEqual([]);
-});
-
 it('[AC-F1-18a#u12] 契约缺 admission_custom 时编译失败', () => {
   const document = JSON.parse(readFileSync(HOME_SCHEMA_FILE, 'utf8')) as {
     $defs: Record<string, unknown>;
