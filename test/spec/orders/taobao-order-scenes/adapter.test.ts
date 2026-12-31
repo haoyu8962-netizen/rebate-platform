@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { orderContentHash } from '../../../../apps/api/src/modules/orders/domain/content-hash.ts';
 import {
@@ -104,7 +105,7 @@ it.each([1, 2] as const)(
   },
 );
 
-it('[AC-B1-04zzzzt#5] 未报告标志不改变订单内容哈希，补报真实渠道号会改变哈希', async () => {
+it('[AC-B1-04zzzzt#5] 未报告标志和 special_id 不改变旧哈希，补报真实渠道号会改变哈希', async () => {
   const { adapter } = setup(onePage([rowOf(3)]));
   const { orders } = await collect(adapter);
   expect(orders).toHaveLength(1);
@@ -113,4 +114,17 @@ it('[AC-B1-04zzzzt#5] 未报告标志不改变订单内容哈希，补报真实�
   expect(orderContentHash({ ...order, relation_unreported: true })).toBe(hash);
   const attr_params = { ...order.attr_params!, relation_id: '817000232' };
   expect(orderContentHash({ ...order, attr_params })).not.toBe(hash);
+
+  const original = {
+    platform: 'taobao' as const,
+    order_id: 'o',
+    paid_fen: 100n,
+    commission_fen: 1n,
+    special_id: null,
+  };
+  const canonical =
+    '{"commission_fen":"1","order_id":"o","paid_fen":"100","platform":"taobao","special_id":null}';
+  const expected = createHash('sha256').update(canonical).digest('hex');
+  expect(orderContentHash(original)).toBe(expected);
+  expect(orderContentHash({ ...original, special_id: '817000231' })).toBe(expected);
 });

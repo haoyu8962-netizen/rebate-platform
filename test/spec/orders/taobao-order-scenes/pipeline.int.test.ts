@@ -121,25 +121,87 @@ async function fixture(tradeId: string, ordering = false) {
 
 const inserted = { ok: true, value: { kind: 'inserted' } };
 const updated = { ok: true, value: { kind: 'updated' } };
+const unchanged = { ok: true, value: { kind: 'unchanged' } };
 
 it.each([
   ['同一时刻', '2026-10-30 10:45:30', '4900000000000000001'],
   ['更早', '2026-10-30 10:45:29', '4900000000000000002'],
   ['缺时间', undefined, '4900000000000000003'],
-] as const)('[AC-B1-04zzzzt#9] %s的全量行 stale 且零写入', async (_, time, id) => {
-  const f = await fixture(id, time === undefined);
+] as const)('[AC-B1-04zzzzt#9] 关闭排序，%s同内容交替零写入', async (_, time, id) => {
+  const f = await fixture(id);
+  const channel = await f.read(2, { special_id: num('817000231') });
+  const ordinary = await f.read(1, { modified_time: time });
+  expect(await f.process(channel)).toMatchObject(inserted);
+  const before = await f.saved();
+  expect(before.orders).toMatchObject([
+    { user_id: f.owner, relation_id: relation, platform_status: 'PAID' },
+  ]);
+  f.queries.length = 0;
+  f.publish.mockClear();
+  for (const incoming of [ordinary, channel, ordinary]) {
+    expect(await f.process(incoming)).toMatchObject(unchanged);
+  }
+  expect(f.queries.filter(({ sql }) => /^\s*(insert|update|delete)\b/i.test(sql))).toEqual([]);
+  expect(await f.saved()).toEqual(before);
+  expect(f.publish).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['2026-10-30 10:45:30', false, '4900000000000000008'],
+  ['2026-10-30 10:45:30', true, '4900000000000000009'],
+  ['2026-10-30 10:45:29', false, '4900000000000000010'],
+  [undefined, false, '4900000000000000011'],
+] as const)('[AC-B1-04zzzzt#23] 全量失效保留归属 %s 排序=%s', async (time, ordering, id) => {
+  const f = await fixture(id, ordering);
   expect(await f.process(await f.read(2))).toMatchObject(inserted);
   const before = await f.saved();
   expect(before.orders).toMatchObject([
     { user_id: f.owner, relation_id: relation, platform_status: 'PAID' },
   ]);
-  const incoming = await f.read(1, { modified_time: time, tk_status: num('13') });
+  const invalid = await f.read(1, { modified_time: time, tk_status: num('13') });
+  expect(await f.process(invalid)).toMatchObject(updated);
+  expect((await f.saved()).orders).toMatchObject([
+    {
+      order_id: before.orders[0]!.order_id,
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'INVALID',
+    },
+  ]);
+  const names = f.publish.mock.calls.map(([, event]) => event.name);
+  expect(names).not.toContain('order.attr_param_changed');
+});
+
+it('[AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断', async () => {
+  const f = await fixture('4900000000000000012', true);
+  expect(await f.process(await f.read(2))).toMatchObject(inserted);
+  const before = await f.saved();
+  const incoming = await f.read(1, { modified_time: '2026-10-30 10:45:29', tk_status: num('13') });
   f.queries.length = 0;
   f.publish.mockClear();
   expect(await f.process(incoming)).toMatchObject({ ok: true, value: { kind: 'stale' } });
   expect(f.queries.filter(({ sql }) => /^\s*(insert|update|delete)\b/i.test(sql))).toEqual([]);
   expect(await f.saved()).toEqual(before);
   expect(f.publish).not.toHaveBeenCalled();
+
+  const missing = { modified_time: undefined };
+  const counter = { counter: 'order_sync_no_mtime', platform: 'taobao', day: '2026-10-30' };
+  expect(await f.process(await f.read(1, missing))).toMatchObject(unchanged);
+  const same = await f.saved();
+  expect(same.counters).toMatchObject([{ ...counter, count: 1n }]);
+  expect(same.orders).toEqual(before.orders);
+  expect(same.history).toEqual(before.history);
+  expect(f.publish).not.toHaveBeenCalled();
+
+  const invalid = await f.read(1, { ...missing, tk_status: num('13') });
+  expect(await f.process(invalid)).toMatchObject(updated);
+  const after = await f.saved();
+  expect(after.counters).toMatchObject([{ ...counter, count: 2n }]);
+  expect(after.orders).toMatchObject([
+    { user_id: f.owner, relation_id: relation, platform_status: 'INVALID' },
+  ]);
+  const names = f.publish.mock.calls.map(([, event]) => event.name);
+  expect(names).not.toContain('order.attr_param_changed');
 });
 
 it('[AC-B1-04zzzzt#10] 更晚的全量失效行沿用已知渠道更新状态，不发参数变化事件或告警', async () => {
