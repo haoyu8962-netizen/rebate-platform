@@ -25,6 +25,86 @@ test_paths:
   - 'test/spec/payout/risk-flags/kit.ts'
   - 'test/properties/domain/payout/auto-decision.prop.test.ts'
   - 'test/spec/frontend/admin-withdrawals/fixtures.ts'
+modify_existing:
+  - file: 'test/spec/payout/auto-config/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: 'expectedCheck 的 passed 只看 limits_supported、status_codes_supported；四项列表与顺序不变。'
+  - file: 'test/spec/payout/auto-config/enable-check.test.ts'
+    test: '[AC-B2-11d#13] $key 为 $value（只认 JSON true）→ 只有 $code 不通过，整体不通过'
+    retitle_to: '[AC-B2-11d#13] $key 为 $value（只认 JSON true）→ 只有 $code 不通过；账单一项是参考项，不影响整体'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：三项任一不支持整体不通过；改后：限额、失败码任一不支持整体不通过，账单一项只列出、不拦。'
+  - file: 'test/spec/payout/auto-config/enable-check.test.ts'
+    test: '[AC-B2-11d#20] 打款日对账落地前的缺省对账口返回 0 天：其余全部填好也不能开启（fail-closed）'
+    retitle_to: '[AC-B2-11d#20] 打款日对账落地前的缺省对账口返回 0 天：recon_days 列为不通过，但它是参考项，其余填好可以开启'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：对账 0 天整体不通过；改后：recon_days 仍列为不通过，整体通过。'
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 20001 [value] 不写；补上第 3 天（当天发现差错）后可以打开'
+    retitle_to: '[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 对账天数是参考项，可以打开'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：天数不足拒绝；改后：天数不足也能打开，限额与失败码两项仍须为真。'
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#19] 后台打开自动到账：昨日 partial 打断连续天数 → 20001 [value]；重跑改为 succeeded 后连续 5 天 ≥ 5 → 可以打开'
+    retitle_to: '[AC-B2-07d#19] 后台打开自动到账：账单一项不支持、昨日 partial 打断连续天数 → 都是参考项，可以打开'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：partial 打断天数即拒绝；改后：账单与对账天数都不满足也能打开。'
+  - file: 'test/spec/payout/recon-passed-days/wiring.int.test.ts'
+    test: '[AC-B2-07d#20] 未配置 recon_required_days：库里连续跑通 30 天也拒绝 20001 [value]；负责人定 30 天后同样的记录可以打开'
+    retitle_to: '[AC-B2-07d#20] 限额或失败码任一项没判为支持：对账连续跑通 30 天、账单支持也拒绝 20001 [value]、不写；两项都支持后可以打开，不必配置 recon_required_days'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：没配天数即拒绝；改后：拒绝只来自限额与失败码两项，本条改为钉住这两项仍然拦得住。'
+  - file: 'test/spec/payout/auto-decision/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '决策输入 credited_today 改名 paid_today，夹具跟着改名；风险标签 credited_today 不动。'
+  - file: 'test/spec/payout/auto-decision/conditions.test.ts'
+    test: '[AC-B2-11b#26] ⑥ 当日有收益入账 → same_day；没有不记'
+    retitle_to: '[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：当日有收益入账命中 ⑥；改后：当日已有提现到账命中 ⑥。'
+  - file: 'test/spec/payout/auto-decision/decision.test.ts'
+    test: '[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]'
+    retitle_to: '[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：月结入账当天申请转人工；改后：当天已有提现到账再申请才转人工。'
+  - file: 'test/properties/domain/payout/auto-decision.prop.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '规则模型与生成器里 credited_today 改名 paid_today，四条属性的断言不变。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day'
+    retitle_to: '[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：当日收益入账命中；改后：当日提现到账命中，收益入账不命中。'
+  - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
+    test: '[AC-B2-11c#18] ⑥ 窗口是 created_at 所在自然日的 00:00 至 created_at：前一日 23:59:59.999 的入账、申请之后才到的入账都不算'
+    retitle_to: '[AC-B2-11c#18] ⑥ 窗口按 paid_at 取判定时刻所在自然日：前一日 23:59:59.999 到账的不算，申请之后、判定之前到账的算；其他会员的、未到账的不算'
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: '改前：窗口按申请时刻截止；改后：按判定时刻所在自然日，按 paid_at 计。'
+  - file: 'test/spec/payout/risk-flags/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: 'WithdrawRiskFactsReader 加 paidToday 方法，桩补上同名方法；标签相关的事实与断言不变。'
+  - file: 'test/spec/frontend/admin-withdrawals/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WDR-30]
+    note: 'same_day 的中文名由「当日入账当日提现」改为「当日已有提现到账」。'
 impl: claude
 tester: codex
 accept:
