@@ -1,0 +1,7 @@
+[Unit]
+Description=Couli production: health, backup and disk check
+
+[Service]
+Type=oneshot
+Environment=COULI_PROD_DATA=/data/couli-prod
+ExecStart=/opt/couli/prod/check.sh
