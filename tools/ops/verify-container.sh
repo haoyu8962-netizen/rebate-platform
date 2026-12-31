@@ -102,7 +102,8 @@
 #              never the exit code (D10-3369). Exit code = the first failing project's (every
 #              project still runs), or 1 when all passed but no screenshot was exported. The
 #              browser's temporary directory is a volume on the host's disk, not the /tmp tmpfs
-#              (CT-06browsermem, COULI_BROWSER_TMPDIR: see the docker run of this mode). Like
+#              (CT-06browsermem, COULI_BROWSER_TMPDIR: see BROWSER_TMP below; the same for the
+#              browser tests of the full pnpm verify). Like
 #              --fast an implementer's own check, never evidence of verification
 #              (tools/ci/evidence-check.ts accepts verify and red only).
 #   --int-shard <i|rest>  one segment of `pnpm test:int` as CI runs it (CT-06zzzzzzza, D10-2443 ②
@@ -1713,6 +1714,20 @@ NODE_HEAP=(-e 'NODE_OPTIONS=--max-old-space-size=8192')
 # environment through with --env-mode=loose). Test content and timeouts do not change.
 VITEST_ENV=(-e "VITEST_MAX_WORKERS=$VITEST_WORKERS")
 TMPFS=(--tmpfs "/work:rw,exec,nosuid,uid=1000,gid=1000,mode=0755" --tmpfs "/tmp:rw,exec,nosuid,uid=1000,gid=1000,mode=1777")
+# CT-06browsermem (2026-12-31): the two containers that run the whole browser suite (--browser, and
+# pnpm verify with its test:browser). Chromium keeps its shared memory in files of its temporary
+# directory (Playwright starts it with --disable-dev-shm-usage) and reserves each one in full when
+# it creates it. On the /tmp tmpfs a reserved byte is memory of the container, written or not: the
+# renderers of a --browser run held up to 2,400 regions of 2 MiB each at once, all of them still
+# zero, and the kernel killed a renderer at the container's 12 GiB limit in every run ("page
+# crashed", no failing test). On a file system on disk reserving takes no memory, which is how the
+# same tests run in CI. So Chromium, and only Chromium, gets a directory on disk: an anonymous
+# volume (removed with the container) at the image's /home/node, which belongs to the user the
+# tests run as, so the new volume does too (nothing else uses that directory: HOME is /tmp/home).
+# test/vitest.browser.config.ts hands COULI_BROWSER_TMPDIR to the browser as its TMPDIR;
+# everything else stays on the tmpfs.
+BROWSER_TMP_VOLUME=/home/node
+BROWSER_TMP=(-v "$BROWSER_TMP_VOLUME" -e "COULI_BROWSER_TMPDIR=$BROWSER_TMP_VOLUME")
 
 net_created=0
 store_locked=0
@@ -2805,26 +2820,13 @@ if [ "$SCRIPT" = browser ]; then
   BROWSER_ENV=("${NODE_HEAP[@]}" "${VITEST_ENV[@]}" -e "PROP_SEED=$PROP_SEED_VALUE" -e "VERIFY_TIMEOUT_SECS=$TIMEOUT_SECS"
     -e "BROWSER_PROJECTS=$BROWSER_PROJECTS")
   [ -z "${PROP_RUNS:-}" ] || BROWSER_ENV+=(-e "PROP_RUNS=$PROP_RUNS")
-  # CT-06browsermem (2026-12-31): Chromium keeps its shared memory in files of its temporary
-  # directory (Playwright starts it with --disable-dev-shm-usage) and reserves each one in full
-  # when it creates it. On the /tmp tmpfs a reserved byte is memory of the container, written or
-  # not: the renderers of a full run held up to 2,400 regions of 2 MiB each at once, all of them
-  # still zero, and the kernel killed a renderer at the container's 12 GiB limit in every run
-  # ("page crashed", no failing test). On a file system on disk reserving takes no memory, which
-  # is how the same tests run in CI. So Chromium, and only Chromium, gets a directory on disk:
-  # an anonymous volume ($BROWSER_TMP_VOLUME; removed with the container) at the image's
-  # /home/node, which belongs to the user the tests run as, so the new volume does too (nothing
-  # else uses that directory: HOME is /tmp/home). test/vitest.browser.config.ts hands
-  # COULI_BROWSER_TMPDIR to the browser as its TMPDIR; everything else stays on the tmpfs.
-  BROWSER_TMP_VOLUME=/home/node
-  BROWSER_ENV+=(-e "COULI_BROWSER_TMPDIR=$BROWSER_TMP_VOLUME")
   rc=0
   docker run --rm --name "$VERIFY_NAME" "${LABELS[@]}" "${HARDEN[@]}" ${MEMORY_ARGS[@]+"${MEMORY_ARGS[@]}"} "${TMPFS[@]}" \
     --network none \
     -v "$SRC:/src:ro" \
     -v "$STORE_VOL:/store:ro" \
     -v "$VDIR/out:/out" \
-    -v "$BROWSER_TMP_VOLUME" \
+    "${BROWSER_TMP[@]}" \
     --tmpfs "/store/v10/projects:rw,nosuid,uid=1000,gid=1000,mode=0755" \
     "${BROWSER_ENV[@]}" \
     "$IMAGE" couli-verify-entrypoint browser >>"$LOG" 2>&1 </dev/null || rc=$?
@@ -3103,6 +3105,7 @@ svc_run docker run --rm --name "$VERIFY_NAME" "${LABELS[@]}" ${SLOT_LABEL[@]+"${
   "${VERIFY_NET[@]}" \
   -v "$SRC:/src:ro" \
   -v "$STORE_VOL:/store:ro" \
+  "${BROWSER_TMP[@]}" \
   --tmpfs "/store/v10/projects:rw,nosuid,uid=1000,gid=1000,mode=0755" \
   ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"} \
   "${ENV_ARGS[@]}" \

@@ -2420,12 +2420,13 @@ it(
   JUDGE_TIMEOUT * 2,
 );
 
-// --- CT-06browsermem: --browser keeps Chromium's shared memory off the /tmp tmpfs ---------------
+// --- CT-06browsermem: the browser suite keeps Chromium's shared memory off the /tmp tmpfs -------
 // Chromium reserves every shared-memory file of its temporary directory in full; on a tmpfs that
-// is memory of the container (test machine, 2026-12-31: every full run was OOM-killed at its
-// 12 GiB limit, with thousands of untouched 2 MiB regions). The browser container gets an anonymous
-// volume (the host's disk, removed with the container) and hands it to the browser tests as
-// COULI_BROWSER_TMPDIR; test/vitest.browser.config.ts makes it the browser's TMPDIR.
+// is memory of the container (test machine, 2026-12-31: every --browser run was OOM-killed at its
+// 12 GiB limit, with thousands of untouched 2 MiB regions). The two containers that run the whole
+// browser suite (--browser, and pnpm verify) get an anonymous volume (the host's disk, removed
+// with the container) and hand it to the browser tests as COULI_BROWSER_TMPDIR;
+// test/vitest.browser.config.ts makes it the browser's TMPDIR.
 
 /** The values of every `flag <value>` pair in a docker call. */
 function flagValues(call: DockerCall | undefined, flag: string): string[] {
@@ -2461,8 +2462,15 @@ it(
   JUDGE_TIMEOUT,
 );
 
-it('[CT-06browsermem] only the --browser container gets the volume, and the browser config reads the same variable', () => {
+it('[CT-06browsermem] only the two containers that run the whole browser suite get the volume, and the browser config reads the same variable', () => {
   const text = readFileSync(SCRIPT, 'utf8');
+  // One definition: an anonymous volume and the variable that names it, both from one value.
+  expect(text).toMatch(/^BROWSER_TMP_VOLUME=\/home\/node$/mu);
+  expect(text).toMatch(
+    /^BROWSER_TMP=\(-v "\$BROWSER_TMP_VOLUME" -e "COULI_BROWSER_TMPDIR=\$BROWSER_TMP_VOLUME"\)$/mu,
+  );
+  expect(text.match(/COULI_BROWSER_TMPDIR=/gu)).toHaveLength(1);
+
   const runs = [
     ...dockerRuns(text, 'docker run --rm --name "$VERIFY_NAME"'),
     ...dockerRuns(text, 'docker run --rm --name "$1"'),
@@ -2471,13 +2479,21 @@ it('[CT-06browsermem] only the --browser container gets the volume, and the brow
     ...dockerRuns(text, 'docker run -d --name "$PG_NAME"'),
     ...dockerRuns(text, 'docker run -d --name "$REDIS_NAME"'),
   ];
-  const withVolume = runs.filter((cmd) => cmd.includes('BROWSER_TMP_VOLUME'));
-  expect(withVolume).toHaveLength(1);
-  expect(withVolume[0]).toContain('-v "$BROWSER_TMP_VOLUME"');
-  expect(withVolume[0]).toContain('"${BROWSER_ENV[@]}"');
-  expect(withVolume[0]).toMatch(/couli-verify-entrypoint browser\b/u);
-  expect(text).toMatch(/^ {2}BROWSER_ENV\+=\(-e "COULI_BROWSER_TMPDIR=\$BROWSER_TMP_VOLUME"\)$/mu);
-  expect(text.match(/COULI_BROWSER_TMPDIR=/gu)).toHaveLength(1);
+  expect(runs).toHaveLength(9);
+  const withVolume = runs.filter((cmd) => cmd.includes('BROWSER_TMP'));
+  expect(withVolume).toHaveLength(2);
+  for (const cmd of withVolume) expect(cmd, cmd).toContain('"${BROWSER_TMP[@]}"');
+  // --browser, and the full verify (pnpm verify runs test:browser); not --fast, --int-shard,
+  // the red groups, the type check, pnpm fetch, PostgreSQL or Redis.
+  expect(withVolume.map((cmd) => /couli-verify-entrypoint (\S+)/u.exec(cmd)?.[1])).toEqual([
+    'browser',
+    'verify',
+  ]);
+  const root = JSON.parse(readFileSync(join(repoRoot(), 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  expect(root.scripts['verify']).toContain('run test:browser');
+  expect(root.scripts['verify:fast']).not.toContain('test:browser');
 
   // The other end: the browser tests' config gives the directory to the browser as its TMPDIR,
   // on top of the environment of the process, and only when the variable is set.

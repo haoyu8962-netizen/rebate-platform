@@ -14,10 +14,11 @@ type: guard-change
 #      内存盘上预留（fallocate）就实占内存；磁盘文件系统上预留不占内存。CI 的浏览器用例直接在运行机上跑，/tmp 不在计入上限的内存盘上，
 #      最近 80 次 CI 运行里含浏览器用例的作业 39 次成功、0 次失败（其余取消或跳过）。
 #   这 2 MiB 一块的共享内存具体是 Chromium 的哪个机制没有查清（没有拿到调用栈）；修法不依赖这一点。
-# 做：verify-container.sh 的 --browser 容器多挂一个匿名卷（宿主磁盘，随容器删除）到 /home/node，经 COULI_BROWSER_TMPDIR 交给浏览器用例；
+# 做：verify-container.sh 里跑整套浏览器用例的两个容器（--browser，以及含 test:browser 的完整 pnpm verify）多挂一个匿名卷（宿主磁盘，随容器删除）到 /home/node，
+#   经 COULI_BROWSER_TMPDIR 交给浏览器用例；完整 pnpm verify 那一处与 --browser 同一份定义，只有假 docker 的工具测试，没有在测试机上真跑；
 #   test/vitest.browser.config.ts 在该变量非空时把它作为 Chromium 的 TMPDIR（launchOptions.env，叠在当前进程环境上），不设时与原来完全相同。
 #   镜像定义（Dockerfile、entrypoint.sh）不动，镜像不重建。工具测试补三条；README 与脚本头注释补说明。
-# 不做：不调内存上限（那在 couli-runs 的 lan-run.sh 里，不在本仓库）；不改并发数；不动其他模式的容器。
+# 不做：不调内存上限（那在 couli-runs 的 lan-run.sh 里，不在本仓库）；不改并发数；不动其他模式的容器（--red 只跑本任务新增的浏览器用例，量小，照旧）。
 refs: []
 refs_hash: {}
 deps: []
