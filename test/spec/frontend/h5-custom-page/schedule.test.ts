@@ -96,3 +96,32 @@ it('[AC-F1-18b#23] 页面开着走到 end_at：到期条目消失、条目都没
   lacks('合作');
   expect(http.pageRequests()).toHaveLength(1);
 });
+
+it('[AC-F1-18b#61] 页面开着走到区块自己的 end_at：限时的 banner 区块与商品列表连标题整块消失，前 1 毫秒都还在，没有新的取页请求，不限时的 banner 照常', async () => {
+  const end = Date.parse(END);
+  const { http } = await open({
+    sections: timedSections({ end_at: END }),
+    items: { timed_goods: [card('保温杯')] },
+    at: end - 60_000,
+    clock: 'running',
+  });
+  const timedParts = (): boolean[] => [
+    hasBanner(TIMED),
+    hasCard('保温杯'),
+    pageText().includes('限时好物'),
+  ];
+  await until(
+    () => hasBanner(ALWAYS) && timedParts().every(Boolean),
+    '到期前两张 banner、商品卡和列表标题都在',
+  );
+
+  await advance(end - 1 - Date.now());
+  expect(timedParts(), 'end_at 前 1 毫秒').toEqual([true, true, true]);
+  expect(hasBanner(ALWAYS)).toBe(true);
+
+  await advance(1);
+  await until(() => !timedParts().some(Boolean), '到 end_at 时两个限时区块整块消失', 50);
+  lacksBanner(TIMED);
+  expect(hasBanner(ALWAYS)).toBe(true);
+  expect(http.pageRequests()).toHaveLength(1);
+});

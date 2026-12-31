@@ -223,6 +223,31 @@ export function expectCard(
   for (const banned of expected.lacks ?? []) expect(view.scope).not.toContain(plain(banned));
 }
 
+/** 等在途的配置应答与渲染都走完再取这张卡：返利要等平台状态返回才显示。 */
+export async function settledCard(title: string): Promise<CardView> {
+  await seesCard(title);
+  await quiet();
+  return cardNow(title);
+}
+
+/** 金额集合：卡的可见文字里全部金额去重后恰为这些，多一个、多一位末尾零、混进千分位都不等。 */
+export function expectAmounts(view: CardView, expected: readonly string[]): void {
+  const found = new Set(view.text.match(/¥\d+(?:\.\d+)?/g) ?? []);
+  expect([...found].sort(), '卡内的全部金额').toEqual([...expected].sort());
+}
+
+/** 标签紧接金额：在卡的可见文字里相连（去空白后），不算读屏名称。 */
+export function expectJoined(view: CardView, ...joined: string[]): void {
+  for (const text of joined) expect(view.text).toContain(plain(text));
+}
+
+/** 一张 banner 的可点元素，恰一个。 */
+export function bannerControl(name: string): HTMLElement {
+  const found = controls(name);
+  expect(found, `以「${name}」为名字的可点元素恰一个`).toHaveLength(1);
+  return found[0] as HTMLElement;
+}
+
 /**
  * 某张卡的「价格说明」按钮：每张卡各一个，按文档顺序与卡一一对应。shown 是页面上全部商品的标题，
  * 顺序与页面一致。

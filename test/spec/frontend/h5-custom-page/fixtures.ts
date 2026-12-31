@@ -19,6 +19,7 @@ export const TEXT = {
   priceBasis: texts['price_basis'],
   priceBasisGeneral: texts['price_basis.general'],
   rebateEstimate: texts['rebate_estimate'],
+  rebateCompare: texts['rebate_compare'],
   rebateUnknown: texts['rebate_amount_unknown'],
   loginToView: texts['rebate_login_to_view'],
   specNote: texts['spec_min_price_note'],

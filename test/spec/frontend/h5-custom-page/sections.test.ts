@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // F1-18b 区块与 banner 条目的过滤：不合格的丢弃并各上报一次，合格的照常显示。
+import { fireEvent } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { banner, bannerItem, card, grid, TEXT, type Obj } from './fixtures.ts';
 import {
+  bannerControl,
   hasBanner,
   lacks,
   lacksBanner,
@@ -100,7 +102,13 @@ it('[AC-F1-18b#15] banner 条目的 WebPage 是 http 地址：不显示；同一
   );
 });
 
-it('[AC-F1-18b#16] banner 条目跳 since 在本端为 null 的 HotRankList：不显示；同区块 since 为 1.0.0 的照常显示', async () => {
+it('[AC-F1-18b#62] banner 条目跳 WebPage 却没有 url（params 为空，或不带 params）：不显示；同区块 url 是 https 的照常显示', async () => {
+  const good = { action: { route: 'WebPage', params: { url: 'https://h5.example.com/promo' } } };
+  await expectDropped({ action: { route: 'WebPage', params: {} } }, good);
+  await expectDropped({ action: { route: 'WebPage' } }, good);
+});
+
+it('[AC-F1-18b#16]banner 条目跳 since 在本端为 null 的 HotRankList：不显示；同区块 since 为 1.0.0 的照常显示', async () => {
   await expectDropped(
     { action: { route: 'HotRankList', params: { platform: 'taobao' } } },
     { action: { route: 'Search', params: { platform: 'taobao' } } },
@@ -133,4 +141,29 @@ it('[AC-F1-18b#18] 路由 since 为 1.0.0：App 版本 0.9.0 时看不到这张 
   await quiet();
   lacks(TEXT.ended);
   expect(equal.bridge.cardErrors()).toEqual([]);
+});
+
+it('[AC-F1-18b#63] 点 banner：nav.open 依次收到各条目自己的 action，route 与 params 原样；没点之前不调用', async () => {
+  const targets = [
+    { name: '保暖专场', action: { route: 'Search', params: { q: '保温杯' } } },
+    {
+      name: '冬日会场',
+      action: { route: 'WebPage', params: { url: 'https://h5.example.com/promo?from=custom' } },
+    },
+    { name: '新手指南', action: { route: 'Help', params: { article_id: 'rebate_guide' } } },
+  ];
+  const { bridge } = await open({
+    sections: targets.map(({ name, action }, index) =>
+      banner(`entry_${index}`, [bannerItem(name, { action })]),
+    ),
+  });
+  for (const { name } of targets) await seesBanner(name);
+  await quiet();
+  expect(bridge.calls('nav.open')).toEqual([]);
+
+  for (const { name } of targets) {
+    fireEvent.click(bannerControl(name));
+    await quiet();
+  }
+  expect(bridge.calls('nav.open')).toStrictEqual(targets.map(({ action }) => action));
 });

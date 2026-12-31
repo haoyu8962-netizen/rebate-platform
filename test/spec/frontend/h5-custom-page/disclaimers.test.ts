@@ -86,3 +86,33 @@ it('[AC-F1-18b#59] 每张卡有自己的「价格说明」按钮：不在商品�
     expect(bridge.calls('nav.open')).toEqual([]);
   }
 });
+
+/** 价格句与返利句都在，且价格句在前。先断言都在：找不到时的 -1 会让比较恒真。 */
+function expectPriceFirst(text: string, price: string): void {
+  expect(text).toContain(plain(price));
+  expect(text).toContain(plain(TEXT.rebateEstimate));
+  expect(text.indexOf(plain(price)), '价格句在返利句之前').toBeLessThan(
+    text.indexOf(plain(TEXT.rebateEstimate)),
+  );
+}
+
+it('[AC-F1-18b#70] 说明的先后：单卡说明与页面底部都是价格句在前、返利句在后，有券、无券、混排都一样', async () => {
+  const coupon = card('保温杯');
+  const noCoupon = plainCard('帆布鞋');
+  const titles = ['保温杯', '帆布鞋'];
+
+  await show([coupon, card('台灯')], []);
+  expectPriceFirst(pageText(), TEXT.priceBasis);
+  await show([coupon, noCoupon], []);
+  expectPriceFirst(pageText(), TEXT.priceBasisGeneral);
+
+  const own = [
+    { title: '保温杯', price: TEXT.priceBasis },
+    { title: '帆布鞋', price: TEXT.priceBasisGeneral },
+  ];
+  for (const { title, price } of own) {
+    await show([coupon, noCoupon], []);
+    fireEvent.click(explainButton(title, titles));
+    expectPriceFirst(plain((await screen.findByRole('dialog')).textContent), price);
+  }
+});
