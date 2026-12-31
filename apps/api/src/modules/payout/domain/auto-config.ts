@@ -199,3 +199,8 @@ export function checkAutoPayoutEnable(
   ];
   return { passed: items.every((item) => item.passed), items };
 }
+
+export function autoPayoutEnableAllowed(check: AutoPayoutEnableCheck): boolean {
+  void check;
+  throw new Error('NotImplemented: autoPayoutEnableAllowed');
+}

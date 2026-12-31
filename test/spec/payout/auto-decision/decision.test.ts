@@ -126,7 +126,7 @@ it('[AC-B2-11b#10] 细则例：本月已有 1 笔自动到账，再申请 ¥100 
   });
 });
 
-it('[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]', () => {
+it('[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]', () => {
   const value = passing();
   value.created_at = at('15:00:00', '2026-10-24');
   value.credited_today = true;

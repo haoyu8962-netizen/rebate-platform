@@ -44,7 +44,14 @@ it('[AC-B2-11c#30] 08 例：会员 10 月 3 日已有 1 笔自动到账，10 月
 it('[AC-B2-11c#31] ⑦ 日界按 +08:00：reviewed_at = 当日 00:00 计入当日与当月（user_daily_count、user_monthly_count）；前一日 23:59:59.999 只计入当月', async () => {
   const f = await setup(h);
   const id = await f.start(100n);
-  await f.seedReviewed({ userId: f.actor.userId, reviewedAt: DAY_START });
+  const priorId = await f.seedReviewed({ userId: f.actor.userId, reviewedAt: DAY_START });
+  await h.db
+    .withSchema('app')
+    .updateTable('withdrawals')
+    .set({ paid_at: new Date(DAY_START.getTime() - 1) })
+    .where('id', '=', priorId)
+    .where('paid_at', 'is not', null)
+    .execute();
   expect(await judge(f, id)).toEqual(
     decision('manual', ['user_daily_count', 'user_monthly_count']),
   );
@@ -78,7 +85,18 @@ it('[AC-B2-11c#33] ⑦ 计数对象只含 review_mode=auto 且 status ∉ {REJEC
   const id = await f.start(100n);
   await f.seedReviewed({ userId: f.actor.userId, status: 'REJECTED' });
   await f.seedReviewed({ userId: f.actor.userId, status: 'FAILED' });
-  await f.seedReviewed({ userId: f.actor.userId, status: 'PAID_MANUAL', reviewMode: 'manual' });
+  const priorId = await f.seedReviewed({
+    userId: f.actor.userId,
+    status: 'PAID_MANUAL',
+    reviewMode: 'manual',
+  });
+  await h.db
+    .withSchema('app')
+    .updateTable('withdrawals')
+    .set({ paid_at: new Date(DAY_START.getTime() - 1) })
+    .where('id', '=', priorId)
+    .where('paid_at', 'is not', null)
+    .execute();
   expect(await judge(f, id)).toEqual(decision('auto', []));
 });
 
@@ -87,12 +105,19 @@ it.each(['APPROVED', 'PAYING', 'PAID_API'] as const)(
   async (status) => {
     const f = await setup(h);
     const id = await f.start(100n);
-    await f.seedReviewed({
+    const priorId = await f.seedReviewed({
       userId: f.actor.userId,
       status,
       createdAt: new Date(DAY_START.getTime() - 3_600_000),
       reviewedAt: DAY_START,
     });
+    await h.db
+      .withSchema('app')
+      .updateTable('withdrawals')
+      .set({ paid_at: new Date(DAY_START.getTime() - 1) })
+      .where('id', '=', priorId)
+      .where('paid_at', 'is not', null)
+      .execute();
     expect(await judge(f, id)).toEqual(
       decision('manual', ['user_daily_count', 'user_monthly_count']),
     );

@@ -47,7 +47,7 @@ async function refused(f: Setup): Promise<void> {
   expect(await item(h, f.appId, AUTO)).toBeUndefined();
 }
 
-it('[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 20001 [value] 不写；补上第 3 天（当天发现差错）后可以打开', async () => {
+it('[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨日起只连续跑通 2 天 → 对账天数是参考项，可以打开', async () => {
   const f = await setup(h);
   // The harness's +08:00 day, which every bill day here is counted from.
   const china = new Date(f.clock.now().getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
@@ -59,34 +59,35 @@ it('[AC-B2-07d#18] 后台打开自动到账：负责人定 3 天，库里从昨�
     { billDate: HARNESS_TODAY, status: 'failed' },
     ...succeeded(days.slice(0, 2)),
   ]);
-  await refused(f);
-  await seedRuns(h.db, f.appId, [{ billDate: days[2]!, status: 'succeeded', diffs: 2 }]);
   const row = await updated(await turnOn(f));
   expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });
   expect(await item(h, f.appId, AUTO)).toMatchObject({ value: true, version: 1 });
 });
 
-it('[AC-B2-07d#19] 后台打开自动到账：昨日 partial 打断连续天数 → 20001 [value]；重跑改为 succeeded 后连续 5 天 ≥ 5 → 可以打开', async () => {
+it('[AC-B2-07d#19] 后台打开自动到账：账单一项不支持、昨日 partial 打断连续天数 → 都是参考项，可以打开', async () => {
   const f = await setup(h);
-  await supported(f);
+  await seedSwitch(h, f.appId, SUPPORT_KEYS[0], true, 1);
+  await seedSwitch(h, f.appId, SUPPORT_KEYS[1], true, 1);
+  await seedSwitch(h, f.appId, SUPPORT_KEYS[2], false, 1);
   await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 5, 1);
   const days = daysBack(HARNESS_YESTERDAY, 5);
-  await seedRuns(h.db, f.appId, [
-    { billDate: days[0]!, status: 'partial' },
-    ...succeeded(days.slice(1)),
-  ]);
-  await refused(f);
-  await rerun(h.db, f.appId, days[0]!, 'succeeded');
+  await seedRuns(h.db, f.appId, succeeded(days));
+  await rerun(h.db, f.appId, HARNESS_YESTERDAY, 'partial');
   const row = await updated(await turnOn(f));
   expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });
+  expect(await item(h, f.appId, AUTO)).toMatchObject({ value: true, version: 1 });
 });
 
-it('[AC-B2-07d#20] 未配置 recon_required_days：库里连续跑通 30 天也拒绝 20001 [value]；负责人定 30 天后同样的记录可以打开', async () => {
-  const f = await setup(h);
-  await supported(f);
-  await seedRuns(h.db, f.appId, succeeded(daysBack(HARNESS_YESTERDAY, 30)));
-  await refused(f);
-  await seedSwitch(h, f.appId, RECON_REQUIRED_DAYS, 30, 1);
-  const row = await updated(await turnOn(f));
-  expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });
+it('[AC-B2-07d#20] 限额或失败码任一项没判为支持：对账连续跑通 30 天、账单支持也拒绝 20001 [value]、不写；两项都支持后可以打开，不必配置 recon_required_days', async () => {
+  for (const missing of [SUPPORT_KEYS[0], SUPPORT_KEYS[1]]) {
+    const f = await setup(h);
+    for (const key of SUPPORT_KEYS) {
+      if (key !== missing) await seedSwitch(h, f.appId, key, true, 1);
+    }
+    await seedRuns(h.db, f.appId, succeeded(daysBack(HARNESS_YESTERDAY, 30)));
+    await refused(f);
+    await seedSwitch(h, f.appId, missing, true, 1);
+    const row = await updated(await turnOn(f));
+    expect(row).toMatchObject({ key: AUTO, value: true, version: 1 });
+  }
 });
