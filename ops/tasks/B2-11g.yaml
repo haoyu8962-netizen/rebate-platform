@@ -4,7 +4,7 @@ title: 'payout：自动到账的开启前提只留限额与失败码两项；「
 type: impl
 # 2026-12-30 负责人：打款以自动化为主，人工只看有风险的单，不可能每天核对支付宝账单（规划 docs/changes/20261230-提现以自动打款为主.md）。
 # (1) 开启前提：checkAutoPayoutEnable 不变（四项照常读取列出，passed = 四项全过）；新纯函数 autoPayoutEnableAllowed(check) 只看 limits_supported、status_codes_supported，app.module 接到开关检查上的是它。账单与对账天数是参考项。
-# (2) ⑥ 当日提现：事实改为该会员在判定时刻所在 +08:00 自然日内已有 PAID_API / PAID_MANUAL（按 paid_at，不分渠道、自动或人工）。新读口 AutoPayoutFactsReader = WithdrawRiskFactsReader + paidToday，只给自动到账判定用；decideAutoPayout 的输入字段名 credited_today 不改（含义改为「当日已有提现到账」），风险标签 credited_today 与它的读口 creditedToday 不变。
+# (2) ⑥ 当日提现：事实改为该会员在判定时刻所在 +08:00 自然日内已有 PAID_API / PAID_MANUAL（按 paid_at，不分渠道、自动或人工）。新查询 infra/paid-today.ts 的 hasWithdrawalPaidToday(handle, { appId, userId, now })，只给自动到账判定用，在判定的事务里读；decideAutoPayout 的输入字段名 credited_today 不改（含义改为「当日已有提现到账」），风险标签 credited_today 与它的读口 creditedToday 不变。
 # (3) 后台文案：same_day 的中文名改为「当日已有提现到账」；两个参考项的配置名注明不影响开启。默认阈值与总开关默认值不改。
 refs: [BR-WDR-30]
 refs_hash:
@@ -12,8 +12,8 @@ refs_hash:
 deps: []
 paths:
   - 'apps/api/src/modules/payout/domain/{auto-config,auto-decision}{,.test}.ts'
-  - 'apps/api/src/modules/payout/application/{auto-config,auto-payout,withdraw-risk-port}{,.test}.ts'
-  - 'apps/api/src/modules/payout/infra/withdraw-risk-facts{,.test}.ts'
+  - 'apps/api/src/modules/payout/application/{auto-config,auto-payout}{,.test}.ts'
+  - 'apps/api/src/modules/payout/infra/paid-today{,.test}.ts'
   - 'apps/api/src/modules/payout/index.ts'
   - 'apps/api/src/app.module.ts'
   - 'apps/admin/src/texts/config-center-names.ts'
@@ -48,13 +48,13 @@ modify_existing:
     retitle_to: '[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记'
     reason: rule_change
     br: [BR-WDR-30]
-    note: '只改标题与注释，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
+    note: '只改标题，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
   - file: 'test/spec/payout/auto-decision/decision.test.ts'
     test: '[AC-B2-11b#11] 细则例：月结入账当天 15:00 申请 → [same_day]'
     retitle_to: '[AC-B2-11b#11] 细则例：当天已有一笔提现到账、15:00 再申请 → [same_day]'
     reason: rule_change
     br: [BR-WDR-30]
-    note: '只改标题与注释，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
+    note: '只改标题，跟随 ⑥ 的新含义（改前：当日有收益入账；改后：当日已有提现到账）；输入与断言不变。'
   - file: 'test/spec/payout/auto-payout/conditions.int.test.ts'
     test: '[AC-B2-11c#17] ⑥ 申请当日 00:00（+08:00）至 created_at 有 REBATE_CREDIT 入账 → same_day'
     retitle_to: '[AC-B2-11c#17] ⑥ 判定时刻所在 +08:00 自然日内该会员已有提现到账（PAID_API 或 PAID_MANUAL）→ same_day；当天只有收益入账不命中'
@@ -104,6 +104,7 @@ modify_existing:
     note: '转人工原因 same_day 的中文名：改前「当日入账当日提现」；改后「当日已有提现到账」。其余断言不变。'
   - file: 'test/spec/frontend/admin-withdrawals/detail.test.ts'
     test: '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日入账当日提现」与风险标签中文名'
+    retitle_to: '[AC-F1-08a-DETAIL#4] 从列表行【详情】进入（已驳回单）：读该单详情，显示审核人与审核时间、驳回原因码、自动到账判定区的不满足条件「当日已有提现到账」与风险标签中文名'
     reason: rule_change
     br: [BR-WDR-30]
     note: '转人工原因 same_day 的中文名：改前「当日入账当日提现」；改后「当日已有提现到账」。其余断言不变。'
