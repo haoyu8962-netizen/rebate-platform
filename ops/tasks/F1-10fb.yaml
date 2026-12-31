@@ -144,4 +144,5 @@ accept:
   - 'test/spec/frontend/admin-shell/**'
   - 'test/spec/frontend/admin-risk-rules/**'
   - 'test/spec/frontend/admin-two-factor-optional/settings.test.ts'
-status: todo
+status: done
+pr: 1477
