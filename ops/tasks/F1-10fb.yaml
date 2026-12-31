@@ -93,16 +93,14 @@ modify_existing:
     note: '只去掉填动态码的一步，其余断言不变'
   - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
     test: '[AC-F1-10fa-ERROR#4] enable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求'
-    retitle_to: '[AC-F1-10fa-ERROR#4] enable 收到 10003 提示失败，不弹动态码、不自动重发，状态不变'
     reason: rule_change
     br: [BR-ID-34]
-    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求'
+    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求。标题仍是旧说法：检查器不许给 it.each 的用例改名'
   - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
     test: '[AC-F1-10fa-ERROR#4] disable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求'
-    retitle_to: '[AC-F1-10fa-ERROR#4] disable 收到 10003 提示失败，不弹动态码、不自动重发，状态不变'
     reason: rule_change
     br: [BR-ID-34]
-    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求'
+    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求。标题仍是旧说法：检查器不许给 it.each 的用例改名'
   - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
     test: '[AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证'
     reason: rule_change
