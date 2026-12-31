@@ -20,6 +20,7 @@
     "admin_dict.admin_withdrawal_display_status.pending_handle": "等待处理",
     "admin_dict.admin_withdrawal_display_status.pending_review": "等待审核",
     "admin_dict.admin_withdrawal_display_status.rejected": "审核驳回",
+    "admin_dict.admin_withdrawal_display_status.waiting_auto_payout": "等待自动打款",
     "admin_dict.agreements.type.agreement": "用户协议",
     "admin_dict.agreements.type.collect_list": "个人信息收集清单",
     "admin_dict.agreements.type.labor_agreement": "劳务协议",
