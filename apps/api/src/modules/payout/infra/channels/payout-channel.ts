@@ -1,5 +1,10 @@
 import type { JudgementLists } from '../../application/judgement.ts';
-import type { ChannelBillLine, QueryResult, TransferResult } from '../../domain/channel-result.ts';
+import type {
+  BalanceResult,
+  ChannelBillLine,
+  QueryResult,
+  TransferResult,
+} from '../../domain/channel-result.ts';
 
 export type PayoutChannelName = 'alipay' | 'bank_card' | 'wechat';
 
@@ -22,6 +27,7 @@ export interface ChannelJudgement {
 
 /** Called only after the transfer attempt transaction commits; no transaction is accepted. */
 export interface PayoutChannel {
+  availableBalance?(): Promise<BalanceResult>;
   transfer(request: TransferRequest, judgement?: ChannelJudgement): Promise<TransferResult>;
   query(outBizNo: string, judgement?: ChannelJudgement): Promise<QueryResult>;
   /**

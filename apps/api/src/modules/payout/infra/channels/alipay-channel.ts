@@ -27,6 +27,7 @@ import {
   PayoutBillUnavailableError,
   PayoutChannelNotConfiguredError,
   PayoutPayeeNameRequiredError,
+  type BalanceResult,
   type ChannelBillLine,
   type ChannelRaw,
   type QueryResult,
@@ -55,6 +56,7 @@ export async function undiciTransport(
 }
 
 export interface AlipayChannelOptions {
+  payerUserId?: string;
   credentials: {
     appId: string;
     privateKey: string;
@@ -217,6 +219,10 @@ export class AlipayChannel implements PayoutChannel {
     this.certSerials = certSerialsOf(c);
     this.options = options;
     this.transport = options.transport ?? undiciTransport;
+  }
+
+  availableBalance(): Promise<BalanceResult> {
+    throw new Error('NotImplemented: AlipayChannel.availableBalance');
   }
 
   async transfer(request: TransferRequest, judgement?: ChannelJudgement): Promise<TransferResult> {

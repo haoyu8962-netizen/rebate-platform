@@ -6,6 +6,7 @@ import { judgeQuery, judgeTransfer, type JudgementLists } from '../../applicatio
 import {
   PayoutBillUnavailableError,
   PayoutModeMustBeDryRunError,
+  type BalanceResult,
   type ChannelBillLine,
   type ChannelRaw,
   type QueryResult,
@@ -30,6 +31,7 @@ export type FakeBills = Readonly<
 >;
 
 export interface FakeChannelOptions {
+  balanceFen?: bigint;
   mode: 'dry_run' | 'live';
   lists: JudgementLists;
   script: Readonly<Record<string, { transfer?: readonly FakeStep[]; query?: readonly FakeStep[] }>>;
@@ -61,6 +63,10 @@ export class FakeChannel implements PayoutChannel {
         query: [...(steps.query ?? [])],
       });
     }
+  }
+
+  availableBalance(): Promise<BalanceResult> {
+    throw new Error('NotImplemented: FakeChannel.availableBalance');
   }
 
   private next(outBizNo: string, operation: 'transfer' | 'query'): FakeStep | undefined {

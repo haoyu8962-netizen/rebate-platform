@@ -36,7 +36,11 @@ export interface PayoutLiveCredentials {
 
 export type PayoutModeDecision =
   | { readonly mode: 'dry_run' }
-  | { readonly mode: 'live'; readonly credentials: PayoutLiveCredentials };
+  | {
+      readonly mode: 'live';
+      readonly credentials: PayoutLiveCredentials;
+      readonly payerUserId?: string;
+    };
 
 /** In the order of PayoutLiveCredentials. */
 const CREDENTIALS: ReadonlyArray<

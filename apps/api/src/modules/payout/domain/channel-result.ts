@@ -14,6 +14,15 @@ export interface ChannelRaw {
 export type QueryKind = 'success' | 'fail' | 'unknown';
 export type TransferKind = QueryKind | 'payer_side';
 
+export type BalanceResult =
+  | {
+      kind: 'ok';
+      availableFen: bigint;
+      /** Clock reading immediately before sending the request. */
+      measuredAt: Date;
+    }
+  | { kind: 'unavailable'; code: string };
+
 export interface QueryResult {
   kind: QueryKind;
   raw: ChannelRaw;
