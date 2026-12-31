@@ -13,7 +13,6 @@ import {
 import {
   deletePrivateOssObject,
   getPrivateOssObject,
-  loadOssSdk,
   putPrivateOssObject,
   signPrivateOssUrl,
   type OssObject,
@@ -28,8 +27,9 @@ export interface PrivateFiles {
   /** Deleting a missing key succeeds. */
   delete(key: string): Promise<void>;
   /**
-   * A GET link valid for the given whole seconds; a function is asked right before signing, and a
-   * RangeError it throws (no time left) reaches the caller as it is.
+   * A GET link valid for the given whole seconds. A function gives the seconds left: it is asked
+   * before and after signing, and a link that took too long to sign is signed again. A RangeError it
+   * throws (no time left) reaches the caller as it is.
    */
   signedUrl(key: string, expiresInSeconds: number | (() => number)): Promise<string>;
 }
@@ -74,10 +74,13 @@ export function createPrivateFiles(oss: OssBucketConfig, logger: RootLogger): Pr
       run('delete', key, (credential) => deletePrivateOssObject(oss, credential, key)),
     signedUrl: (key, expiresInSeconds) =>
       run('sign', key, async (credential) => {
-        await loadOssSdk();
-        const seconds =
-          typeof expiresInSeconds === 'number' ? expiresInSeconds : expiresInSeconds();
-        return signPrivateOssUrl(oss, credential, key, seconds);
+        const left =
+          typeof expiresInSeconds === 'number' ? () => expiresInSeconds : expiresInSeconds;
+        for (;;) {
+          const seconds = left();
+          const url = await signPrivateOssUrl(oss, credential, key, seconds);
+          if (left() >= seconds) return url;
+        }
       }),
   };
 }

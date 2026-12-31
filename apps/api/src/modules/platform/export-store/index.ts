@@ -342,7 +342,7 @@ class OssExportStore implements ExportStore {
     if (!validInstant(input.expiresAt))
       throw new TypeError('export expiresAt must be a valid Date');
     const expiresAt = structuredClone(input.expiresAt);
-    // Rounded down, and asked again right before signing: the link never outlives expiresAt.
+    // Rounded down, and asked again around the signing: the link never outlives expiresAt.
     const secondsLeft = () => {
       const seconds = Math.floor((expiresAt.getTime() - this.#clock.now().getTime()) / 1000);
       if (seconds < 1) throw new RangeError('export expiresAt must be later than the current time');

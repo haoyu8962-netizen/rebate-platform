@@ -48,18 +48,13 @@ function hasCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
-/** Loads the SDK ahead of a call that must not wait for it. */
-export async function loadOssSdk(): Promise<OssConstructor> {
-  const name = 'ali-oss';
-  return ((await import(name)) as { readonly default: OssConstructor }).default;
-}
-
 async function clientOf(
   config: OssBucketConfig,
   credential: MediaOssCredential,
   timeout: number,
 ): Promise<OssClient> {
-  const Oss = await loadOssSdk();
+  const name = 'ali-oss';
+  const { default: Oss } = (await import(name)) as { readonly default: OssConstructor };
   return new Oss({
     region: `oss-${config.region}`,
     endpoint: config.endpoint,

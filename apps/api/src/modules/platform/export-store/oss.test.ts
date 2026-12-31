@@ -32,30 +32,32 @@ function fixture() {
     },
   });
   const expiresAt = new Date(now + 5_000);
-  // Time passes while the SDK loads, that is after the first check of expiresAt.
-  const loadingTakes = (ms: number) =>
-    vi.mocked(sdk.loadOssSdk).mockImplementation(() => {
-      now += ms;
-      return Promise.resolve(undefined as never);
-    });
-  vi.mocked(sdk.signPrivateOssUrl).mockReset().mockResolvedValue('https://unit.invalid/x');
-  return { store, expiresAt, loadingTakes };
+  // Time passes inside each signature, the seconds of which were counted before it.
+  const signingTakes = (...steps: number[]) =>
+    vi
+      .mocked(sdk.signPrivateOssUrl)
+      .mockReset()
+      .mockImplementation((_oss, _credential, _key, seconds) => {
+        now += steps.shift() ?? 0;
+        return Promise.resolve(`https://unit.invalid/x?seconds=${seconds}`);
+      });
+  return { store, expiresAt, signingTakes };
 }
 
-it('[AC-B1-30e] the seconds of a link are counted when it is signed, not when it was asked for', async () => {
+it('[AC-B1-30e] a link that took too long to sign is signed again for the time left', async () => {
   const f = fixture();
-  f.loadingTakes(1_200);
-  await f.store.signedUrl({ key: KEY, expiresAt: f.expiresAt });
-  expect(vi.mocked(sdk.signPrivateOssUrl).mock.calls[0]?.[3]).toBe(3);
+  f.signingTakes(1_200);
+  const { url } = await f.store.signedUrl({ key: KEY, expiresAt: f.expiresAt });
+  expect(url).toBe('https://unit.invalid/x?seconds=3');
+  expect(sdk.signPrivateOssUrl).toHaveBeenCalledTimes(2);
 });
 
-it('[AC-B1-30e] nothing is signed when the time ran out meanwhile', async () => {
+it('[AC-B1-30e] no link is given when the time ran out while signing', async () => {
   const f = fixture();
-  f.loadingTakes(4_500);
+  f.signingTakes(4_500);
   await expect(f.store.signedUrl({ key: KEY, expiresAt: f.expiresAt })).rejects.toBeInstanceOf(
     RangeError,
   );
-  expect(sdk.signPrivateOssUrl).not.toHaveBeenCalled();
 });
 
 it('[AC-B1-30e] read asks the bucket under exports/ and checks the key first', async () => {
