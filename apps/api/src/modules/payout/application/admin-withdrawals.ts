@@ -3,7 +3,7 @@
 // app; the permission check (withdraw.review or fund.view, or user.lookup with user_id, read only)
 // is the controller's and appId is always the guard's actor. Nothing is written or audited. The
 // display status the console shows (enum admin_withdrawal_display_status) is derived from status +
-// review_mode + hold_reason + execute_blocked as the BR-WDR-08 细则 table; not stored and not a withdrawal status.
+// review_mode + hold_reason as the BR-WDR-08 细则 table; not stored and not a withdrawal status.
 //
 // For an account holding user.lookup but neither withdraw.review nor fund.view (B2-09zg, CT-24zzb,
 // D10-1042) the internal fields are blanked where the views are built: reject_note, auto_decision
@@ -20,7 +20,6 @@ import type { DB } from '@couli/db';
 import { fenToJsonNumber } from '@couli/money';
 import type { Kysely, Selectable } from 'kysely';
 import type { AdminActor } from '../../platform/index.ts';
-import { executeBlockedOf, waitingAutoPayout } from '../domain/auto-retry.ts';
 import { maskPayeeAccount } from '../domain/mask-payee.ts';
 import {
   countAdminWithdrawals,
@@ -40,11 +39,7 @@ export type AdminWithdrawalDisplayStatus = Schema<'AdminWithdrawalDisplayStatus'
 export interface AdminWithdrawalDisplayInput {
   readonly status: string;
   readonly review_mode: string | null;
-  readonly blocked_reason: string | null;
   readonly hold_reason: string | null;
-  readonly hold_at: Date | null;
-  /** auto_decision.execute_blocked. */
-  readonly execute_blocked: string | null;
   readonly needs_manual: boolean;
 }
 
@@ -56,8 +51,7 @@ export function adminWithdrawalDisplayStatus(
     case 'PENDING_REVIEW':
       return 'pending_review';
     case 'APPROVED':
-      if (row.hold_reason === 'payer_side_after_transfer') return 'pending_handle';
-      return waitingAutoPayout(row) ? 'waiting_auto_payout' : 'pending_review';
+      return row.hold_reason === 'payer_side_after_transfer' ? 'pending_handle' : 'pending_review';
     case 'REJECTED':
       return 'rejected';
     case 'PAID_MANUAL':
@@ -181,10 +175,7 @@ function listView(
     out_biz_no: row.out_biz_no,
     user: { user_id: row.user_id, phone_masked: phoneMasked },
     status: row.status as ListItem['status'],
-    display_status: adminWithdrawalDisplayStatus({
-      ...row,
-      execute_blocked: executeBlockedOf(row.auto_decision),
-    }),
+    display_status: adminWithdrawalDisplayStatus(row),
     review_mode: row.review_mode as ListItem['review_mode'],
     payout_channel: row.payout_channel as ListItem['payout_channel'],
     amount_fen: fenToJsonNumber(row.amount_fen),

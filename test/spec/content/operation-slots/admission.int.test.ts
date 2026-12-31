@@ -162,7 +162,7 @@ it('[AC-B1-36#1] search 只收一张置顶卡：横幅与商品条并存、表�
   await accepted(f, 'search', revision, [searchScroll({ title: '今日好价', more_action: HELP })]);
 });
 
-it('[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片与 custom:* 的现行校验不变', async () => {
+it('[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_button、splash 与第二个弹窗，其余卡片照旧；custom:* 收多个 banner 与接商品池的宫格', async () => {
   // BR-TEXT-28 准入表 home 行与「custom:* 现行校验不变」；§9 第 1 条。
   const f = await setup(h);
   for (const key of ['orders', 'me2', 'search_top', 'custom:']) {
@@ -196,9 +196,15 @@ it('[AC-B1-36#1] 表外 page_key 拒收而 me 收下；home 仍不收 float_butt
     poolCard('daily'),
     staticCard('popup', 'popup'),
   ]);
-  // 专题页不套「我的」「搜索」的限制：多张卡、5 列、外链都照旧。
+  // 外链 banner 在首页照旧收；专题页不套「我的」「搜索」的个数限制，收多个站内 banner 与接商品池的宫格。
   const link = picture({ action: external('https://brand.example.com/act') });
-  await accepted(f, 'custom:autumn', 0, [staticCard('banner', 'top', [link]), wide]);
+  await accepted(f, 'home', revision + 2, [staticCard('banner', 'top', [link])]);
+  const topic = picture({ action: web(`${H5_ORIGIN}/topic/autumn`) });
+  await accepted(f, 'custom:autumn', 0, [
+    staticCard('banner', 'top'),
+    staticCard('banner', 'topic', [topic]),
+    poolCard('daily'),
+  ]);
 });
 
 /** contracts/home-schema.json $defs/core_route 的完整枚举，各带 routes.json 认可的参数。 */

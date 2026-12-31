@@ -17,7 +17,7 @@
 // response like any other (unknown, no pause, no second request, BR-WDR-14). Public-key mode (none
 // of the three) is unchanged. Only some of the three is a configuration error: the constructor
 // throws PayoutChannelNotConfiguredError, so nothing is ever sent.
-import { formatFen } from '@couli/money';
+import { formatFen, yuanStrToFen } from '@couli/money';
 import type { Logger } from 'pino';
 
 import type { Clock } from '../../../platform/index.ts';
@@ -27,6 +27,7 @@ import {
   PayoutBillUnavailableError,
   PayoutChannelNotConfiguredError,
   PayoutPayeeNameRequiredError,
+  type BalanceResult,
   type ChannelBillLine,
   type ChannelRaw,
   type QueryResult,
@@ -69,23 +70,47 @@ export interface AlipayChannelOptions {
   lists: JudgementLists;
   clock: Clock;
   logger: Pick<Logger, 'info' | 'warn'>;
+  /** B2-06n: the enterprise account's Alipay user id (2088…); absent: the balance is not asked. */
+  payerUserId?: string;
   /** Defaults to undiciTransport; tests always inject a transport or mock built-in fetch. */
   transport?: ChannelTransport;
 }
 
 const TRANSFER_METHOD = 'alipay.fund.trans.uni.transfer';
 const QUERY_METHOD = 'alipay.fund.trans.common.query';
+const BALANCE_METHOD = 'alipay.fund.account.query';
 const TRANSFER_NODE = 'alipay_fund_trans_uni_transfer_response';
 const QUERY_NODE = 'alipay_fund_trans_common_query_response';
+const BALANCE_NODE = 'alipay_fund_account_query_response';
+/** B2-06n: the enterprise balance account. */
+const BALANCE_ACCOUNT_TYPE = 'ACCTRANS_ACCOUNT';
+const BALANCE_SUCCESS = '10000';
+/** Yuan with at most two decimals, not negative; 16 integer digits stay inside int64 fen. */
+const YUAN = /^\d{1,16}(\.\d{1,2})?$/;
 const PRODUCT_CODE = 'TRANS_ACCOUNT_NO_PWD';
 const BIZ_SCENE = 'DIRECT_TRANSFER';
 const ORDER_TITLE = '佣金报酬提现';
+/**
+ * B2-06n: transfer_scene_report_infos by scene name, as the official document lists them; a scene
+ * not listed here is sent without the field rather than with a guess.
+ */
+const SCENE_REPORTS: Readonly<
+  Record<string, readonly { info_type: string; info_content: string }[]>
+> = {
+  佣金报酬: [{ info_type: '佣金报酬说明', info_content: '返利佣金提现' }],
+};
 /** BR-WDR-13 ⑤: the request deadline. */
 const TIMEOUT_MS = 10_000;
 /** Alipay times are Beijing local time without an offset. */
 const CHINA_OFFSET_MS = 8 * 3_600_000;
 
-type Method = 'transfer' | 'query';
+type Method = 'transfer' | 'query' | 'balance';
+
+const NODES: Readonly<Record<Method, string>> = {
+  transfer: TRANSFER_NODE,
+  query: QUERY_NODE,
+  balance: BALANCE_NODE,
+};
 
 /** Certificate mode's three serial numbers; absent in public-key mode. */
 interface CertSerials {
@@ -225,16 +250,21 @@ export class AlipayChannel implements PayoutChannel {
     if (typeof request.netFen !== 'bigint' || request.netFen <= 0n)
       throw new PayoutAmountInvalidError();
     const started = this.options.clock.now();
+    const sceneName =
+      judgement?.bizScene !== undefined && judgement.bizScene !== ''
+        ? judgement.bizScene
+        : this.options.bizScene;
+    const sceneReport = Object.hasOwn(SCENE_REPORTS, sceneName)
+      ? SCENE_REPORTS[sceneName]
+      : undefined;
     const bizContent = {
       out_biz_no: request.outBizNo,
       trans_amount: formatFen(request.netFen),
       product_code: PRODUCT_CODE,
       biz_scene: BIZ_SCENE,
       order_title: ORDER_TITLE,
-      transfer_scene_name:
-        judgement?.bizScene !== undefined && judgement.bizScene !== ''
-          ? judgement.bizScene
-          : this.options.bizScene,
+      transfer_scene_name: sceneName,
+      ...(sceneReport === undefined ? {} : { transfer_scene_report_infos: sceneReport }),
       payee_info: {
         identity_type: 'ALIPAY_LOGON_ID',
         identity: request.payee.identity,
@@ -314,6 +344,42 @@ export class AlipayChannel implements PayoutChannel {
   }
 
   /**
+   * B2-06n (BR-WDR-18 细则「W 的自动取数」): the enterprise account's available balance. The answer
+   * counts only when it is verified, code 10000 and a well-formed yuan amount. Logs carry the code
+   * and latency only, never the account id or the balance. Written from the official document;
+   * not yet run against the real gateway (规划/09 CAP-X-06).
+   */
+  async availableBalance(): Promise<BalanceResult> {
+    const { payerUserId, clock, logger } = this.options;
+    if (payerUserId === undefined || payerUserId === '') {
+      return { kind: 'unavailable', code: 'payer_user_id_missing' };
+    }
+    const started = clock.now();
+    const outcome = await this.call(
+      'balance',
+      BALANCE_METHOD,
+      { alipay_user_id: payerUserId, account_type: BALANCE_ACCOUNT_TYPE },
+      started,
+      null,
+    );
+    const latencyMs = Math.max(0, clock.now().getTime() - started.getTime());
+    const unavailable = (code: string, subCode?: string): BalanceResult => {
+      logger.warn(
+        { code, sub_code: subCode ?? null, latency_ms: latencyMs },
+        'alipay_balance_unavailable',
+      );
+      return { kind: 'unavailable', code };
+    };
+    if (outcome.kind === 'transport') return unavailable(outcome.code);
+    const { node, raw } = outcome.verified;
+    if (raw.code !== BALANCE_SUCCESS) return unavailable(raw.code, raw.subCode);
+    const amount = node['available_amount'];
+    if (typeof amount !== 'string' || !YUAN.test(amount)) return unavailable('AMOUNT_INVALID');
+    logger.info({ code: raw.code, latency_ms: latencyMs }, 'alipay_balance');
+    return { kind: 'ok', availableFen: yuanStrToFen(amount), measuredAt: started };
+  }
+
+  /**
    * B2-07b TODO (BR-WDR-22 ⑧, 规划/09 CAP-X-06): the daily bill download has not been run in the
    * sandbox and nothing is recorded — neither the API, nor the bill format, nor whether a line
    * carries out_biz_no is known. Until a recorded sample exists this rejects with
@@ -332,7 +398,7 @@ export class AlipayChannel implements PayoutChannel {
     apiMethod: string,
     bizContent: Record<string, unknown>,
     started: Date,
-    outBizNo: string,
+    outBizNo: string | null,
   ): Promise<Transport> {
     const c = this.options.credentials;
     const params: Record<string, string> = {
@@ -365,14 +431,16 @@ export class AlipayChannel implements PayoutChannel {
       // Only the error's kind is logged: a transport message may echo the request.
       return { kind: 'transport', code: transportCode(error) };
     }
-    if (response.status < 200 || response.status >= 300) {
+    // A balance counts only from a plain 200 (B2-06n); a transfer's answer is judged as before.
+    const max = method === 'balance' ? 200 : 299;
+    if (response.status < 200 || response.status > max) {
       return { kind: 'transport', code: `HTTP_${response.status}` };
     }
     return this.verify(method, response.body, outBizNo);
   }
 
-  private verify(method: Method, body: string, outBizNo: string): Transport {
-    const name = method === 'transfer' ? TRANSFER_NODE : QUERY_NODE;
+  private verify(method: Method, body: string, outBizNo: string | null): Transport {
+    const name = NODES[method];
     let envelope: unknown;
     try {
       envelope = JSON.parse(body);

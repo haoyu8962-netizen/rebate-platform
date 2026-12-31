@@ -1,0 +1,27 @@
+id: B2-06o
+repo: rebate-platform
+title: 打款入口「报错不带出密钥」属性用例的偶发超时：时限由 30 秒放宽到 90 秒，检查内容与次数不变（flake）
+type: test-change
+# 2026-12-31 入账，偶发登记（规划/11 §3.2「不许重跑到绿」）。线上机器慢时 [AC-B2-06f#7] 跑 10 万组刚好超过 30 秒，都是超时，没有断言不符：
+#   #1469 头提交 ba6ac905e 之前一版，运行 52936249318 verify-props-sha-3：31972 ms，PROP_SEED=3702673610；
+#   #1479 头提交 0267e583b，运行 52975226626 verify-props-3：31377 ms（该作业用默认种子）；
+#   #1479 头提交 e1853dae9，运行 52982296639 verify-props-sha-3：30560 ms，PROP_SEED=3783605678。
+# #1479 只改台账与规则版本，不含代码，所以与实现无关；同一用例在别的运行里 13.8 秒、17.5 秒通过。最后一次在登记之前已先重跑了失败作业，如实记在这里。
+# 改法：只在这条用例块内把时限写成至少 90 秒；断言、生成器、次数、种子不动，实现不动。负责人 2026-12-31 答「同意放宽」（30 秒到 90 秒，只改时限）。
+refs: [BR-WDR-13]
+refs_hash:
+  BR-WDR-13: fb71b383dbfb
+deps: [B2-06f]
+paths:
+  - 'test/spec/payout/entry/mode.test.ts'
+modify_existing:
+  - file: 'test/spec/payout/entry/mode.test.ts'
+    test: '[AC-B2-06f#7] 拒绝启动的错误（消息、problems、序列化）不含私钥与支付宝公钥的取值'
+    reason: flake_fix
+    note: 只把本用例的时限由 30 秒放宽到至少 90 秒；断言、生成器、次数与种子不变（负责人 2026-12-31 同意）
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/entry/**'
+status: todo

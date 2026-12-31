@@ -21,10 +21,10 @@ import {
   callKind,
   claimDir,
   claimTask,
+  type Engine,
   grantAttempt,
   grantedAttempts,
   listStates,
-  MAX_CALLS_PER_TASK,
   MAX_CONSECUTIVE_NO_OUTPUT,
   migrateState,
   NO_OUTPUT_RELEASES,
@@ -292,13 +292,9 @@ it('[CT-06direct] a record without a ruling is read only with a reason of 10 cha
   removeDir(stateFile(id));
 });
 
-it('[approvals 300] a grant opens no failure breaker: the call cap and calls without output still refuse', () => {
-  writeCalls('N1-05', Array<'ok'>(MAX_CALLS_PER_TASK).fill('ok'));
+it('[approvals 300] a grant opens no failure breaker: calls without output still refuse', () => {
   writeCalls('N1-06', Array<'none'>(MAX_CONSECUTIVE_NO_OUTPUT).fill('none'));
-  for (const [id, breaker] of [
-    ['N1-05', 'task_calls'],
-    ['N1-06', 'no_output'],
-  ] as const) {
+  for (const [id, breaker] of [['N1-06', 'no_output']] as const) {
     const before = taskCalls(id);
     expect(before.reasons.map((r) => r.breaker)).toEqual([breaker]);
     updateState(id, { state: 'review' }, T0);
@@ -754,7 +750,7 @@ it('[RO2-03, CR-07] count, run, settle, dispatch again: an Opus run without a re
   const third = recordOpusRun(id, 'opus-5', 'no-output', 'RV1', T0);
   expect(third).toMatchObject({ next: 'handover' });
   expect(third.reason).toContain('连续 3 次');
-  // Opus runs are no Codex calls: the per-task Codex call cap does not move.
+  // Opus runs are no Codex calls.
   expect(taskCalls(id).calls).toBe(0);
   expect(() => recordOpusRun(id, 'bad id!', 'ok', 'RV1', T0)).toThrow(/invalid Opus run id/);
   removeDir(stateFile(id));
@@ -904,7 +900,11 @@ it('[规划/11 §2.5] migrates the old shared review counter from the run histor
 });
 
 /** Writes finished calls of a task as the wrapper archives them: attempts/<n>/meta.json. */
-function writeCalls(id: string, outcomes: ('ok' | 'none' | 'capacity' | 'invalid')[]): void {
+function writeCalls(
+  id: string,
+  outcomes: ('ok' | 'none' | 'capacity' | 'invalid')[],
+  engine: Engine = 'codex',
+): void {
   const dir = join(runs, id, 'attempts');
   outcomes.forEach((o, i) => {
     mkdirSync(join(dir, String(i + 1)), { recursive: true });
@@ -912,6 +912,7 @@ function writeCalls(id: string, outcomes: ('ok' | 'none' | 'capacity' | 'invalid
     const doc = {
       mode: i % 2 === 0 ? 'impl' : 'review',
       review_type: i % 2 === 0 ? null : 'general',
+      ...(engine === 'codex' ? {} : { engine }),
       task: id,
       started_at: started,
       finished_at: started,
@@ -924,9 +925,8 @@ function writeCalls(id: string, outcomes: ('ok' | 'none' | 'capacity' | 'invalid
   });
 }
 
-it('[规划/11 §2.5] per-task failure breakers: 10 calls, 3 in a row without output', () => {
-  // Owner 2026-10-02 (ops/approvals.yaml id 15): no quota gate, only these failure breakers.
-  expect(MAX_CALLS_PER_TASK).toBe(10);
+it('[规划/11 §2.5] per-task failure breaker: 3 calls in a row without output', () => {
+  // Owner 2026-10-02 (ops/approvals.yaml id 15): no quota gate, only failures stop a task.
   expect(MAX_CONSECUTIVE_NO_OUTPUT).toBe(3);
   expect(taskCalls('D1-01')).toEqual({
     task: 'D1-01',
@@ -952,18 +952,41 @@ it('[规划/11 §2.5] per-task failure breakers: 10 calls, 3 in a row without ou
   expect(readState('D1-02')?.attempts.impl).toBe(0);
   expect(bumpAttempt('D1-03', 'impl', T0).attempts.impl).toBe(1);
 
-  // Every finished call counts towards the cap of 10, also calls that gave their round back.
-  writeCalls('D1-04', ['ok', 'none', 'ok', 'capacity', 'ok', 'none', 'ok', 'capacity', 'ok']);
-  expect(taskCalls('D1-04')).toMatchObject({ calls: 9, reasons: [] });
-  expect(bumpAttempt('D1-04', 'code', T0).attempts.code).toBe(1);
-  writeCalls('D1-04', ['ok', 'none', 'ok', 'capacity', 'ok', 'none', 'ok', 'capacity', 'ok', 'ok']);
-  const capped = taskCalls('D1-04');
-  expect(capped.reasons.map((r) => r.breaker)).toEqual(['task_calls']);
-  expect(capped.reasons[0]?.message).toContain('达到每任务上限 10 次');
-  expect(() => bumpAttempt('D1-04', 'code', T0)).toThrow(/每任务上限 10 次/);
-  expect(readState('D1-04')?.attempts.code).toBe(1);
-  for (const id of ['D1-02', 'D1-03', 'D1-04']) {
+  for (const id of ['D1-02', 'D1-03']) {
     removeDir(stateFile(id));
+    removeDir(join(runs, id));
+  }
+});
+
+it('[approvals 317] the number of calls stops no task; its rounds and calls without output do', () => {
+  const id = 'D1-04';
+  for (const engine of ['codex', 'claude-independent'] as const) {
+    // Far past the former cap of 10, with calls that gave their round back and capacity errors.
+    writeCalls(
+      id,
+      Array.from({ length: 6 }, () => ['ok', 'none', 'invalid', 'capacity'] as const).flat(),
+      engine,
+    );
+    expect(taskCalls(id, engine), engine).toEqual({
+      task: id,
+      calls: 24,
+      consecutive_no_output: 0,
+      reasons: [],
+    });
+    for (let round = 1; round <= ATTEMPT_LIMITS.code; round += 1)
+      expect(bumpAttempt(id, 'code', T0, engine).attempts.code, engine).toBe(round);
+    // The rounds are used up: one more needs a recorded grant, one per round.
+    expect(() => bumpAttempt(id, 'code', T0, engine), engine).toThrow(/attempts exhausted/);
+    grantAttempt(id, 'code', GRANT, T0);
+    expect(bumpAttempt(id, 'code', T0, engine).attempts.code).toBe(ATTEMPT_LIMITS.code + 1);
+    expect(() => bumpAttempt(id, 'code', T0, engine), engine).toThrow(/attempts exhausted/);
+    removeDir(stateFile(id));
+
+    // Three in a row without output still stop it, however many calls came before.
+    const calls = [...Array<'ok'>(21).fill('ok'), ...Array<'none'>(3).fill('none')];
+    writeCalls(id, calls, engine);
+    expect(taskCalls(id, engine).reasons.map((r) => r.breaker)).toEqual(['no_output']);
+    expect(() => bumpAttempt(id, 'code', T0, engine), engine).toThrow(/连续 3 次调用没有产出/);
     removeDir(join(runs, id));
   }
 });
@@ -1409,7 +1432,7 @@ it('[approvals 297] a round that already ended, a later record or an unreadable 
   cleared();
 });
 
-it('[approvals 297] nothing else is released: other kinds, engines, tasks, calls or the cap of 10', () => {
+it('[approvals 297] nothing else is released: other kinds, engines, tasks or calls', () => {
   reviews(RELEASED, silent());
   for (const kind of ['test', 'impl', 'handover', 'spec-test'] as const) {
     expect(() => bumpAttempt(RELEASED, kind, new Date(NEXT)), kind).toThrow(
@@ -1436,13 +1459,6 @@ it('[approvals 297] nothing else is released: other kinds, engines, tasks, calls
   // An independent Claude call in between is another engine's and changes nothing.
   reviews(RELEASED, [...silent(), { at: '2026-12-22T08:06:11Z', engine: independent }]);
   expect(bumpAttempt(RELEASED, 'code', new Date(NEXT)).attempts.code).toBe(1);
-  // The cap of 10 calls is not released.
-  const seven = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
-    at: `2026-12-22T0${n - 1}:00:00Z`,
-    ended: 'ok' as const,
-  }));
-  reviews(RELEASED, [...seven, ...silent()]);
-  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/每任务上限 10 次/);
   cleared();
 });
 

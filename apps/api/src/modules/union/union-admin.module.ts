@@ -11,8 +11,8 @@
 // /admin/v1. Permission and step-up checks go through platform's AdminOperationGuard, which the
 // admin module provides on the admin entry (union never imports admin). Each change and its audit
 // row share one transaction: app.module passes `auditWriter` (admin's writer bound to a handle).
-// The screenshot store is HjyIgnoreEvidenceStore (memory in local / test, fail-closed elsewhere
-// until the private OSS adapter exists). The site OAuth providers come from
+// The screenshot store is HjyIgnoreEvidenceStore (memory in local / test, the private bucket
+// elsewhere, fail-closed without one). The site OAuth providers come from
 // createSiteOAuthProviders (infra/fake-site-oauth.ts): the local / test fake; in staging / prod
 // (B1-04zzi, D10-680) the real Taobao provider when the Taobao app credentials (B1-04k, opened from
 // APP_CONFIG), TAOBAO_OAUTH_REDIRECT_URI and the HTTPS token transport are all present, otherwise
@@ -117,7 +117,11 @@ export class UnionAdminModule {
           provide: HjyIgnoreEvidenceStore,
           inject: [APP_CONFIG, ROOT_LOGGER],
           useFactory: (config: AppConfig, logger: RootLogger) =>
-            new HjyIgnoreEvidenceStore({ appEnv: config.appEnv, logger }),
+            new HjyIgnoreEvidenceStore({
+              appEnv: config.appEnv,
+              logger,
+              oss: config.privateOss,
+            }),
         },
         {
           provide: AdminUnionPids,

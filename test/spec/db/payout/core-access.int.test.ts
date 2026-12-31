@@ -38,7 +38,9 @@ for (const table of TABLES) {
     for (const role of ROLES) {
       const readable = role !== 'couli_maint';
       const insertable =
-        table === 'payout_attempts' ? role === 'couli_payout' : role === 'couli_app';
+        table === 'payout_attempts'
+          ? role === 'couli_payout'
+          : role === 'couli_app' || (table === 'payout_watermarks' && role === 'couli_payout');
       const updates =
         table === 'payout_attempts' && role === 'couli_payout' ? COMPLETION_COLUMNS : [];
       for (const privilege of [
@@ -97,7 +99,9 @@ for (const table of TABLES) {
       if (role === 'couli_maint')
         expect(await sqlState(stored(db, table, row['id']))).toBe('42501');
       else expect(await stored(db, table, row['id'])).toEqual(before);
-      if (db !== writer(h, table)) {
+      if (table === 'payout_watermarks' && role === 'couli_payout') {
+        expect(await sqlState(insert(db, table, { ...row, id: randomUUID() })), role).toBe('ok');
+      } else if (db !== writer(h, table)) {
         expect(await sqlState(insert(db, table, { ...row, id: randomUUID() })), role).toBe('42501');
       }
       expect(

@@ -172,7 +172,7 @@ it('[AC-B2-11b#25] ⑤(b) frozen_fen > 本单 amount_fen 才记 frozen_balance�
   expect(failed(value)).toEqual([]);
 });
 
-it('[AC-B2-11b#26] ⑥ 当日有收益入账 → same_day；没有不记', () => {
+it('[AC-B2-11b#26] ⑥ 当日已有提现到账 → same_day；没有不记', () => {
   const value = passing();
   value.credited_today = true;
   expect(failed(value)).toEqual(['same_day']);

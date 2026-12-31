@@ -201,6 +201,7 @@ export class PlatformModule {
               signingKey: options.config.exportStoreSigningKey,
               clock,
               logger: options.logger,
+              oss: options.config.privateOss,
             }),
         },
         ...databaseProviders,

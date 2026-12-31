@@ -179,8 +179,3 @@ POST /admin/v1/auth/password added the new `session` enum value to the `data/nex
 GET /admin/v1/commission-rules the response property `data/items/items/effective_from` became nullable for the status `200`
 POST /admin/v1/commission-rules/{rule_version_id}/publish the response property `data/effective_from` became nullable for the status `200`
 POST /admin/v1/commission-rules/{rule_version_id}/revoke the response property `data/effective_from` became nullable for the status `200`
-
-# B2-11i (BR-WDR-08, BR-WDR-30): AdminWithdrawalDisplayStatus gains waiting_auto_payout, an automatic withdrawal the
-# system retries by itself. Only /admin/v1/** responses: the console ships with the server and has no old client.
-GET /admin/v1/withdrawals added the new `waiting_auto_payout` enum value to the `data/items/items/display_status` response property for the response status `200`
-GET /admin/v1/withdrawals/{withdrawal_id} added the new `waiting_auto_payout` enum value to the `data/display_status` response property for the response status `200`

@@ -430,8 +430,6 @@ export const withdrawalsTexts = {
     watermark_usable_exceeded: '所在通道在途与本批合计超过可用余额',
     queue_paused: '打款队列已暂停',
     payout_disabled: '打款开关已关闭',
-    auto_disabled: '自动到账已关闭，转人工处理',
-    blacklist_hit: '命中黑名单，转人工处理',
   } as Readonly<Record<string, string>>,
   batchKinds: { manual: '手动批次', auto: '自动批次' } as Readonly<Record<string, string>>,
   itemResults: {

@@ -19,6 +19,25 @@ export const LIST_URL = '/admin/v1/pages';
 export const LIST_PAGE_SIZE = 200;
 export const VERSIONS_PAGE_SIZE = 20;
 
+/** The pages of activities, shown by H5: `custom:<name>` (contract AdminPageKey). */
+const CUSTOM_PREFIX = 'custom:';
+const CUSTOM_NAME = /^[a-z0-9_-]{1,57}$/;
+
+export function customPageKey(name: string): string {
+  return `${CUSTOM_PREFIX}${name}`;
+}
+export function isCustomPage(key: string): boolean {
+  return key.startsWith(CUSTOM_PREFIX) && CUSTOM_NAME.test(key.slice(CUSTOM_PREFIX.length));
+}
+/** Why `name` cannot be a new custom page beside the pages of `keys`. */
+export function customNameProblem(
+  name: string,
+  keys: readonly string[],
+): 'format' | 'taken' | undefined {
+  if (!CUSTOM_NAME.test(name)) return 'format';
+  return keys.includes(customPageKey(name)) ? 'taken' : undefined;
+}
+
 export function pageUrl(key: string): string {
   return `${LIST_URL}/${encodeURIComponent(key)}`;
 }
@@ -60,6 +79,29 @@ export function pageName(key: string): string {
 export function pageLabel(key: string): string {
   const name = pageName(key);
   return name === key ? key : t.pageOption(key, name);
+}
+
+/**
+ * The page once `saved` is accepted. The answer has no page detail, but the server takes a save only
+ * for the page as it was read (`revision`; 0: not saved before) and then adds 1 to the revision.
+ */
+export function pageAfterSave(
+  before: PageConfig | null,
+  saved: PageVersion,
+  revision: number,
+): PageConfig {
+  return {
+    ...(before ?? {
+      page_key: saved.page_key,
+      current_version: null,
+      gray_version: null,
+      gray_percent: 0,
+    }),
+    revision: revision + 1,
+    latest_version: saved.version,
+    updated_by: saved.created_by,
+    updated_at: saved.created_at,
+  };
 }
 
 export function sectionsText(sections: readonly Section[]): string {

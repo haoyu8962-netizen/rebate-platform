@@ -1,0 +1,34 @@
+{
+  "task": "B1-15zga",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "0d1843c65aab05ea163228b3370d85d1f6c0b4a8",
+  "red_tests": [],
+  "risk_note": "B1-15zga（deps，台账 tester: none，没有规则测试；spec_commit 取分支分出点，即主干上的台账提交）。改动三个文件：apps/api/package.json 的 dependencies 加一行 canvaskit-wasm 0.42.0（精确版本）；pnpm-lock.yaml 由 pnpm install --lockfile-only 生成，新增包条目 canvaskit-wasm@0.42.0 与 @webgpu/types@0.1.21，另给已有的 glob@13.0.6、openapi-typescript@7.13.0 各写入一行 deprecated 说明，版本与完整性摘要未变；新增 apps/api/THIRD_PARTY_NOTICES.md。没有代码使用该库（使用在 B1-15zgb、B1-15zgc），不涉及金额、订单归属、契约或数据库。npm 元数据：canvaskit-wasm 0.42.0 发布于 2026-08-18，BSD-3-Clause，scripts 只有 dtslint，依赖只有 @webgpu/types 0.1.21；后者发布于 2022-07-03，BSD-3-Clause，无安装类脚本。0.43.1 发布于 2026-12-29，未满 7 天，未取。许可证：编译进 wasm 的第三方组件及许可证列在 apps/api/THIRD_PARTY_NOTICES.md，来源是 Skia canvaskit/0.42.0 标签的构建脚本与 DEPS，没有逐个源文件扫描；没读的上游原文有 wyhash 项目自己的许可证文件，Wuffs 的版权行没有取得（其许可证文件只有未填写的 Apache 模板），FreeType 的 docs/FTL.TXT 读的是上游当前版本、不是钉住的提交。统筹会话为本依赖新认可了一批宽松许可证：FTL、Unicode-3.0、IJG、libpng-2.0、Zlib、SIL OFL 1.1（台账注释），LLVM 例外、ICU 与 FreeType 随附的宽松条款（台账注释），dlmalloc 的公有领域声明（任务书）；负责人尚未表态。实际运行过的：本机 macOS arm64 上 pnpm install --frozen-lockfile 成功，加载 canvaskit-wasm/full 并编码一张 1080×1920 JPEG，13001 字节、文件头 FF D8；测试机 linux-x64 验证容器 --tests 第 1 次，1 个文件 1 条通过（断言平台为 linux-x64、MakeSurface 与编码结果非空、字节数大于 5000、文件头 FF D8），跑的是不合入的探测提交 3a2859217bf0cf056856adf37d12aff8f93fe6ea（在实现提交 eab7c16723604c43b12c8ce6bca5114a17f4fb45 之上只加一个测试文件），不是实现提交本身，该测试文件不在本分支；守卫 static --allow-missing-spec 9 过 0 失败 2 跳过（spec-ref 与 banned-terms，因工作树旁没有规划仓库）；pnpm audit --prod 本分支与分出点都是 10 条（2 moderate、8 high），公告编号相同，该工具不检查 wasm 里静态编译的组件。安装后体积 canvaskit-wasm 约 25.5 MB、@webgpu/types 约 0.1 MB。没有结果或没有验证的：测试机「相关用例」一轮跑满 3600 秒时限被终止，没有红绿结论；整套 pnpm verify 没有在本机或测试机跑，以本 PR 的必过 CI 为准；部署镜像的实际体积变化没有量；该库在 worker 进程里与其他任务并行时的内存与耗时没有量（B1-15zgb 量）；Gemini 把关没有做。评审没有遗留意见。",
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "tools/agent/codex-run.sh review（资金评审清单，推理强度 low，全面审）第 1 轮，没有追加轮；评审头 eab7c16723604c43b12c8ce6bca5114a17f4fb45，pass，0 条意见，七项清单均为 na。评审只读，没有运行测试，也没有独立核验上游全部许可证原文。埋雷抽查为 n/a（新增行上没有可埋的变异），等于没有量。本证据文件在评审之后提交，评审没有看过。记录：couli-runs/B1-15zga/review-code-r1-codex.json。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "30a54954b911108465a4f69829a9c9c943fb538c",
+    "specs": "df06749f2993c8209ec6301d649eb84f48745349"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

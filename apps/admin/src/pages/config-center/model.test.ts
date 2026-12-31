@@ -314,6 +314,13 @@ it('[AC-F1-02zzzj#u9] the four switches say an unset one follows the base config
   }
 });
 
+it('[AC-F1-01z#u9] F-CFG-05: the grey-out switch is described for the client home pages and the H5 pages in the App', () => {
+  const text = descriptionOf('ui.grayscale');
+  expect(text).toContain('三端首页');
+  expect(text).toContain('App 内的 H5 页面');
+  expect(text).not.toContain('H5 不变灰');
+});
+
 it('[AC-F1-02zzzj#u10] an unset one of the four switches reads 沿用基础配置, in the change summary too; a set one reads as before', () => {
   for (const key of ['ui.grayscale', ...CLIPBOARD_KEYS]) {
     const unset = row(key, { value: null, value_type: 'boolean', version: 0 });

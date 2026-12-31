@@ -163,7 +163,7 @@ it(
     const rejected = squash(rowOf(NO.rejected).textContent);
     expect(rejected).toContain(RISK_NAME.same_device_multi_account!);
     expect(rejected).toContain(RISK_NAME.credited_today!);
-    expect(rejected, '转人工原因 same_day').toContain(CONDITION_NAME.same_day);
+    expect(rejected, '转人工原因 same_day').toContain('当日已有提现到账');
     expect(rejected, 'reviewer').toContain(REVIEWER.slice(0, 8));
     expect(rejected, 'reject_reason_code (no dictionary row: the code)').toMatch(/RISK_SUSPECT/);
     expect(squash(rowOf(NO.manualPaid).textContent)).toContain(RISK_NAME.payee_prev_other_user!);

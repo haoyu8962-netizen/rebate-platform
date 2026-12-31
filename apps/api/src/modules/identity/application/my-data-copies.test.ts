@@ -5,6 +5,7 @@ import type { DB } from '@couli/db';
 import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
 import { expect, it } from 'vitest';
 import {
+  ExportLinkExpiredError,
   FixedClock,
   MemoryExportStore,
   createRootLogger,
@@ -59,7 +60,7 @@ function fixture(userStatus: string) {
   });
   const service = createMyDataCopies({ db, clock, store });
   const reads = () => statements.filter((text) => text.includes('personal_data_copies'));
-  return { service, reads, copy, now };
+  return { service, reads, copy, now, store };
 }
 
 const SUBJECT = { appId: APP, userId: USER };
@@ -93,4 +94,13 @@ it('[B1-27i] an id that is not a UUID is not_found without a read', async () => 
   const f = fixture('active');
   expect(await f.service.download(SUBJECT, 'not-a-copy')).toEqual({ kind: 'not_found' });
   expect(f.reads()).toEqual([]);
+});
+
+it('[AC-B1-30e] a copy that expires while its link is signed is not_found, other failures throw', async () => {
+  const f = fixture('active');
+  f.store.signedUrl = () => Promise.reject(new ExportLinkExpiredError());
+  expect(await f.service.download(SUBJECT, COPY)).toEqual({ kind: 'not_found' });
+  const failure = new Error('store');
+  f.store.signedUrl = () => Promise.reject(failure);
+  await expect(f.service.download(SUBJECT, COPY)).rejects.toBe(failure);
 });

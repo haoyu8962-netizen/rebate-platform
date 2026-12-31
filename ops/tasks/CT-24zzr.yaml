@@ -7,7 +7,7 @@ type: contract
 # withdraw.auto_payout.* 的默认值以 BR-WDR-30 默认值表为准，由服务端登记表给出（F1-08ap 设置页照 D10-2019 不在前端另写一份）。
 refs: [BR-WDR-30]
 refs_hash:
-  BR-WDR-30: 39b3aa2843eb
+  BR-WDR-30: de85e2fb29af
 contract_sections: ['11.1']
 deps: []
 paths:

@@ -14,6 +14,7 @@ import { MEDIA_DEFAULT_LOCAL_BASE_URL, type MediaOssConfig } from '../config/med
 import type { RootLogger } from '../logging/index.ts';
 import { MediaCredentialError, readMediaOssCredential } from './oss-credential.ts';
 import { putOssObject } from './oss-sdk.ts';
+import { sdkCodeOf } from './sdk-code.ts';
 
 export type MediaContentType = 'image/svg+xml' | 'image/png' | 'application/json' | 'image/jpeg';
 export type MediaFormat = 'svg' | 'png' | 'json' | 'jpg';
@@ -147,14 +148,6 @@ class UnavailableMediaStore implements MediaStore {
     );
     return Promise.reject(new MediaStoreUnavailableError());
   }
-}
-
-const SDK_CODE = /^[A-Za-z]{1,64}$/;
-
-/** The `code` of an SDK error when it is a plain word; never its message, which names the request. */
-function sdkCodeOf(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
-  return typeof error.code === 'string' && SDK_CODE.test(error.code) ? error.code : undefined;
 }
 
 /**

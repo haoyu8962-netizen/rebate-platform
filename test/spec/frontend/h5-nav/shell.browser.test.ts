@@ -110,7 +110,7 @@ it(
 );
 
 it(
-  '[AC-F1-01x-NAV#10] 同一外壳依次进入 9 个 h5 路由：每次进入都调 ui.setNavBar，回到 /earnings 时 title 回到字典值',
+  '[AC-F1-01x-NAV#10] 同一外壳依次进入 10 个 h5 路由：每次进入都调 ui.setNavBar，回到 /earnings 时 title 回到字典值',
   async () => {
     const sequence = [
       '/earnings',
@@ -122,6 +122,7 @@ it(
       '/help',
       '/notice',
       '/agreement',
+      '/custom',
     ];
     // The walk covers exactly the contract h5 routes (contracts/routes.json kind=h5).
     expect([...sequence].sort()).toEqual(contractH5Paths().sort());

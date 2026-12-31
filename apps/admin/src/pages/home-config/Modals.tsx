@@ -147,6 +147,10 @@ function PercentField({
 const FIRST_PERCENT = '10';
 const MINUTES = { format: 'HH:mm' } as const;
 
+function GrayNote({ text }: { readonly text: string | undefined }): ReactElement | null {
+  return text === undefined ? null : <Alert role="note" type="warning" showIcon message={text} />;
+}
+
 export interface PublishModalProps extends DialogProps {
   readonly version: number;
   /** The editor holds unsaved changes: say that `version` is published without them. */
@@ -154,6 +158,10 @@ export interface PublishModalProps extends DialogProps {
   /** The fully released version; without one only 100 is accepted. */
   readonly current: number | null;
   readonly clock: MarkerClock;
+  /** What to know about a gray release of this page. */
+  readonly grayNote?: string | undefined;
+  /** Start from a full release also when a version is released; gray can still be chosen. */
+  readonly fullFirst?: boolean;
   /** `publishAt` only for a scheduled publish. */
   readonly onSubmit: (grayPercent: number, publishAt?: string) => void;
 }
@@ -163,10 +171,12 @@ export function PublishModal({
   dirty,
   current,
   clock,
+  grayNote,
+  fullFirst = false,
   onSubmit,
   ...dialog
 }: PublishModalProps): ReactElement {
-  const firstMode = current === null ? 'full' : 'partial';
+  const firstMode = current === null || fullFirst ? 'full' : 'partial';
   const [mode, setMode] = useState<'partial' | 'full'>(firstMode);
   const [percent, setPercent] = useState(FIRST_PERCENT);
   const [error, setError] = useState<string>();
@@ -227,17 +237,20 @@ export function PublishModal({
             </Radio.Group>
           </Form.Item>
           {mode === 'partial' ? (
-            <PercentField
-              label={t.publish.percent}
-              value={percent}
-              error={error}
-              hint={t.publish.bucketHint}
-              disabled={dialog.writing}
-              onChange={(value) => {
-                setPercent(value);
-                setError(undefined);
-              }}
-            />
+            <>
+              <GrayNote text={grayNote} />
+              <PercentField
+                label={t.publish.percent}
+                value={percent}
+                error={error}
+                hint={t.publish.bucketHint}
+                disabled={dialog.writing}
+                onChange={(value) => {
+                  setPercent(value);
+                  setError(undefined);
+                }}
+              />
+            </>
           ) : null}
           <Checkbox
             checked={timed}
@@ -280,12 +293,14 @@ export function PublishModal({
 export interface GrayModalProps extends DialogProps {
   readonly version: number;
   readonly percent: number;
+  readonly grayNote?: string | undefined;
   readonly onSubmit: (grayPercent: number) => void;
 }
 
 export function GrayModal({
   version,
   percent: current,
+  grayNote,
   onSubmit,
   ...dialog
 }: GrayModalProps): ReactElement {
@@ -312,6 +327,7 @@ export function GrayModal({
         [t.confirm.effect, t.gray.effect(version, checked.ok ? checked.value : null)],
       ]}
     >
+      <GrayNote text={grayNote} />
       <Form layout="vertical" requiredMark={false}>
         <PercentField
           label={t.gray.percent}

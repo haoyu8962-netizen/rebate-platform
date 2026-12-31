@@ -41,8 +41,9 @@ for role in migrator app payout readonly maint; do
   PASSWORD[$role]="$(secret)"
   psql_su -d postgres <<< "SET log_statement = 'none'; SET log_min_error_statement = panic; ALTER ROLE couli_$role PASSWORD '${PASSWORD[$role]}';"
 done
+# dbuser_monitor (Pigsty's exporter) may connect, for the sizes of the tables; it gets no right to read one.
 # template0: without the monitoring objects Pigsty adds to template1, as in the local and CI databases.
-psql_su -d postgres <<< 'CREATE DATABASE couli OWNER couli_migrator TEMPLATE template0; REVOKE CONNECT ON DATABASE couli FROM PUBLIC; GRANT CONNECT ON DATABASE couli TO couli_app, couli_payout, couli_readonly, couli_maint;'
+psql_su -d postgres <<< 'CREATE DATABASE couli OWNER couli_migrator TEMPLATE template0; REVOKE CONNECT ON DATABASE couli FROM PUBLIC; GRANT CONNECT ON DATABASE couli TO couli_app, couli_payout, couli_readonly, couli_maint, dbuser_monitor;'
 psql_su -d couli < "$BOOTSTRAP/extensions.sql"
 
 echo '[init] signing keys and env files'

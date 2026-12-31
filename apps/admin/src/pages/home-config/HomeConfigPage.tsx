@@ -18,6 +18,7 @@ import { useLeaveGuard, useUnsavedFlag } from '../../components/unsaved/index.ts
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { CAMPAIGNS_PATH } from '../campaigns/index.ts';
+import { NewPageModal } from './custom-page.tsx';
 import { EditorView } from './EditorView.tsx';
 import { HistoryView, type VersionDetailState, type VersionsState } from './HistoryView.tsx';
 import { CancelScheduleModal, ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
@@ -30,6 +31,8 @@ import {
   codeOf,
   defaultPageKey,
   fieldsOf,
+  isCustomPage,
+  pageAfterSave,
   pageLabel,
   parseSections,
   scheduleUrl,
@@ -113,6 +116,9 @@ function summaryOf(version: PageVersion | null): VersionSummary | null {
   return summary;
 }
 
+const withPageKey = (keys: readonly string[], key: string): readonly string[] =>
+  keys.includes(key) ? keys : [...keys, key].sort((a, b) => a.localeCompare(b));
+
 export function HomeConfigPage({
   access,
   clock = CONSOLE_CLOCK,
@@ -125,6 +131,11 @@ export function HomeConfigPage({
   const [pageKeys, setPageKeys] = useState<readonly string[]>([]);
   const [pageKey, setPageKey] = useState('');
   const [page, setPage] = useState<PageConfig | null>(null);
+  /** From the page detail only: the answers of the writes do not have it. */
+  const [address, setAddress] = useState<string | null>();
+  /** Saved, but the read after it failed; until the next successful read of a page. */
+  const [addressUnread, setAddressUnread] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [latest, setLatest] = useState<VersionSummary | null>(null);
   const [text, setText] = useState('[]');
   // 后台体验 F-3：最近读入或保存成功的编辑器内容；与 text 不同即有未保存的修改。
@@ -214,11 +225,10 @@ export function HomeConfigPage({
   const applyPage = useCallback(
     (key: string, state: PageState, resetEditor: boolean) => {
       setPage(state.page);
+      setAddress(state.page?.h5_url);
+      setAddressUnread(false);
       setLatest(summaryOf(state.latest));
-      if (state.page !== null)
-        setPageKeys((keys) =>
-          keys.includes(key) ? keys : [...keys, key].sort((a, b) => a.localeCompare(b)),
-        );
+      if (state.page !== null) setPageKeys((keys) => withPageKey(keys, key));
       if (resetEditor) {
         const loadedText = sectionsText(state.latest?.sections ?? []);
         applyText(loadedText);
@@ -231,8 +241,8 @@ export function HomeConfigPage({
   );
 
   /**
-   * The page list, the chosen page (preferred if listed or a slot page not saved yet, else home,
-   * else the first) and it.
+   * The page list, the chosen page (preferred if listed, or a slot page or custom page not saved
+   * yet, else home, else the first) and it.
    */
   const fetchAll = useCallback(
     async (
@@ -242,7 +252,9 @@ export function HomeConfigPage({
       const keys = list.map((entry) => entry.page_key);
       const known = [...keys, ...SLOT_PAGES];
       const key =
-        preferred !== undefined && known.includes(preferred) ? preferred : defaultPageKey(list);
+        preferred !== undefined && (known.includes(preferred) || isCustomPage(preferred))
+          ? preferred
+          : defaultPageKey(list);
       const state = await readPage(key);
       return { keys, key, state };
     },
@@ -433,6 +445,10 @@ export function HomeConfigPage({
         setBaseline(op.text);
         setBasedOn(response.data.version);
         setLatest(summaryOf(response.data));
+        // Known also when reading the page again fails.
+        setPage(pageAfterSave(page, response.data, revision));
+        // The page exists now, also when reading it again fails.
+        setPageKeys((keys) => withPageKey(keys, key));
       } else if (op.kind === 'preview') {
         // A refused or unknown re-issue must not leave the previous token's QR code on screen.
         setPreview(null);
@@ -475,12 +491,14 @@ export function HomeConfigPage({
       setDialog(undefined);
       void toast.success({ key: 'done', content: successText(op, result) });
       const ok = await reread(key);
-      if (!ok)
+      if (!ok) {
+        if (op.kind === 'save') setAddressUnread(true);
         setNotice({
           type: 'warning',
           text: `${successText(op, result)} ${t.errors.rereadFailed}`,
           reload: true,
         });
+      }
     } catch (cause) {
       const refuse = op.kind === 'save' || op.kind === 'preview' ? setNotice : setRefusal;
       const code = codeOf(cause);
@@ -634,6 +652,11 @@ export function HomeConfigPage({
       </Flex>
     );
 
+  // A new custom page is in no list until it is saved.
+  const offeredKeys = [
+    ...new Set([...pageKeys, ...SLOT_PAGES, ...(isCustomPage(pageKey) ? [pageKey] : [])]),
+  ];
+  const grayNote = isCustomPage(pageKey) ? t.customPage.gray : undefined;
   const gray = page?.gray_version ?? null;
   let modal: ReactElement | null = null;
   const common = {
@@ -650,6 +673,8 @@ export function HomeConfigPage({
         dirty={dirty}
         current={page?.current_version ?? null}
         clock={clock}
+        grayNote={grayNote}
+        fullFirst={isCustomPage(pageKey)}
         onSubmit={(percent, publishAt) =>
           void perform({ kind: 'publish', version: dialog.version, percent, publishAt })
         }
@@ -661,6 +686,7 @@ export function HomeConfigPage({
         {...common}
         version={gray}
         percent={page.gray_percent}
+        grayNote={grayNote}
         onSubmit={(percent) => void perform({ kind: 'adjust', version: gray, percent })}
       />
     );
@@ -716,9 +742,12 @@ export function HomeConfigPage({
       {toastHolder}
       {view === 'editor' ? (
         <EditorView
-          pageKeys={[...new Set([...pageKeys, ...SLOT_PAGES])]}
+          pageKeys={offeredKeys}
           pageKey={pageKey}
           page={page}
+          address={address}
+          addressUnread={addressUnread}
+          onReload={reloadNow}
           latest={latest}
           text={text}
           textRef={textArea}
@@ -738,6 +767,7 @@ export function HomeConfigPage({
             setRefusedPaths([]);
             applyText(next);
           }}
+          onNewPage={() => setCreating(true)}
           onSave={save}
           onPublish={() => {
             if (page?.latest_version != null)
@@ -786,6 +816,16 @@ export function HomeConfigPage({
         />
       )}
       {modal}
+      {creating ? (
+        <NewPageModal
+          keys={offeredKeys}
+          onCancel={() => setCreating(false)}
+          onCreate={(key) => {
+            setCreating(false);
+            selectPage(key);
+          }}
+        />
+      ) : null}
       {slots.drawer}
     </>
   );

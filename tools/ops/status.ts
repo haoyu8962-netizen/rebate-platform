@@ -28,7 +28,6 @@ import {
   ENGINES,
   grantedAttempts,
   listStates,
-  MAX_CALLS_PER_TASK,
   MAX_CONSECUTIVE_NO_OUTPUT,
   pidAlive,
   taskCalls,
@@ -435,7 +434,7 @@ export function renderBoard(b: Board): string {
   out.push(
     `- Codex 调用：今日 ${b.usage.calls_today} 次，${b.usage.tokens_today} token（只记账；额度不设限制）`,
   );
-  const limits = `每任务 ${MAX_CALLS_PER_TASK} 次调用、连续 ${MAX_CONSECUTIVE_NO_OUTPUT} 次无产出`;
+  const limits = `连续 ${MAX_CONSECUTIVE_NO_OUTPUT} 次无产出`;
   if (b.breakers.length > 0) {
     out.push(`- 失败熔断（${limits}）：已停的任务不再派工，报告负责人`);
     for (const r of b.breakers) out.push(`  - ${r.message}`);

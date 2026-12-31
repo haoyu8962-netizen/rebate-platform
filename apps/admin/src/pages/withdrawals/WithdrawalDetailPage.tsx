@@ -65,7 +65,7 @@ import {
 } from './model.ts';
 import { DetailPayoutActions } from './DetailPayoutActions.tsx';
 import { MARKER_PAGE, type ManualPaidClock } from './ManualPaid.tsx';
-import { MarkTag, RiskTag, WaitingTag } from './parts.tsx';
+import { MarkTag, RiskTag } from './parts.tsx';
 import { ReviewActions } from './ReviewActions.tsx';
 import { UnknownPayoutActions } from './UnknownPayoutActions.tsx';
 
@@ -177,7 +177,6 @@ function DetailContent({
           state.status === 'ready' ? (
             <Flex gap={4} wrap>
               <StatusTag value={state.data.status} mapping={WITHDRAWAL_STATUS} />
-              <WaitingTag row={state.data} />
               {marksOf(state.data).map((mark) => (
                 <MarkTag key={mark.text} mark={mark} />
               ))}
