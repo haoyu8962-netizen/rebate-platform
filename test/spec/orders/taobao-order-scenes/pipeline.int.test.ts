@@ -146,6 +146,21 @@ it.each([
   expect(f.publish).not.toHaveBeenCalled();
 });
 
+async function expectNoChanges(
+  f: Awaited<ReturnType<typeof fixture>>,
+  before: Awaited<ReturnType<typeof f.saved>>,
+  ...rows: UnionOrder[]
+) {
+  f.queries.length = 0;
+  f.publish.mockClear();
+  for (const row of rows) {
+    expect(await f.process(row)).toMatchObject(unchanged);
+  }
+  expect(f.queries.filter(({ sql }) => /^\s*(insert|update|delete)\b/i.test(sql))).toEqual([]);
+  expect(await f.saved()).toEqual(before);
+  expect(f.publish).not.toHaveBeenCalled();
+}
+
 it.each([
   ['2026-10-30 10:45:30', false, '4900000000000000008'],
   ['2026-10-30 10:45:30', true, '4900000000000000009'],
@@ -160,16 +175,66 @@ it.each([
   ]);
   const invalid = await f.read(1, { modified_time: time, tk_status: num('13') });
   expect(await f.process(invalid)).toMatchObject(updated);
-  expect((await f.saved()).orders).toMatchObject([
+  const after = await f.saved();
+  const channelInvalid = await f.read(2, { tk_status: num('13') });
+  expect(after.orders).toMatchObject([
     {
       order_id: before.orders[0]!.order_id,
       user_id: f.owner,
       relation_id: relation,
       platform_status: 'INVALID',
+      platform_modified_at: channelInvalid.modified_at,
     },
   ]);
   const names = f.publish.mock.calls.map(([, event]) => event.name);
   expect(names).not.toContain('order.attr_param_changed');
+  await expectNoChanges(f, after, invalid, channelInvalid);
+});
+
+it('[AC-B1-04zzzzt#25] 关闭排序，全量行晚五秒只更新一次，之后两路交替零写入', async () => {
+  const f = await fixture('4900000000000000013');
+  const channel = await f.read(2);
+  const ordinary = await f.read(1, { modified_time: '2026-10-30 10:45:35' });
+  expect(await f.process(channel)).toMatchObject(inserted);
+  expect((await f.saved()).orders[0]!.platform_modified_at).toEqual(at('2026-10-30T02:45:30Z'));
+
+  expect(await f.process(ordinary)).toMatchObject(updated);
+  const after = await f.saved();
+  expect(after.orders).toMatchObject([
+    {
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'PAID',
+      platform_modified_at: at('2026-10-30T02:45:35Z'),
+    },
+  ]);
+  await expectNoChanges(f, after, channel, ordinary, channel, ordinary);
+});
+
+it('[AC-B1-04zzzzt#26] 关闭排序，渠道行晚五秒，较早全量行仅在失效时更新一次', async () => {
+  const f = await fixture('4900000000000000014');
+  const later = { modified_time: '2026-10-30 10:45:35' };
+  const channel = await f.read(2, later);
+  const ordinary = await f.read(1);
+  expect(await f.process(channel)).toMatchObject(inserted);
+  const before = await f.saved();
+  expect(before.orders[0]!.platform_modified_at).toEqual(at('2026-10-30T02:45:35Z'));
+  await expectNoChanges(f, before, ordinary);
+
+  const invalid = await f.read(1, { tk_status: num('13') });
+  const channelInvalid = await f.read(2, { ...later, tk_status: num('13') });
+  expect(await f.process(invalid)).toMatchObject(updated);
+  const after = await f.saved();
+  expect(after.orders).toMatchObject([
+    {
+      order_id: before.orders[0]!.order_id,
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'INVALID',
+      platform_modified_at: at('2026-10-30T02:45:35Z'),
+    },
+  ]);
+  await expectNoChanges(f, after, channelInvalid, invalid, channelInvalid, invalid);
 });
 
 it('[AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断', async () => {
