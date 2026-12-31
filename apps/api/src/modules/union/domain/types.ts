@@ -647,6 +647,7 @@ export interface UnionOrder
     UnionOrderQuantityFields,
     UnionOrderReceiveFields,
     Partial<UnionOrderNeutralFields> {
+  readonly relation_unreported?: true;
   /** B1-08p：undefined = 平台无店铺字段；null = 本条缺失 / 非法；字符串 = 店铺标识。
    * 拼多多来源：pdd.ddk.order.list.increment.get / list.range.get / detail.get 的 mall_id。
    * 字段资料：docs-mirror/pdd/api/<接口名>.md；不以 mall_name / seller_nick 替代 ID。
@@ -981,6 +982,7 @@ export interface BindResult {
    * id itself (that id is returned, checked against the history the same way).
    */
   readonly fromDuplicateLookup?: true;
+  readonly accountVerified?: true;
 }
 export interface TimeWindow {
   readonly from: string;
@@ -992,7 +994,10 @@ export interface TimeWindow {
  */
 export type OrderTimeBasis = 'update' | 'pay' | 'settle' | 'create';
 
+export type OrderScene = 1 | 2;
+
 export interface OrderQueryOpt {
+  readonly orderScene?: OrderScene;
   readonly cursor?: string;
   /** PDD: omitted = increment (update time); pay_time uses the payment-time range API. */
   readonly queryMode?: 'increment' | 'pay_time';
@@ -1067,6 +1072,7 @@ export interface TljCreateResult {
 }
 
 export interface UnionAdapter {
+  readonly orderScenes?: readonly OrderScene[];
   readonly platform: Platform;
   /**
    * B1-04zzzzm 补丁 3 (D10-2826 ②): the mode of the endpoint this adapter is governed under, set by

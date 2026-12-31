@@ -100,6 +100,7 @@ export type UnionBindingExchangeResult =
       readonly relationId: string;
       /** 补丁 3 ①: read back after a duplicate filing; accepted only against binding history. */
       readonly fromDuplicateLookup?: true;
+      readonly accountVerified?: true;
     }
   | { readonly kind: 'credential_invalid' };
 

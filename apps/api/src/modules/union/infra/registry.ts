@@ -85,6 +85,10 @@ export interface PddLiveOptions {
 
 /** The real Taobao adapter's injected dependencies (B1-04k); used only for mode=live. */
 export interface TaobaoLiveOptions {
+  readonly siteSession?: (input: {
+    appId: string;
+    unionAccountId: string;
+  }) => Promise<string | null>;
   /** Hands out the credentials already read at startup; never reads a file or the environment. */
   readonly credentials: () => Promise<TaobaoCredentials>;
   readonly transport: UnionTransport;

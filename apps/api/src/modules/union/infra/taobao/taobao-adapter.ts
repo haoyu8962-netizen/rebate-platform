@@ -333,6 +333,10 @@ export interface TaobaoCredentials {
 }
 
 export interface TaobaoAdapterOptions {
+  readonly siteSession?: (input: {
+    appId: string;
+    unionAccountId: string;
+  }) => Promise<string | null>;
   readonly credentials: () => Promise<TaobaoCredentials>;
   readonly transport: UnionTransport;
   readonly clock: Clock;

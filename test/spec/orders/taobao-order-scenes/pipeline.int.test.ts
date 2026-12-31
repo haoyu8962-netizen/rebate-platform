@@ -1,0 +1,209 @@
+import { randomUUID } from 'node:crypto';
+import { createTestDatabase } from '@couli/db/testing';
+import { expect, it, vi } from 'vitest';
+import { createOrderBindingReader } from '../../../../apps/api/src/modules/linking/index.ts';
+import {
+  createOrderPipeline,
+  type OrderPipelineContext,
+} from '../../../../apps/api/src/modules/orders/application/pipeline-port.ts';
+import { createOrderUpdateStep } from '../../../../apps/api/src/modules/orders/application/update-step.ts';
+import { orderContentHash } from '../../../../apps/api/src/modules/orders/domain/content-hash.ts';
+import type {
+  StatusMap,
+  StatusMapEntry,
+} from '../../../../apps/api/src/modules/orders/domain/status-map.ts';
+import { FixedClock, type EventBus } from '../../../../apps/api/src/modules/platform/index.ts';
+import {
+  createUnionOrderReaders,
+  type OrderScene,
+  type UnionOrder,
+} from '../../../../apps/api/src/modules/union/index.ts';
+import { databaseFixture } from '../../union/reauth-session/kit.ts';
+import { instant, listed, num, onePage, setup, win } from '../../union/taobao-orders/kit.ts';
+import { capture, snapshot, traceQueries } from '../attribution/kit.ts';
+import { ADZONE, paidRow, SITE } from '../taobao-slot-match/adapter-kit.ts';
+import { account, at, BOUND, pid, user } from '../wiring/db-kit.ts';
+
+const database = databaseFixture(createTestDatabase);
+const relation = '819700002';
+const source = { source: 'synthetic', verified: false, note: '' };
+const statuses: StatusMap = {
+  platform: 'taobao',
+  entries: new Map<string, StatusMapEntry>([
+    ['12', { ...source, event: 'PLATFORM_PAID' }],
+    ['13', { ...source, event: 'PLATFORM_INVALID' }],
+  ]),
+};
+
+async function fixture(tradeId: string, ordering = false) {
+  const db = database();
+  const acc = await account(db, { platform: 'taobao' });
+  await pid(db, acc, { pid: ADZONE, site_id: SITE });
+  const owner = await user(db, acc.app_id);
+  await db
+    .insertInto('union_bindings')
+    .values({
+      id: randomUUID(),
+      app_id: acc.app_id,
+      union_account_id: acc.id,
+      user_id: owner.id,
+      platform: 'taobao',
+      relation_id: relation,
+      status: 'active',
+      bound_at: at(BOUND),
+      created_at: at(BOUND),
+      updated_at: at(BOUND),
+    })
+    .execute();
+  const ctx: OrderPipelineContext = {
+    app_id: acc.app_id,
+    platform: 'taobao',
+    union_account_id: acc.id,
+    query_kind: 'increment',
+    scene: '-',
+    window_start: win.from,
+    window_end: win.to,
+    requestId: randomUUID(),
+  };
+  const publish = vi.fn<EventBus['publish']>(async () => ({
+    eventId: randomUUID(),
+    duplicate: false,
+  }));
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const traced = traceQueries(db);
+  const deps = {
+    db: traced.db,
+    clock: new FixedClock(instant),
+    mtimeOrdering: () => ordering,
+    statusMaps: () => statuses,
+    ...createUnionOrderReaders(db),
+    bindings: createOrderBindingReader(db),
+    users: { findByAttrCode: async () => null },
+    events: { publish },
+    logger,
+  };
+  const pipeline = createOrderPipeline({
+    ...deps,
+    rebate: { onImported: async () => undefined },
+    updateStep: createOrderUpdateStep({
+      ...deps,
+      rebate: { onUpdated: async () => undefined, onUnmappedStatus: async () => undefined },
+    }),
+  });
+
+  async function read(orderScene: OrderScene, fields: Record<string, unknown> = {}) {
+    const row = paidRow(tradeId, {
+      ...(orderScene === 2 ? { relation_id: num(relation) } : {}),
+      ...fields,
+    });
+    const { adapter } = setup(onePage([row]), { slots: [ADZONE] });
+    const call = {
+      appId: acc.app_id,
+      requestId: ctx.requestId,
+      purpose: 'order_sync',
+      rowErrors: 'collect',
+    } as const;
+    const page = await listed(adapter.listOrders(win, { orderScene }, call));
+    expect(page.items).toHaveLength(1);
+    return page.items[0]!;
+  }
+
+  return {
+    read,
+    owner: owner.id,
+    process: (order: UnionOrder) => capture(() => pipeline.process(order, ctx)),
+    saved: () => snapshot(db, acc.app_id),
+    publish,
+    logger,
+    queries: traced.queries,
+  };
+}
+
+const inserted = { ok: true, value: { kind: 'inserted' } };
+const updated = { ok: true, value: { kind: 'updated' } };
+
+it.each([
+  ['同一时刻', '2026-10-30 10:45:30', '4900000000000000001'],
+  ['更早', '2026-10-30 10:45:29', '4900000000000000002'],
+  ['缺时间', undefined, '4900000000000000003'],
+] as const)('[AC-B1-04zzzzt#9] %s的全量行 stale 且零写入', async (_, time, id) => {
+  const f = await fixture(id, time === undefined);
+  expect(await f.process(await f.read(2))).toMatchObject(inserted);
+  const before = await f.saved();
+  expect(before.orders).toMatchObject([
+    { user_id: f.owner, relation_id: relation, platform_status: 'PAID' },
+  ]);
+  const incoming = await f.read(1, { modified_time: time, tk_status: num('13') });
+  f.queries.length = 0;
+  f.publish.mockClear();
+  expect(await f.process(incoming)).toMatchObject({ ok: true, value: { kind: 'stale' } });
+  expect(f.queries.filter(({ sql }) => /^\s*(insert|update|delete)\b/i.test(sql))).toEqual([]);
+  expect(await f.saved()).toEqual(before);
+  expect(f.publish).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-04zzzzt#10] 更晚的全量失效行沿用已知渠道更新状态，不发参数变化事件或告警', async () => {
+  const f = await fixture('4900000000000000004');
+  expect(await f.process(await f.read(2))).toMatchObject(inserted);
+  const fields = { modified_time: '2026-10-30 10:45:31', tk_status: num('13') };
+  const later = await f.read(1, fields);
+  const reported = await f.read(2, fields);
+  expect(await f.process(later)).toMatchObject(updated);
+  expect((await f.saved()).orders).toMatchObject([
+    {
+      user_id: f.owner,
+      relation_id: relation,
+      platform_status: 'INVALID',
+      platform_modified_at: reported.modified_at,
+      content_hash: orderContentHash(reported),
+    },
+  ]);
+  const names = f.publish.mock.calls.map(([, event]) => event.name);
+  expect(names).not.toContain('order.attr_param_changed');
+  expect(f.logger.warn.mock.calls.map(([fields]) => fields)).not.toContainEqual(
+    expect.objectContaining({ event: 'order_attr_param_changed' }),
+  );
+  expect(await f.process(reported)).toMatchObject({ ok: true, value: { kind: 'unchanged' } });
+});
+
+it('[AC-B1-04zzzzt#11] 只在全量出现的单先入未归因池，随后同一时刻渠道补报可归属原单', async () => {
+  const f = await fixture('4900000000000000005');
+  const ordinary = await f.read(1);
+  expect(await f.process(ordinary)).toMatchObject(inserted);
+  const before = await f.saved();
+  expect(before.orders).toMatchObject([
+    { user_id: null, relation_id: null, rebate_status: 'UNATTRIBUTED' },
+  ]);
+  expect(ordinary).toHaveProperty('relation_unreported', true);
+  expect(await f.process(ordinary)).toMatchObject({ ok: true, value: { kind: 'unchanged' } });
+  expect(await f.process(await f.read(2))).toMatchObject(updated);
+  const after = await f.saved();
+  expect(after.keys).toHaveLength(1);
+  expect(after.orders).toMatchObject([
+    {
+      order_id: before.orders[0]!.order_id,
+      user_id: f.owner,
+      user_basis: 'param',
+      relation_id: relation,
+    },
+  ]);
+});
+
+it('[AC-B1-04zzzzt#19] 有渠道号但尚未匹配用户的订单也保留编号，没渠道号的全量单照常更新', async () => {
+  const known = await fixture('4900000000000000006');
+  const unmatched = await known.read(2, { relation_id: num('819700003') });
+  expect(await known.process(unmatched)).toMatchObject(inserted);
+  const fields = { modified_time: '2026-10-30 10:45:31' };
+  expect(await known.process(await known.read(1, fields))).toMatchObject(updated);
+  expect((await known.saved()).orders).toMatchObject([
+    { user_id: null, relation_id: '819700003', rebate_status: 'UNATTRIBUTED' },
+  ]);
+
+  const unknown = await fixture('4900000000000000007');
+  expect(await unknown.process(await unknown.read(1))).toMatchObject(inserted);
+  const invalid = await unknown.read(1, { tk_status: num('13') });
+  expect(await unknown.process(invalid)).toMatchObject(updated);
+  expect((await unknown.saved()).orders).toMatchObject([
+    { user_id: null, relation_id: null, platform_status: 'INVALID' },
+  ]);
+});

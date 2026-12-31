@@ -59,6 +59,7 @@ export type {
   OrderInput,
   OrderPage,
   OrderQueryOpt,
+  OrderScene,
   Page,
   PddAuthority,
   PddAuthorityUrl,
