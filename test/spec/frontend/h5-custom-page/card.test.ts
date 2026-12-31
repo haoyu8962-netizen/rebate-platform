@@ -144,6 +144,7 @@ it('[AC-F1-18b#67] 一位小数的金额去掉末尾零，「预估返」紧接�
 
   const range = await settledCard('帆布鞋');
   expectJoined(range, '预估返¥3.2–¥4.5');
+  expectAmounts(range, ['¥77.9', '¥89.9', '¥12', '¥3.2', '¥4.5']);
   // view.text 已去空白，连接号两侧有没有空格要看原文。
   expect(range.element.textContent).toContain('¥3.2–¥4.5');
 });

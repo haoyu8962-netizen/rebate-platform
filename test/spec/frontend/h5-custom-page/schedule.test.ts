@@ -13,6 +13,7 @@ import {
   quiet,
   seesBanner,
   seesCard,
+  settleInPlace,
   until,
 } from './helpers.ts';
 
@@ -91,7 +92,9 @@ it('[AC-F1-18b#23] 页面开着走到 end_at：到期条目消失、条目都没
   expect([ALWAYS, TIMED, '夜场'].map(hasBanner), 'end_at 前 1 毫秒').toEqual([true, true, true]);
 
   await advance(1);
-  await until(() => !hasBanner(TIMED) && !hasBanner('夜场'), '到 end_at 时条目消失', 50);
+  await settleInPlace();
+  expect(Date.now(), '时钟正好停在 end_at').toBe(end);
+  expect([TIMED, '夜场'].map(hasBanner), '到 end_at 时条目消失').toEqual([false, false]);
   expect(hasBanner(ALWAYS)).toBe(true);
   lacks('合作');
   expect(http.pageRequests()).toHaveLength(1);
@@ -120,7 +123,9 @@ it('[AC-F1-18b#61] 页面开着走到区块自己的 end_at：限时的 banner �
   expect(hasBanner(ALWAYS)).toBe(true);
 
   await advance(1);
-  await until(() => !timedParts().some(Boolean), '到 end_at 时两个限时区块整块消失', 50);
+  await settleInPlace();
+  expect(Date.now(), '时钟正好停在 end_at').toBe(end);
+  expect(timedParts(), '到 end_at 时两个限时区块整块消失').toEqual([false, false, false]);
   lacksBanner(TIMED);
   expect(hasBanner(ALWAYS)).toBe(true);
   expect(http.pageRequests()).toHaveLength(1);

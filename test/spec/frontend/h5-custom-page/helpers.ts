@@ -118,6 +118,11 @@ export async function advance(ms: number): Promise<void> {
   });
 }
 
+/** clock: 'running' 专用：假时钟停在原处，只冲刷微任务、已到期的回调与渲染，用来核「就在这一毫秒」。 */
+export async function settleInPlace(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await advance(0);
+}
+
 // ---------------------------------------------------------------------------------------------
 // 页面文字
 
