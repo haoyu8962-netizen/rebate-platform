@@ -1,0 +1,41 @@
+id: B1-15zge
+repo: rebate-platform
+title: 'B1-15zge：海报队列改成每个内容只允许一个在途任务——poster 队列策略由 standard 改为 exclusive，发任务改用不带时间片的 singletonKey'
+type: impl
+# 只是登记，没有排期。来由：B1-15zgc 代码评审第 2 轮剩下的一条 S1，负责人 2027-01-01 定接受现状、队列改造另登记任务（ops/approvals.yaml 第 324 条）。
+# 现状（B1-15zgc）：任务 id 由任务名、模板版本与内容哈希、300 秒时间片序号算出，只在同一个时间片里去重；首个任务到下一个时间片还没结束时，
+#   同一内容会再插入一个任务，可能各画一次、各上传一次。地址不变、不出错图、不丢任务，不涉及资金与归属。
+# 要做：
+#   ① platform/queue/catalog.ts 把 poster 的策略改为 exclusive；同目录 index.ts 说明里的策略清单一并核对。
+#   ② content 下发任务的那一处（application/invite-poster-url.ts 的 find）改传 singletonKey，值不带时间片；去掉 invite-poster-shared.ts 里带时间片的任务 id（invitePosterJobId）。
+#      队列模块规定 exclusive 必须带 singletonKey、standard 不许带，所以 ①② 要一起改。
+#   ③ 加一条迁移，把 pgboss.queue 里已存在的 poster 行改成 exclusive，否则启动时报 queue_mismatch。先例：db/migrations/0083_queue-dead-letters.sql。poster.dead 保持 standard。
+#   ④ test/spec/platform/queue/contract.test.ts 是别的任务的冻结用例，逐项写死了 poster 为默认的 standard：开工时按主干原文登记 modify_existing，只改 poster 这一项的期望。
+#      其他冻结用例有没有写死 poster 的策略或任务 id，开工时再查。
+# 还不知道、开工先弄清：
+#   ① 迁移与新旧版本滚动发布的先后：迁移之后旧版本进程一重启就会因策略不一致启动失败；还在运行的旧版本发任务不带 singletonKey，
+#      按队列模块的说明，不带键的任务共用空键，不同内容的海报可能互相挤掉。
+#   ② 已有的 poster 任务行：pgboss.job 每行自带 policy 列，exclusive 的唯一索引只管 policy 为 exclusive 的行；旧行要不要改、遇到同内容的重复行怎么办。
+#   ③ 任务终止后同一个键能否立即再发：index.ts 第 4 节记有 2026-10-04 的实测（完成、失败、取消后可再发），对 poster 仍要用真实 pg-boss 验证。
+# 严格档：规则测试由没有看过实现的独立 Claude 写。
+refs: [BR-INV-18]
+refs_hash:
+  BR-INV-18: fa6eef6cf7ee
+deps: [B1-15zgc]
+paths:
+  - 'apps/api/src/modules/platform/queue/**'
+  - 'apps/api/src/modules/content/**'
+  - 'db/migrations/**'
+test_paths:
+  - 'test/spec/content/poster-queue/**' # 新目录
+  - 'test/spec/platform/queue/contract.test.ts'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/poster-queue/**'
+  - 'test/spec/content/poster-jobs/**'
+  - 'test/spec/growth/invites-me-poster/**'
+  - 'test/spec/platform/queue/**'
+status: todo
+pr: null
