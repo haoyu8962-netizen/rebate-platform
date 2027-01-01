@@ -2,7 +2,7 @@ id: F1-10kg
 repo: rebate-platform
 title: '核心功能不设开关：转链、搜索、淘宝口令解析、淘宝分享常开，淘宝改为点击时转链，删掉对应开关与后台预取'
 type: impl
-# 负责人 2027-01-01：「转链功能是最核心的功能 不能关闭 也不应该关闭 管理后台出现这种关闭的选择就是一个错误的设计……把相关代码 移除掉」（批准第 324 条；规划 docs/changes/20270101-核心功能不设开关.md）。
+# 负责人 2027-01-01：「转链功能是最核心的功能 不能关闭 也不应该关闭 管理后台出现这种关闭的选择就是一个错误的设计……把相关代码 移除掉」（批准第 325 条；规划 docs/changes/20270101-核心功能不设开关.md）。
 # 删 7 个键：convert.enabled.<p>、convert.off_reason.<p>、search.enabled.<p>、parse.tpwd.enabled、share.taobao_enabled、convert.taobao_prefetch.enabled、convert.taobao_prefetch.rate_per_min；库里留下的旧行不再读取。
 # 淘宝打开：点击时用本次推广位与 relation_id 转链（BR-PRICE-12、BR-ATTR-27），成功 openByUrl，失败退回 openByCode 且只缓存 1 分钟；商品详情的后台预取整套删除。
 # 淘宝分享不再有开关挡着，打开旧分享时核对分享者有没有换绑（BR-ATTR-05 细则，负责人 2026-12-23 确认），对不上答 30102；分享网页与取口令的同一核对仍归 B1-06zr，要在登记淘宝分享推广位之前完成。
@@ -147,4 +147,4 @@ accept:
   - 'test/spec/parsing/**'
   - 'test/spec/campaigns/**'
   - 'test/spec/agent/**'
-status: todo
+status: done

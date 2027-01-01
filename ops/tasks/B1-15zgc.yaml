@@ -22,7 +22,7 @@ refs_hash:
   BR-TEXT-12: 1a35be917948
   BR-ID-33: a1167add4c21
   BR-TEXT-17: 1990b516b8e4
-  BR-TEXT-14: 871810be0436
+  BR-TEXT-14: 836ce7d6451a
 deps: [B1-15zg, B1-15zgb, B1-11j, B1-30b]
 paths:
   - 'apps/api/src/modules/platform/media/**'
