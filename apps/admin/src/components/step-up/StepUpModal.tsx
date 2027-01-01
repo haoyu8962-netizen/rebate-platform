@@ -398,7 +398,9 @@ function StepUpDialog(props: OpeningProps): ReactElement {
   });
   const codes = smsOption === undefined ? opening : memory;
   const wait = useSyncExternalStore(codes.subscribe, codes.get);
-  const { resendAt, throttleAt } = wait;
+  // Only the SMS dialog asks for codes: a wait for the next one does not hold back a dynamic code.
+  const resendAt = tier === 'sms' ? wait.resendAt : 0;
+  const throttleAt = tier === 'sms' ? wait.throttleAt : 0;
   const { unlockAt } = lock;
   const copy = stepUpTexts[tier];
   const inputRef = useRef<HTMLInputElement>(null);

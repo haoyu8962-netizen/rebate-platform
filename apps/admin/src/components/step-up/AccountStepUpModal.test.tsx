@@ -422,6 +422,23 @@ it('两种都开：发码被限频时按 Retry-After 等，期间切换、重开
   expect(countdown(60)).not.toBeNull();
 });
 
+it('两种都开：发码被限频只耽误短信，切回动态码、关掉重开都不提示太频繁，可以马上验证', async () => {
+  custom.mockRejectedValue(refusal(42901, 45));
+  const view = render(as(BOTH, modal()));
+  await press(stepUpTexts.useSms);
+  expect(screen.queryByText(stepUpTexts.errors.frequent)).not.toBeNull();
+  await press(stepUpTexts.useTotp);
+  expect(title(stepUpTexts.totp.title)).not.toBeNull();
+  expect(screen.queryByText(stepUpTexts.errors.frequent)).toBeNull();
+
+  view.rerender(as(BOTH, modal(false)));
+  view.rerender(as(BOTH, modal()));
+  expect(title(stepUpTexts.totp.title)).not.toBeNull();
+  expect(screen.queryByText(stepUpTexts.errors.frequent)).toBeNull();
+  await enter('654321');
+  expect(onSubmit.mock.calls).toEqual([['654321', 'totp']]);
+});
+
 it('两种都开：验短信码时被限频，切换后仍等到时间才再发；码过期则切换后可以马上再发', async () => {
   onSubmit.mockResolvedValueOnce({ ok: false, code: 42901, retryAfterSeconds: 90 });
   const view = render(as(BOTH, modal()));
