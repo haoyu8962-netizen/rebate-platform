@@ -15,7 +15,7 @@ refs: [BR-ATTR-29, BR-PROD-03, BR-PROD-10]
 refs_hash:
   BR-ATTR-29: 4fe0f497c71a
   BR-PROD-03: 5042a99fa537
-  BR-PROD-10: b252ba8d4cf5
+  BR-PROD-10: 6a19c9761b5a
 deps: [B1-07d]
 paths:
   - 'specs/link-patterns.yaml'
