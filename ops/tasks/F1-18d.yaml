@@ -18,7 +18,7 @@ type: impl
 # 严格档（跳转目标的放行范围）：规则测试由没有看过实现的独立 Claude 写。
 refs: [BR-TEXT-30]
 refs_hash:
-  BR-TEXT-30: babc5180aaa0
+  BR-TEXT-30: 46ca4aa6f25f
 deps: [F1-18b]
 paths:
   - 'apps/h5/src/entries/app/pages/custom/**'
