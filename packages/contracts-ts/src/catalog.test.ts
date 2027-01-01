@@ -354,6 +354,8 @@ it('[AC-CT-01c#3] limits 20902 resources to active contracts (04 §7)', () => {
     'commission_rule_trial',
     // B1-38a: retried create of a hand-entered campaign with other fields (04 §6.6, BR-WATCH-22).
     'campaign',
+    // B1-15zg: review / disable of a poster background that is no longer in that state (BR-INV-18).
+    'poster_background',
   ]);
 });
 
