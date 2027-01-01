@@ -8,9 +8,10 @@ type: impl
 #    万一收到 10003：显示失败、不自动重发；此前结果不明的仍按结果不明锁住。同文件的执行打款（strict）不动。
 # ③ 调等级、改上级、冻结、封禁、解封、停用与恢复返利（none）：原对话框确认后直接提交，不弹码。
 #    导出完整手机号、解冻、重置授权（sudo）仍验证，补上短信方式，复用 VerifiedStepUp。
-# ④ 其余页面：本人没绑定验证器（totp_unbound）且登记了验证手机号时只用短信，打开即发码；绑定了验证器的账号表现不变。
+# ④ 本单页面上的账号方式：没绑定验证器（totp_unbound）且登记了验证手机号时只用短信，弹窗打开即发码，60 秒内或限频期内重开不再发；只绑定验证器的账号表现不变。
 # ⑤ 负责人 2026-12-30「这次一起改」：推广位登记、修改、停用、重新授权、凭据录入，用户页查看与导出完整手机号、解冻、重置授权（sudo）先提交，服务端回 10003 才验证；
-#    动态码和短信都开着的账号当次任选。第二批 379 条冻结用例的改法负责人 2026-12-31 同意，一个任务最多登记 300 条，其余页面另分两个任务（对账月结支付打款订单；开关配置消息风控版本）。
+#    动态码和短信都开着的账号当次任选。第二批 379 条冻结用例的改法负责人 2026-12-31 同意，一个任务最多登记 300 条，其余页面另分两个任务（对账月结支付打款订单；开关配置消息风控版本），
+#    负责人 2026-12-31 同意把它们的改动与新用例全部移出本单：那些页面与执行打款、审核、水位、自动到账设置在本单里与主干相同。
 # 不做：不改 BR-ID-34、服务端、契约、数据库，不给任何操作新增验证，不放宽执行打款、调账等 strict 操作。
 refs: [BR-ID-34]
 refs_hash:
@@ -18,7 +19,7 @@ refs_hash:
 deps: [F1-08czm]
 paths:
   - 'apps/admin/src/components/step-up/**'
-  - 'apps/admin/src/pages/{app-versions,config-center,exports,kill-switches,pay-orders,recon,risk,settle-bills,unions,users,withdrawals}/**'
+  - 'apps/admin/src/pages/{exports,unions,users,withdrawals}/**'
   - 'apps/admin/src/pages/waived-confirm.test.tsx'
   - 'apps/admin/src/texts/{exports,step-up,unions,users,withdrawals}.ts'
 test_paths:
