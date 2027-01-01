@@ -1,12 +1,12 @@
 // 【录入新凭据】（manual 账号，如京东推客授权 Key）：密码框输入凭据、选填到期时间（北京时间）与原因
-// → 动态码 → PUT …/{union_account_id}/credential。凭据在发出请求时就从输入框清空，任何地方都不
-// 回显；只有 10003 重新验证后的那一次重发还会用到它。成功后用响应里的账号行更新列表。
+// → PUT …/{union_account_id}/credential，服务端回 10003 才验证。凭据在发出请求时就从输入框清空，任何
+// 地方都不回显；只有 10003 验证后的那一次重发还会用到它，取消验证则放回密码框。成功后用响应里的账号行
+// 更新列表。
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -40,7 +40,6 @@ export function CredentialDialog({
   onSaved,
 }: CredentialDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
   const credentialId = useId();
   const expiresId = useId();
   const reasonId = useId();
@@ -51,7 +50,13 @@ export function CredentialDialog({
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyValue] = useState(false);
+  /** 在途保护不等渲染：同一帧里的第二次点击也不发。 */
+  const busyRef = useRef(false);
+  const setBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusyValue(next);
+  };
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -60,7 +65,7 @@ export function CredentialDialog({
     };
   }, []);
 
-  const put = async (payload: Schema<'AdminUnionCredentialRequest'>, stepUpToken: string) => {
+  const put = async (payload: Schema<'AdminUnionCredentialRequest'>, stepUpToken?: string) => {
     if (!alive.current) return;
     // 提交即清空：凭据不留在输入框里。
     setCredential('');
@@ -74,7 +79,7 @@ export function CredentialDialog({
         url: credentialUrl(account.union_account_id),
         method: 'put',
         payload,
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       if (!alive.current) return;
       setBusy(false);
@@ -85,9 +90,14 @@ export function CredentialDialog({
       if (code === 10003) {
         stepUp.ask({
           operation: t.credential.operation(account.account_name),
-          again: true,
+          // 第一次提交不带凭证，此时还没验证过，不说「上次验证已失效」。
+          again: stepUpToken !== undefined,
           run: (token) => void put(payload, token),
-          onCancel: () => setBusy(false),
+          onCancel: () => {
+            setBusy(false);
+            // 没有提交成功：放回密码框，等待期间又填了新的就留新的。
+            setCredential((typed) => (typed === '' ? payload.credential : typed));
+          },
         });
         return;
       }
@@ -109,7 +119,7 @@ export function CredentialDialog({
   };
 
   const submit = () => {
-    if (busy) return;
+    if (busyRef.current) return;
     const next: Errors = {};
     if (credential === '') next.credential = t.credential.required;
     else if (credential.length > CREDENTIAL_MAX) next.credential = t.credential.invalid;
@@ -125,11 +135,7 @@ export function CredentialDialog({
       ...(expiresAt === undefined || expiresAt === null ? {} : { expires_at: expiresAt }),
       ...(note === '' ? {} : { reason: note }),
     };
-    stepUp.ask({
-      operation: t.credential.operation(account.account_name),
-      confirmed: true,
-      run: (token) => void put(payload, token),
-    });
+    void put(payload);
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
@@ -144,7 +150,7 @@ export function CredentialDialog({
     onClose,
   });
 
-  // 动态码对话框打开时先收起（见 StepUp.open）。
+  // 验证对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
     <Modal
@@ -161,7 +167,7 @@ export function CredentialDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {waived ? t.credential.submitWaived : t.credential.submit}
+            {t.credential.submit}
           </Button>
         </Flex>
       }

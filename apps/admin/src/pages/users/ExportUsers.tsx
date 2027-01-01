@@ -1,8 +1,8 @@
 // 用户列表标题行的【导出记录】【导出】（AdmUsers；契约 adminCreateExport，resource=users）。
 // 【导出】打开导出对话框：默认脱敏，确认后发一次 POST /admin/v1/exports，body 只有 resource 与当前
 // 已应用的筛选（不含分页），不带原因与二次验证凭证。持 pii.reveal_phone 时可勾选「导出完整手机号」：
-// 原因必填（去首尾空白后 1–200 字），经动态码二次验证后带 X-Step-Up-Token 发，body 加
-// unmasked 与 reason。接口不带 Idempotency-Key、每次调用都新建任务，所以在途时不再发第二次。
+// 原因必填（去首尾空白后 1–200 字），body 加 unmasked 与 reason；这一种是 sudo 档（BR-ID-34）：先提交，
+// 服务端回 10003 才验证、带 X-Step-Up-Token 重发。接口不带 Idempotency-Key、每次调用都新建任务，所以在途时不再发第二次。
 // 成功后关闭对话框，用 message 提示并指向【导出记录】；失败时对话框留着并在按钮上方说明，可改后再试或取消。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
@@ -10,7 +10,7 @@ import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message } from 
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { StepUpModal, useStepUpWaived } from '../../components/step-up/index.ts';
+import { AccountStepUpModal } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -120,7 +120,6 @@ function ExportDialog({
 }: ExportDialogProps): ReactElement {
   const getProvider = useDataProvider();
   const reasonId = useId();
-  const waived = useStepUpWaived();
   const [unmasked, setUnmasked] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonFieldError, setReasonFieldError] = useState<string>();
@@ -162,6 +161,7 @@ function ExportDialog({
 
   const write = useVerifiedWrite<ExportRequest, unknown>({
     url: EXPORTS_URL,
+    stepUp: 'sudo',
     onSaved: () => finish('created'),
     onFailed: (cause) => finish(outcomeOf(cause)),
   });
@@ -187,7 +187,7 @@ function ExportDialog({
   };
 
   const submit = () => {
-    // 每次调用都新建任务：在途（含动态码验证中）时不再发。
+    // 每次调用都新建任务：在途（含验证中）时不再发。
     if (sendingRef.current || write.phase !== 'idle') return;
     setFailure(undefined);
     if (!unmasked) {
@@ -229,7 +229,7 @@ function ExportDialog({
           <Flex justify="end" gap={8}>
             {discard.button}
             <Button type="primary" loading={busy} onClick={submit}>
-              {unmasked && !waived ? t.submitVerified : t.submit}
+              {t.submit}
             </Button>
           </Flex>
         }
@@ -286,9 +286,8 @@ function ExportDialog({
           {failure === undefined ? null : <FailureNotice failure={failure} />}
         </Flex>
       </Modal>
-      <StepUpModal
+      <AccountStepUpModal
         open={write.phase === 'verify'}
-        tier="totp"
         operation={t.stepUpOperation}
         details={[t.stepUpScope(riskText), ...(write.again ? [t.stepUpAgain] : [])]}
         onSubmit={write.verify}

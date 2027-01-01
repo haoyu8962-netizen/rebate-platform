@@ -12,6 +12,19 @@ export interface StepUpAlternative {
   onSelect(): Promise<StepUpResult>;
 }
 
+/**
+ * SMS as the second method of an account that verifies with the dynamic code: the dialog keeps the
+ * choice itself, so every opening starts with the dynamic code again.
+ */
+export interface StepUpSmsOption {
+  readonly maskedPhone: string;
+  /** Sends a code: as the operator switches to SMS, and on 「重新发送」. */
+  onSend(): Promise<StepUpResult>;
+  onSubmit(code: string): Promise<StepUpResult>;
+  /** The account's one method: SMS from the start, a code sent on opening, no dynamic code. */
+  readonly only?: boolean;
+}
+
 export interface StepUpModalProps {
   open: boolean;
   tier: StepUpTier;
@@ -35,6 +48,8 @@ export interface StepUpModalProps {
   smsSentAt?: number | undefined;
   /** Offers the other method under the code; without it the dialog has the one tier. */
   alternative?: StepUpAlternative;
+  /** Dynamic-code tier: SMS offered as well, switched inside this dialog. Not with `alternative`. */
+  smsOption?: StepUpSmsOption;
   onClose(): void;
   /** An empty token: the server waives step-up for this account, no code was asked. */
   onVerified(token: string): void;

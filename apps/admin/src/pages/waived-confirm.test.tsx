@@ -499,7 +499,7 @@ it.each<readonly [string, string, ReactElement]>([
   ],
   [
     '重新授权',
-    u.reauth.submitWaived,
+    u.reauth.submit,
     <ReauthDialog
       account={ACCOUNT}
       clock={clock}
@@ -510,17 +510,17 @@ it.each<readonly [string, string, ReactElement]>([
   ],
   [
     '录入新凭据',
-    u.credential.submitWaived,
+    u.credential.submit,
     <CredentialDialog account={ACCOUNT} stepUp={stepUp} onClose={noop} onSaved={noop} />,
   ],
   [
     '登记推广位',
-    u.pids.registerSubmitWaived,
+    u.pids.registerSubmit,
     <PidFormDialog accounts={[]} stepUp={stepUp} onClose={noop} onSaved={noop} onConflict={noop} />,
   ],
   [
     '修改推广位',
-    u.pids.editSubmitWaived,
+    u.pids.editSubmit,
     <PidFormDialog
       row={PID}
       accounts={[]}
@@ -532,7 +532,7 @@ it.each<readonly [string, string, ReactElement]>([
   ],
   [
     '启用推广位',
-    u.pids.activateSubmitWaived,
+    u.pids.activateSubmit,
     <ActivateDialog
       row={PID}
       clock={clock}
@@ -545,18 +545,18 @@ it.each<readonly [string, string, ReactElement]>([
   ],
   [
     '停用推广位',
-    u.pids.retireSubmitWaived,
+    u.pids.retireSubmit,
     <RetireDialog row={PID} stepUp={stepUp} onClose={noop} onRetired={noop} onConflict={noop} />,
   ],
-  ['重试导出', exportsTexts.reason.submitWaived, <ExportReason onCancel={noop} onConfirm={noop} />],
+  ['重试导出', exportsTexts.reason.submit, <ExportReason onCancel={noop} onConfirm={noop} />],
   [
     '查看手机号',
-    usersTexts.reveal.submitWaived,
+    usersTexts.reveal.submit,
     <RevealReason initialReason="" onCancel={noop} onConfirm={noop} />,
   ],
   [
     '改上级、调等级',
-    usersTexts.relations.submitWaived,
+    usersTexts.relations.submit,
     <DialogFooter busy={false} cancel={<></>} onSubmit={noop} />,
   ],
   [
@@ -592,21 +592,21 @@ it('告警手机号的添加与删除：免二次验证时按钮写操作本身'
     items: [{ phone_id: 'p1', phone_masked: '138****5678', note: null }],
     version: 1,
   });
-  await show(<AlertPhonesBlock stepUp={stepUp} onPhones={noop} />);
+  await show(<AlertPhonesBlock onPhones={noop} />);
   await click(await screen.findByRole('button', { name: u.phones.add }));
-  expect(screen.getByRole('button', { name: u.phones.addSubmitWaived })).toBeTruthy();
+  expect(screen.getByRole('button', { name: u.phones.addSubmit })).toBeTruthy();
   await click(screen.getByRole('button', { name: u.cancel }));
   await click(screen.getByRole('button', { name: u.phones.removeOf('138****5678') }));
-  expect(screen.getByRole('button', { name: u.phones.removeSubmitWaived })).toBeTruthy();
+  expect(screen.getByRole('button', { name: u.phones.removeSubmit })).toBeTruthy();
 });
 
 it('结果未知的【重试】说明：免二次验证的写法不提动态码', () => {
   const w = withdrawalsTexts;
   for (const text of [
-    w.manualPaid.unknownDescriptionWaived,
+    w.manualPaid.unknownDescription,
     w.batchPayout.unknownDescriptionWaived,
     w.detailPayout.executeUnknownDescriptionWaived,
-    w.detailPayout.manualUnknownDescriptionWaived,
+    w.detailPayout.manualUnknownDescription,
     w.autoPayout.unknownWaived,
   ])
     expect(text).not.toMatch(PROMISE);

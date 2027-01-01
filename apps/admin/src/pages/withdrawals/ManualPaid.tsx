@@ -1,18 +1,21 @@
 // 提现审核列表的【批量手动打款】（规格 admin-withdrawals.md §4 批量栏 / 批量手动打款对话框；契约
-// adminBatchManualPaid；BR-WDR-16 手动成功、BR-WDR-05 阻断只由服务端判、BR-ID-34 动态码档）。
+// adminBatchManualPaid；BR-WDR-16 手动成功、BR-WDR-05 阻断只由服务端判；不做二次验证，
+// BR-ID-34 none）。
 // 持 payout.manual_entry（超管持全部点）时勾到待执行（APPROVED）单，勾选栏里出现【批量手动打款】。
 // 对话框按列表顺序逐单列出单号、收款方式、应付，并让录入人逐单填写通道流水号、实付时间、实付金额（元）；
 // 三项打开时都为空，页面不预填、不提供把应付或当前时间填进去的任何快捷入口，也不改写输入（D10-2004 /
 // D10-2012）。微信零钱单只标跳过、不出输入、不进请求。本地校验：流水号去首尾空白后 1–64 字、无空白与
 // NUL；实付时间不晚于注入时钟的现在；实付金额先判格式（非负、最多两位小数），合格才经 yuanStrToFen
 // 转整数分，且必须等于 net_fen。
-// 流程：【确认录入】→ 动态码（totp）→ 只发一次 POST batch-manual-paid（items，带 X-Step-Up-Token 与
-// Idempotency-Key）→ 逐单显示已录入 / 跳过原因与汇总，清空已选并重读列表；下一次提交换新键。
+// 流程：【确认录入】→ 只发一次 POST batch-manual-paid（items，带 Idempotency-Key，不带二次验证
+// 凭证）→ 逐单显示已录入 / 跳过原因与汇总，清空已选并重读列表；下一次提交换新键。
 // 结果未知（照 F1-08ce）：没有统一外壳的回答、带外壳的 40901 与 5xx → 「上次提交结果未知」，输入锁定、
-// 对话框不能关，只剩【重试】（重新动态码后原键、同一请求体逐字节相同地重发）与【去列表核对】；
-// 拿到确定结果才解锁。10003 重新动态码后沿用原键原体。任何失败都不自动重发。
+// 对话框不能关，只剩【重试】（原键、同一请求体逐字节相同地重发）与【去列表核对】；
+// 拿到确定结果才解锁。任何失败都不自动重发。首次提交收到 10003 是普通失败，但保留原键原体：本人再次
+// 【确认录入】时内容完全没变就原键原体再发，改过任何一项才换新键；关闭对话框即放弃。
 // 进入结果未知后重试收到带外壳的 10403（契约先判 payout.manual_entry、后做幂等回放，权限可能在未知窗口内
-// 被撤）不算确定结果：显示其原文，仍是结果未知、原键原体保留（F1-08as，D10-2060）；20001 照旧解锁换键。
+// 被撤）或 10003（同样先于幂等回放）不算确定结果：显示其说明，仍是结果未知、原键原体保留（F1-08as，
+// D10-2060）；20001 照旧解锁换键。
 import type { Schema } from '@couli/contracts-ts';
 import { fenToJsonNumber, parseFen, yuanStrToFen } from '@couli/money';
 import { useDataProvider } from '@refinedev/core';
@@ -35,8 +38,6 @@ import {
   useDiscard,
   useRevealNotices,
 } from '../../components/dialog/index.ts';
-import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
-import { useStepUpWaived } from '../../components/step-up/waiver.ts';
 import {
   endsSession,
   keyConflict,
@@ -46,7 +47,6 @@ import { AdminApiError } from '../../providers/data/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import {
   MANUAL_PAID_URL,
-  STEP_UP_URL,
   channelLabel,
   checkOrderId,
   isSettledRejection,
@@ -57,18 +57,22 @@ import {
   parsePaidAt,
   type WithdrawalRow,
 } from './model.ts';
+import { isRateLimited, useRetryLimit } from './useRetryLimit.ts';
 
 const t = withdrawalsTexts.manualPaid;
-const STEP_UP_REFUSED = 10003;
 /** The result-unknown marker's page (F1-08at): the menu id of 提现审核. */
 export const MARKER_PAGE = 'withdrawals';
-/** admin_permission_denied: judged before the idempotent replay, and it changes with the account. */
-const FORBIDDEN = 10403;
+const STEP_UP_REFUSED = 10003;
+/**
+ * Judged before the idempotent replay, so they say nothing about an earlier send: a step-up refusal
+ * (not expected here) and admin_permission_denied, which changes with the account.
+ */
+const BEFORE_REPLAY: readonly number[] = [STEP_UP_REFUSED, 10403];
 
 type Payload = Schema<'AdminWithdrawalBatchManualPaidRequest'>;
 type Answer = Schema<'AdminWithdrawalBatchManualPaid'>;
 type ResultItem = Schema<'AdminWithdrawalBatchManualPaidItem'>;
-type Phase = 'edit' | 'verify' | 'sending' | 'unknown' | 'done';
+type Phase = 'edit' | 'sending' | 'unknown' | 'done';
 export type Field = 'serial' | 'paidAt' | 'amount';
 
 /** Time source of the page (AGENTS.md §4 rule 5): the console's injected clock, in epoch ms. */
@@ -158,7 +162,7 @@ export interface ManualPaidProps {
   readonly primary: boolean;
   /** A batch has an answer (or is to be checked in the list): clear the selection, read again. */
   readonly onFinished: () => void;
-  /** Whether a step-up, the write or an unknown result is open (the list locks its checkboxes). */
+  /** Whether the write or an unknown result is open (the list locks its checkboxes). */
   readonly onBusyChange: (busy: boolean) => void;
 }
 
@@ -170,7 +174,6 @@ export function ManualPaid({
   onBusyChange,
 }: ManualPaidProps): ReactElement {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
   const { token } = theme.useToken();
   // F1-08at (D10-2075): a marker without business data while the result is unknown, for the prompt
   // after signing in again; cleared once a settled answer comes (not by a 10001).
@@ -179,7 +182,6 @@ export function ManualPaid({
   const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhaseValue] = useState<Phase>('edit');
-  const [again, setAgain] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [results, setResults] = useState<ReadonlyMap<string, ResultItem>>();
   const phaseRef = useRef<Phase>('edit');
@@ -193,10 +195,11 @@ export function ManualPaid({
   const closedRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
-  const busy = phase === 'verify' || phase === 'sending' || phase === 'unknown';
+  const limit = useRetryLimit();
+  const busy = phase === 'sending' || phase === 'unknown';
   const locked = phase !== 'edit';
   useRevealNotices(content, {
-    covered: phase === 'verify',
+    covered: false,
     unknown: phase === 'unknown',
     error: phase === 'edit' || phase === 'unknown' ? failure : undefined,
   });
@@ -244,7 +247,6 @@ export function ManualPaid({
     setTouched(new Set());
     setResults(undefined);
     setFailure(undefined);
-    setAgain(false);
     setPhase('edit');
     setSnapshot(rows);
   };
@@ -310,52 +312,37 @@ export function ManualPaid({
       items.push(item);
     }
     if (items.length === 0) return;
-    bodyRef.current = { items };
-    keyRef.current = newRequestKey();
+    const filled: Payload = { items };
+    // Kept from a 10003: the very same content goes out again as it was, under its own key;
+    // anything changed is a new submission.
+    const keptBody = bodyRef.current;
+    const keptKey = keyRef.current;
+    const same =
+      keptBody !== undefined &&
+      keptKey !== undefined &&
+      JSON.stringify(keptBody) === JSON.stringify(filled);
+    const body = same ? keptBody : filled;
+    const key = same ? keptKey : newRequestKey();
+    bodyRef.current = body;
+    keyRef.current = key;
     uncertainRef.current = false;
     setFailure(undefined);
-    setAgain(false);
-    setPhase('verify');
+    // Moves phaseRef at once: a second click in the same frame sends nothing.
+    setPhase('sending');
+    void send(body, key);
   };
 
   const retry = () => {
-    if (phaseRef.current !== 'unknown') return;
-    if (bodyRef.current === undefined || keyRef.current === undefined) return;
-    setAgain(false);
+    if (phaseRef.current !== 'unknown' || limit.waiting) return;
+    const body = bodyRef.current;
+    const key = keyRef.current;
+    if (body === undefined || key === undefined) return;
     setFailure(undefined);
-    setPhase('verify');
+    setPhase('sending');
+    void send(body, key);
   };
 
-  const cancelVerify = () => {
-    if (phaseRef.current !== 'verify') return;
-    if (uncertainRef.current) {
-      setPhase('unknown');
-      return;
-    }
-    // Nothing under this key can have taken effect: the next submission takes a new key.
-    forget();
-    setPhase('edit');
-  };
-
-  const verify = async (code: string): Promise<StepUpResult> => {
-    const request: Schema<'AdminStepUpRequest'> = { tier: 'totp', code };
-    try {
-      const response = await customOf()<Schema<'AdminStepUpResponse'>['data']>({
-        url: STEP_UP_URL,
-        method: 'post',
-        payload: request,
-      });
-      return { ok: true, stepUpToken: response.data.step_up_token };
-    } catch (cause) {
-      if (cause instanceof AdminApiError)
-        return cause.retryAfterSeconds === undefined
-          ? { ok: false, code: cause.code }
-          : { ok: false, code: cause.code, retryAfterSeconds: cause.retryAfterSeconds };
-      return { ok: false, code: 0 };
-    }
-  };
-
-  const send = async (body: Payload, key: string, stepUpToken: string): Promise<void> => {
+  const send = async (body: Payload, key: string): Promise<void> => {
     // F1-08atb: the marker follows every answer (first send and 【重试】) whether or not the page is
     // still shown; only the dialog waits for `alive`.
     // F1-08atb money r1 S1-1: the request goes out — noted as this submission's (no marker yet).
@@ -365,7 +352,7 @@ export function ManualPaid({
         url: MANUAL_PAID_URL,
         method: 'post',
         payload: body,
-        meta: { stepUpToken, idempotencyKey: key },
+        meta: { idempotencyKey: key },
       });
       const items: unknown = (response.data as { items?: unknown } | undefined)?.items;
       if (!Array.isArray(items)) {
@@ -383,29 +370,25 @@ export function ManualPaid({
       setPhase('done');
       onFinished();
     } catch (cause) {
-      if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // 凭证未被接受：重新验证后以新凭证、原幂等键与原请求体再发。先前未知的仍未知。
-        if (uncertainRef.current) marker.mark();
-        if (!alive.current) return;
-        setAgain(true);
-        setPhase('verify');
-        return;
-      }
       if (
         uncertainRef.current &&
         cause instanceof AdminApiError &&
         cause.kind === 'api' &&
-        cause.code === FORBIDDEN
+        (BEFORE_REPLAY.includes(cause.code) || isRateLimited(cause))
       ) {
-        // 结果未知后的重试被先于幂等回放判的 10403 拒绝：第一次提交仍可能已生效，保持结果未知、原键原体。
+        // 结果未知后的重试被先于幂等回放判的 10403 / 10003 / 42901 拒绝：第一次提交仍可能已生效，保持结果
+        // 未知、原键原体；42901 按 Retry-After 暂停【重试】。
         marker.mark();
         if (!alive.current) return;
-        setFailure(failureNotice(cause));
+        limit.begin(cause);
+        setFailure(isRateLimited(cause) ? withdrawalsTexts.retryLimited : failureNotice(cause));
         setPhase('unknown');
         return;
       }
       if (isSettledRejection(cause)) {
-        // 服务端确定拒绝（10403、20001 等）：解锁，提示全文；下次提交换新键。会话失效（10001）不算确定的回答，标记留着。
+        // 服务端确定拒绝（10403、20001 等）：解锁，提示全文；下次提交换新键。10003 也解锁，但留着原键原体
+        //（submit 比对内容）。
+        // 会话失效（10001）不算确定的回答，标记留着。
         // F1-08atb 资金评审 r2 S1：结果未知之后同键收到 20901（同键不同请求体）不说明原提交的结果：标记留着，随键放弃。
         if (endsSession(cause)) marker.sessionEnded();
         else if (uncertainRef.current && keyConflict(cause)) {
@@ -413,7 +396,7 @@ export function ManualPaid({
           marker.leave();
         } else marker.clear();
         if (!alive.current) return;
-        forget();
+        if (!(cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED)) forget();
         setFailure(failureNotice(cause));
         setPhase('edit');
         return;
@@ -424,14 +407,6 @@ export function ManualPaid({
       uncertainRef.current = true;
       setPhase('unknown');
     }
-  };
-
-  const onVerified = (stepUpToken: string) => {
-    const body = bodyRef.current;
-    const key = keyRef.current;
-    if (phaseRef.current !== 'verify' || body === undefined || key === undefined) return;
-    setPhase('sending');
-    void send(body, key, stepUpToken);
   };
 
   const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
@@ -541,7 +516,7 @@ export function ManualPaid({
   else if (phase === 'unknown')
     footer = (
       <Flex justify="end" gap={8}>
-        <Button autoInsertSpace={false} type="primary" onClick={retry}>
+        <Button autoInsertSpace={false} type="primary" disabled={limit.waiting} onClick={retry}>
           {t.retry}
         </Button>
         <Button autoInsertSpace={false} onClick={toList}>
@@ -604,7 +579,7 @@ export function ManualPaid({
                 type="warning"
                 showIcon
                 message={t.unknownTitle}
-                description={waived ? t.unknownDescriptionWaived : t.unknownDescription}
+                description={t.unknownDescription}
               />
             ) : null}
             {failure === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
@@ -613,16 +588,6 @@ export function ManualPaid({
           </Flex>
         </Modal>
       )}
-      <StepUpModal
-        open={snapshot !== undefined && phase === 'verify'}
-        tier="totp"
-        operation={t.operation}
-        details={[t.stepUpTarget(recorded.length), ...(again ? [t.stepUpAgain] : [])]}
-        onSubmit={verify}
-        onClose={cancelVerify}
-        onVerified={onVerified}
-        confirmed={!again}
-      />
     </>
   );
 }

@@ -1,13 +1,12 @@
 // 【调等级】对话框（design-hifi AdmUserLevelChange；adminChangeUserLevel，权限点 user.level）：
-// 选新等级、填原因 → 动态码 → 一次 POST /admin/v1/users/{user_id}/level；成功后用返回的用户详情
-// 刷新页面并关闭。20001 [level]（当前等级或已停用等级）提示在等级选择旁；网络 / 服务异常用
-// message.error，按钮上方也留一条，已选等级与原因保留。卸载式（DSX-107）：父组件只在打开时渲染，
+// 选新等级、填原因 → 一次 POST /admin/v1/users/{user_id}/level；成功后用返回的用户详情
+// 刷新页面并关闭。不做二次验证（BR-ID-34 none）。20001 [level]（当前等级或已停用等级）提示在
+// 等级选择旁；网络 / 服务异常用 message.error，按钮上方也留一条，已选等级与原因保留。卸载式（DSX-107）：父组件只在打开时渲染，
 // 每次打开都是一张空白表单。
 import { user_level } from '@couli/contracts-ts';
 import { Alert, Flex, Form, Modal, Select, message, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../../components/dialog/index.ts';
-import { StepUpModal } from '../../../components/step-up/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { UserDetail } from '../model.ts';
 import {
@@ -47,10 +46,10 @@ export function LevelChangeDialog({
   const [levelError, setLevelError] = useState<string>();
   const [reasonFieldError, setReasonFieldError] = useState<string>();
   const [failure, setFailure] = useState<WriteFailure>();
-  const [pending, setPending] = useState<LevelPayload>();
 
   const write = useVerifiedWrite<LevelPayload>({
     url: `${USERS_URL}/${encodeURIComponent(user.user_id)}/level`,
+    stepUp: 'none',
     onSaved: (next) => {
       onUserChange(next);
       onClose();
@@ -82,9 +81,7 @@ export function LevelChangeDialog({
     setFailure(undefined);
     if (level === undefined || nextLevelError !== undefined || nextReasonError !== undefined)
       return;
-    const payload: LevelPayload = { level, reason };
-    setPending(payload);
-    write.start(payload);
+    write.start({ level, reason });
   };
 
   // 结果未知后内容已经发出，直接关闭；又改过才问。
@@ -167,19 +164,6 @@ export function LevelChangeDialog({
           </Flex>
         </Form>
       </Modal>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
-        operation={t.level.title}
-        details={[
-          t.stepUpUser(user.user_id),
-          ...(pending === undefined ? [] : [t.level.change(user.level, pending.level)]),
-          ...(write.again ? [t.stepUpAgain] : []),
-        ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
-      />
     </>
   );
 }

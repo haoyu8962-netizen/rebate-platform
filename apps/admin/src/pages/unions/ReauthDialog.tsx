@@ -1,5 +1,5 @@
-// 【重新授权】（oauth 账号；画板 AdmUnionAccountReauth，未定稿）：选填原因 → 动态码 → POST
-// …/{union_account_id}/reauthorize → 在新窗口打开 auth_url，同时立即开始轮询 GET
+// 【重新授权】（oauth 账号；画板 AdmUnionAccountReauth，未定稿）：选填原因 → POST
+// …/{union_account_id}/reauthorize（服务端回 10003 才验证）→ 在新窗口打开 auth_url，同时立即开始轮询 GET
 // …/reauthorize/{session_id}，直到 status 不是 pending。轮询有本地上限（会话有效期 + 宽限、
 // 最多次数），对话框关闭或卸载即停止，迟到的响应一律丢弃。
 import { useDataProvider } from '@refinedev/core';
@@ -7,7 +7,6 @@ import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -63,12 +62,13 @@ export function ReauthDialog({
   onSucceeded,
 }: ReauthDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
   // 每次发起、关闭、卸载都加一；旧一代的响应与定时器不再生效。
   const generation = useRef(0);
+  /** 在途保护不等渲染：同一帧里的第二次点击也不发。 */
+  const starting = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(
@@ -118,7 +118,8 @@ export function ReauthDialog({
     else setPhase({ kind: 'expired' });
   };
 
-  const start = async (stepUpToken: string, note: string) => {
+  const start = async (note: string, stepUpToken?: string) => {
+    starting.current = true;
     const gen = ++generation.current;
     setPhase({ kind: 'starting' });
     let session: ReauthSession;
@@ -127,18 +128,20 @@ export function ReauthDialog({
         url: startUrl(account.union_account_id),
         method: 'post',
         payload: note === '' ? {} : { reason: note },
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       session = response.data;
     } catch (cause) {
       if (gen !== generation.current) return;
+      starting.current = false;
       const code = codeOf(cause);
       if (code === 10003) {
-        // 令牌没被接受：重新验证（不复用旧令牌），再发起。
+        // 要验证：每次都用新令牌再发起；第一次没带过令牌，不说「上次验证已失效」。
         stepUp.ask({
           operation: t.reauth.operation(account.account_name),
-          again: true,
-          run: (token) => void start(token, note),
+          details: note === '' ? [] : [note],
+          again: stepUpToken !== undefined,
+          run: (token) => void start(note, token),
           onCancel: () => setPhase({ kind: 'form' }),
         });
         return;
@@ -162,19 +165,13 @@ export function ReauthDialog({
   };
 
   const submit = () => {
-    if (phase.kind !== 'form') return;
+    if (phase.kind !== 'form' || starting.current) return;
     const note = reason.trim();
     if (codePointLength(note) > REASON_MAX) {
       setPhase({ kind: 'form', reasonError: t.reasonInvalid });
       return;
     }
-    setPhase({ kind: 'form' });
-    stepUp.ask({
-      operation: t.reauth.operation(account.account_name),
-      details: note === '' ? [] : [note],
-      confirmed: true,
-      run: (token) => void start(token, note),
-    });
+    void start(note);
   };
 
   let body: ReactElement;
@@ -182,9 +179,7 @@ export function ReauthDialog({
     const reasonError = phase.kind === 'form' ? phase.reasonError : undefined;
     body = (
       <Flex vertical gap={12}>
-        <Typography.Paragraph style={{ margin: 0 }}>
-          {waived ? t.reauth.introWaived : t.reauth.intro}
-        </Typography.Paragraph>
+        <Typography.Paragraph style={{ margin: 0 }}>{t.reauth.intro}</Typography.Paragraph>
         {phase.kind === 'form' && phase.message !== undefined ? (
           <Alert type="error" showIcon message={phase.message} />
         ) : null}
@@ -255,10 +250,10 @@ export function ReauthDialog({
   }
 
   const active = phase.kind === 'form' || phase.kind === 'starting' || phase.kind === 'waiting';
-  const starting = phase.kind === 'starting';
+  const pending = phase.kind === 'starting';
   const discard = useDiscard({
     dirty: phase.kind === 'form' && reason !== '',
-    disabled: starting,
+    disabled: pending,
     text: t.cancel,
     onClose,
   });
@@ -271,15 +266,15 @@ export function ReauthDialog({
           {t.close}
         </Button>
       )}
-      {phase.kind === 'form' || starting ? (
-        <Button type="primary" disabled={starting} onClick={submit}>
-          {waived ? t.reauth.submitWaived : t.reauth.submit}
+      {phase.kind === 'form' || pending ? (
+        <Button type="primary" disabled={pending} onClick={submit}>
+          {t.reauth.submit}
         </Button>
       ) : null}
     </Flex>
   );
 
-  // 动态码对话框打开时先收起（见 StepUp.open）。
+  // 验证对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
     <Modal
@@ -291,7 +286,7 @@ export function ReauthDialog({
       destroyOnHidden
       // F1-08cv：填了原因或正在等授权时，按 Esc 不关闭。
       keyboard={phase.kind === 'form' ? reason === '' : !active}
-      closable={!starting}
+      closable={!pending}
       onCancel={discard.close}
       footer={footer}
     >

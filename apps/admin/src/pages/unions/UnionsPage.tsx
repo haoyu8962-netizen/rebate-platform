@@ -1,6 +1,6 @@
 // 联盟账号与推广位（/unions；契约 tag admin-unions，CT-24h；01 F-ADM-16，BR-ID-24）。页内两个页签：
 // 「联盟账号」（本页：全量只读列表、按 reauth_mode 的更新入口、告警手机号）与「推广位」（PidsTab.tsx，
-// F1-10gb）。列表读取不要动态码；每一次写都先 totp 动态码。缺 union.account_auth 时联盟账号页签不发
+// F1-10gb）。列表读取不要动态码；写都先直接提交，要不要验证由服务端回 10003 决定（增删告警手机号不验证）。缺 union.account_auth 时联盟账号页签不发
 // 任何请求；缺 union.pid 时推广位页签显示无权限、不发任何 union-pids 请求。
 import { useDataProvider } from '@refinedev/core';
 import {
@@ -349,7 +349,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
         />
       ) : null}
       {body}
-      {status === 'ready' ? <AlertPhonesBlock stepUp={stepUp} onPhones={setPhones} /> : null}
+      {status === 'ready' ? <AlertPhonesBlock onPhones={setPhones} /> : null}
       {editing?.kind === 'oauth' ? (
         <ReauthDialog
           key={editing.account.union_account_id}

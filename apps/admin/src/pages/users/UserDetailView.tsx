@@ -1,8 +1,8 @@
 // User detail (design-hifi AdmUserDetail): the masked projection of GET /admin/v1/users/{user_id}
 // (basic information and read-only union bindings) and 【查看】 for the full phone number:
-// reason → totp step-up (/admin/v1/auth/step-up) → one POST …/reveal with X-Step-Up-Token. The
-// full number lives in this view's memory only: leaving the view (or opening another user)
-// drops it, and a late answer for a view that is gone is ignored.
+// reason → POST …/reveal, verified only when the server answers 10003 (BR-ID-34 sudo), then sent
+// once more with X-Step-Up-Token. The full number lives in this view's memory only: leaving the
+// view (or opening another user) drops it, and a late answer for a view that is gone is ignored.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import {
@@ -25,7 +25,11 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { IdText } from '../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  AccountStepUpModal,
+  type StepUpResult,
+  type StepUpTier,
+} from '../../components/step-up/index.ts';
 import {
   TABLE_CARD_STYLES,
   edgePadded,
@@ -86,7 +90,7 @@ type RevealPhase = 'idle' | 'reason' | 'verify' | 'revealing';
 interface Reveal {
   readonly phase: RevealPhase;
   readonly reason: string;
-  /** The last reveal was refused for its step-up token (10003): verify again, then resend. */
+  /** A reveal sent with a step-up token was refused (10003), not merely the first one without. */
   readonly again: boolean;
 }
 
@@ -173,8 +177,14 @@ export function UserDetailView({
     setReveal(IDLE);
   };
 
-  const verifyCode = async (code: string): Promise<StepUpResult> => {
-    const request: Schema<'AdminStepUpRequest'> = { tier: 'totp', code };
+  /** The verification was given up: nothing was sent again, the reason is still there. */
+  const cancelVerify = () => {
+    if (revealRef.current.phase !== 'verify') return;
+    setReveal({ ...revealRef.current, phase: 'reason', again: false });
+  };
+
+  const verifyCode = async (code: string, tier: StepUpTier): Promise<StepUpResult> => {
+    const request: Schema<'AdminStepUpRequest'> = { tier, code };
     try {
       const response = await customOf()<Schema<'AdminStepUpResponse'>['data']>({
         url: STEP_UP_URL,
@@ -191,15 +201,16 @@ export function UserDetailView({
     }
   };
 
-  const send = async (target: Reveal, stepUpToken: string): Promise<void> => {
+  const send = async (reason: string, stepUpToken?: string): Promise<void> => {
     const generation = alive.current;
-    const payload: Schema<'AdminUserRevealRequest'> = { field: 'phone', reason: target.reason };
+    setReveal({ phase: 'revealing', reason, again: false });
+    const payload: Schema<'AdminUserRevealRequest'> = { field: 'phone', reason };
     try {
       const response = await customOf()<Schema<'AdminUserRevealResponse'>['data']>({
         url: `${USERS_URL}/${encodeURIComponent(userId)}/reveal`,
         method: 'post',
         payload,
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       if (generation !== alive.current) return;
       setPhone(response.data.value);
@@ -207,8 +218,8 @@ export function UserDetailView({
     } catch (cause) {
       if (generation !== alive.current) return;
       if (cause instanceof AdminApiError && cause.code === 10003) {
-        // The token was not accepted: verify again (never resend the old token), then resend.
-        setReveal({ ...target, phase: 'verify', again: true });
+        // Verify (never resend a refused token), then send the same request again.
+        setReveal({ phase: 'verify', reason, again: stepUpToken !== undefined });
         return;
       }
       setReveal(IDLE);
@@ -219,9 +230,7 @@ export function UserDetailView({
   const onVerified = (stepUpToken: string) => {
     const current = revealRef.current;
     if (current.phase !== 'verify') return;
-    const sending: Reveal = { ...current, phase: 'revealing' };
-    setReveal(sending);
-    void send(sending, stepUpToken);
+    void send(current.reason, stepUpToken);
   };
 
   const shownUser = status === 'ready' ? user : undefined;
@@ -319,22 +328,20 @@ export function UserDetailView({
           onCancel={cancelReveal}
           onConfirm={(reason) => {
             if (revealRef.current.phase !== 'reason') return;
-            setReveal({ phase: 'verify', reason, again: false });
+            void send(reason);
           }}
         />
       ) : null}
-      <StepUpModal
+      <AccountStepUpModal
         open={reveal.phase === 'verify'}
-        tier="totp"
         operation={usersTexts.reveal.operation}
         details={[
           usersTexts.reveal.stepUpDetail(userId),
           ...(reveal.again ? [usersTexts.reveal.stepUpAgain] : []),
         ]}
         onSubmit={verifyCode}
-        onClose={cancelReveal}
+        onClose={cancelVerify}
         onVerified={onVerified}
-        confirmed={!reveal.again}
       />
     </Flex>
   );

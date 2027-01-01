@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
+import { stepUpTexts } from '../../texts/step-up.ts';
 import { nextExpiry, POLL_MS, type ExportRow } from './model.ts';
 
 // BR-TEXT-25: status names are compared with the console dictionary's default file itself.
@@ -35,6 +36,7 @@ const START = Date.parse('2026-10-20T02:00:00Z');
 const DONE_ID = 'exp_Dn3Qw8Rt5Ym1Zx7N';
 const MASKED_ID = 'exp_Fa3Qw8Rt5Ym1Zx7N';
 const UNMASKED_ID = 'exp_Fb3Qw8Rt5Ym1Zx7N';
+const OTHER_ID = 'exp_Fc3Qw8Rt5Ym1Zx7N';
 
 afterEach(() => {
   cleanup();
@@ -80,10 +82,14 @@ interface Call {
   readonly method: string;
   readonly path: string;
 }
+interface Write {
+  readonly token: string | null;
+  readonly body: unknown;
+}
 
 function mount(
   clock: { now(): number },
-  reply: (call: Call) => Promise<Response>,
+  reply: (call: Call, write: Write) => Promise<Response>,
 ): { readonly calls: Call[]; readonly searches: string[] } {
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
@@ -105,7 +111,10 @@ function mount(
     };
     calls.push(call);
     searches.push(url.search);
-    return reply(call);
+    return reply(call, {
+      token: new Headers(init?.headers).get('X-Step-Up-Token'),
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+    });
   };
   render(
     createAdminShell({
@@ -277,6 +286,107 @@ it('one task finishing its retry never closes another task’s reason dialog or 
   expect(calls.filter((call) => call.method === 'POST')).toEqual([
     { method: 'POST', path: `${LIST}/${MASKED_ID}/retry` },
   ]);
+});
+
+it('retrying an unmasked task sends at once; a 10003 verifies, cancelling it keeps the reason, passing it sends the same body again', async () => {
+  const writes: Write[] = [];
+  mount({ now: () => START }, (call, write) => {
+    if (call.path === LIST) return page([failed(UNMASKED_ID, false)]);
+    if (call.path === '/admin/v1/auth/step-up')
+      return Promise.resolve(ok({ step_up_token: 'proof-1' }));
+    if (call.path !== `${LIST}/${UNMASKED_ID}/retry`)
+      return Promise.reject(new Error(`unexpected ${call.path}`));
+    writes.push(write);
+    return Promise.resolve(
+      write.token === 'proof-1'
+        ? ok(task(UNMASKED_ID, { masked: false, status: 'pending', expires_at: null }))
+        : Response.json({ code: 10003, msg: '', data: null, trace_id: 't' }, { status: 403 }),
+    );
+  });
+  const press = (root: HTMLElement, name: string) =>
+    act(async () => {
+      const button = within(root).getByRole('button', { name });
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+  await waitFor(() => rowOf(UNMASKED_ID));
+  await press(rowOf(UNMASKED_ID), t.retry);
+  const reason = await screen.findByRole('dialog', { name: t.reason.title });
+  fireEvent.change(within(reason).getByRole('textbox'), { target: { value: 'example' } });
+  await press(reason, t.reason.submit);
+
+  const code = await screen.findByRole('dialog', { name: stepUpTexts.totp.title });
+  const first = { token: null, body: { reason: 'example' } };
+  expect(writes).toEqual([first]);
+  expect(within(code).queryByText(t.reason.stepUpAgain)).toBeNull();
+  await act(async () => {
+    fireEvent.click(within(code).getByRole('button', { name: stepUpTexts.cancel }));
+  });
+
+  const back = await screen.findByRole('dialog', { name: t.reason.title });
+  expect(within(back).getByRole('textbox')).toHaveProperty('value', 'example');
+  expect(writes).toHaveLength(1);
+  await press(back, t.reason.submit);
+  const again = await screen.findByRole('dialog', { name: stepUpTexts.totp.title });
+  fireEvent.change(within(again).getByRole('textbox'), { target: { value: '123456' } });
+  await press(again, stepUpTexts.submit);
+  await waitFor(() =>
+    expect(within(rowOf(UNMASKED_ID)).getByText(statusName('pending'))).toBeTruthy(),
+  );
+  expect(writes).toEqual([first, first, { ...first, token: 'proof-1' }]);
+});
+
+it('a 10003 that finds another task’s reason dialog open keeps the typed reason for the next retry', async () => {
+  let refuse: () => void = () => {};
+  mount({ now: () => START }, (call) => {
+    if (call.path === LIST) return page([failed(UNMASKED_ID, false), failed(OTHER_ID, false)]);
+    if (call.path !== `${LIST}/${UNMASKED_ID}/retry`)
+      return Promise.reject(new Error(`unexpected ${call.path}`));
+    return new Promise<Response>((resolve) => {
+      refuse = () =>
+        resolve(
+          Response.json({ code: 10003, msg: '', data: null, trace_id: 't' }, { status: 403 }),
+        );
+    });
+  });
+  const press = (root: HTMLElement, name: string) =>
+    act(async () => {
+      fireEvent.click(within(root).getByRole('button', { name }));
+    });
+  const reasonDialog = () => screen.findByRole('dialog', { name: t.reason.title });
+  await waitFor(() => rowOf(UNMASKED_ID));
+  await press(rowOf(UNMASKED_ID), t.retry);
+  const mine = await reasonDialog();
+  fireEvent.change(within(mine).getByRole('textbox'), { target: { value: 'example' } });
+  await press(mine, t.reason.submit);
+
+  await press(rowOf(OTHER_ID), t.retry);
+  const other = await reasonDialog();
+  await act(async () => refuse());
+  await screen.findByText(t.retryVerifyAgain);
+  expect(within(other).getByRole('textbox')).toHaveProperty('value', '');
+  await press(other, t.reason.cancel);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: t.reason.title })).toBeNull());
+
+  await press(rowOf(UNMASKED_ID), t.retry);
+  expect(within(await reasonDialog()).getByRole('textbox')).toHaveProperty('value', 'example');
+});
+
+it('a masked retry takes a 10003 as a plain failure: no verification, nothing sent again', async () => {
+  const { calls } = mount({ now: () => START }, (call) =>
+    call.path === LIST
+      ? page([failed(MASKED_ID, true)])
+      : Promise.resolve(
+          Response.json({ code: 10003, msg: '', data: null, trace_id: 't' }, { status: 403 }),
+        ),
+  );
+  await waitFor(() => rowOf(MASKED_ID));
+  await act(async () => {
+    fireEvent.click(within(rowOf(MASKED_ID)).getByRole('button', { name: t.retry }));
+  });
+  await screen.findByText(t.retryFailed);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
 });
 
 it('a reread that finds page 2 emptied goes back to the last page with rows and keeps polling it', async () => {

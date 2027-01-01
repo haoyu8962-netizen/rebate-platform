@@ -1,14 +1,15 @@
 // 【启用】（只 pending 行）：花卷云忽略确认时间（北京时间，不晚于现在）、忽略截图（PNG / JPEG，
-// 不超过 5 MB，前端先校验类型与大小，不合格不发请求）、选填原因 → 动态码 → multipart/form-data
+// 不超过 5 MB，前端先校验类型与大小，不合格不发请求）、选填原因 → multipart/form-data
 // POST …/{pid_id}/activate（parts：expected_row_version、hjy_ignore_confirmed_at、
-// hjy_ignore_evidence、reason）。30155（同平台同场景已有启用中的）只在服务端返回后提示，并重新读取
+// hjy_ignore_evidence、reason）。sudo 档（BR-ID-34）：先不带凭证直接提交，服务端回 10003 才验证，
+// 通过后同样内容（含截图）带新凭证再发；取消验证回到对话框，已填内容保留、不再发。
+// 30155（同平台同场景已有启用中的）只在服务端返回后提示，并重新读取
 // 列表；20001 按 data.fields 在字段旁提示；20902 交给页签提示刷新并重新读取。
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -59,7 +60,6 @@ export function ActivateDialog({
   onRefresh,
 }: ActivateDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
   const timeId = useId();
   const fileId = useId();
   const reasonId = useId();
@@ -70,7 +70,13 @@ export function ActivateDialog({
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyValue] = useState(false);
+  /** 在途保护不等渲染：同一帧里的第二次点击也不发。 */
+  const busyRef = useRef(false);
+  const setBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusyValue(next);
+  };
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -81,7 +87,7 @@ export function ActivateDialog({
 
   const operation = t.pids.activateOperation(row.pid);
 
-  const send = async (activation: Activation, stepUpToken: string): Promise<void> => {
+  const send = async (activation: Activation, stepUpToken?: string): Promise<void> => {
     if (!alive.current) return;
     setBusy(true);
     setMessage(undefined);
@@ -99,7 +105,7 @@ export function ActivateDialog({
         url: activateUrl(row.pid_id),
         method: 'post',
         payload: form,
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       if (!alive.current) return;
       setBusy(false);
@@ -110,7 +116,8 @@ export function ActivateDialog({
       if (code === 10003) {
         stepUp.ask({
           operation,
-          again: true,
+          // 第一次提交不带凭证，此时还没验证过，不说「上次验证已失效」。
+          again: stepUpToken !== undefined,
           run: (token) => void send(activation, token),
           onCancel: () => setBusy(false),
         });
@@ -145,7 +152,7 @@ export function ActivateDialog({
   };
 
   const submit = () => {
-    if (busy) return;
+    if (busyRef.current) return;
     const next: Errors = {};
     const confirmedAt = beijingInputToIso(time);
     if (confirmedAt === undefined) next.hjy_ignore_confirmed_at = t.pids.confirmedAtRequired;
@@ -159,8 +166,7 @@ export function ActivateDialog({
     setMessage(undefined);
     if (Object.keys(next).length > 0) return;
     if (typeof confirmedAt !== 'string' || evidence === undefined) return;
-    const activation: Activation = { confirmedAt, evidence, reason: note };
-    stepUp.ask({ operation, confirmed: true, run: (token) => void send(activation, token) });
+    void send({ confirmedAt, evidence, reason: note });
   };
 
   const choose = (file: File) => {
@@ -186,7 +192,7 @@ export function ActivateDialog({
     onClose,
   });
 
-  // 动态码对话框打开时先收起（见 StepUp.open），填过的时间与选好的截图保留在本组件里。
+  // 验证对话框打开时先收起（见 StepUp.open），填过的时间与选好的截图保留在本组件里。
   if (stepUp.open) return null;
   return (
     <Modal
@@ -203,7 +209,7 @@ export function ActivateDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {waived ? t.pids.activateSubmitWaived : t.pids.activateSubmit}
+            {t.pids.activateSubmit}
           </Button>
         </Flex>
       }
