@@ -39,5 +39,5 @@ accept:
   - 'test/spec/db/content/poster-backgrounds/**'
   - 'test/spec/content/image-assets/**'
   - 'test/spec/admin/audit-view-rest/**'
-status: todo
-pr: null
+status: done
+pr: 1488
