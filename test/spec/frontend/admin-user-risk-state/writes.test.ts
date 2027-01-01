@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import { act, fireEvent, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askUnfreeze, changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
+import { expectNoVerification, submitDirect } from '../admin-step-up-tiers/user-submit.ts';
 import {
   LATER,
-  OTP,
   REASON,
   RISK_PATH,
   ROW,
   createServer,
-  failure,
   userDetail,
   userIn,
 } from './risk-fixtures.ts';
@@ -27,14 +27,11 @@ import {
   openDialog,
   openUser,
   passOf,
-  perform,
   settle,
   settled,
-  stepUp,
   stepUpDialogs,
   submitOf,
   click,
-  verify,
 } from './risk-helpers.ts';
 
 it(
@@ -42,12 +39,12 @@ it(
   async () => {
     const server = createServer(userDetail(), { writes: ['freeze'] });
     const { directFetch } = await openUser(server);
-    const { write, prior } = await perform(server, 'freeze', {
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'freeze', {
       category: 'abnormal_trade',
       period: 'none',
       reason: REASON,
     });
-    expectWrite(server, write);
     expectBody(
       write,
       {
@@ -58,8 +55,8 @@ it(
       },
       'none',
     );
-    expect(passOf(write)).toBe(server.issued[0]);
-    expect(server.verifies().map((one) => one.body)).toEqual([{ tier: 'totp', code: OTP }]);
+    expect(passOf(write)).toBeNull();
+    expect(server.verifies()).toEqual([]);
     expect(server.answerOf(write)).toBe(0);
     await announceSuccess(prior, 'freeze');
     await headerShows('frozen');
@@ -75,12 +72,12 @@ it(
   async () => {
     const server = createServer(userIn('normal'), { writes: ['freeze'] });
     await openUser(server, FREEZE_ONLY);
-    const { write, prior } = await perform(server, 'freeze', {
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'freeze', {
       category: 'fraud_invite',
       period: LATER,
       reason: REASON,
     });
-    expectWrite(server, write);
     expectBody(
       write,
       {
@@ -104,7 +101,9 @@ it(
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
     await openUser(server);
-    const { write, prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const step = await askUnfreeze(server, REASON);
+    const { prior } = step;
+    const write = await step.finish();
     expectWrite(server, write);
     expectBody(write, { action: 'unfreeze', reason: REASON, expected_row_version: ROW.frozen });
     expect(server.answerOf(write)).toBe(0);
@@ -120,11 +119,11 @@ it(
   async () => {
     const server = createServer(userIn('normal'), { writes: ['ban'] });
     await openUser(server);
-    const { write, prior } = await perform(server, 'ban', {
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'ban', {
       category: 'malicious_rights',
       reason: REASON,
     });
-    expectWrite(server, write);
     expectBody(write, {
       action: 'ban',
       reason_category: 'malicious_rights',
@@ -144,8 +143,8 @@ it(
   async () => {
     const server = createServer(userIn('banned'), { writes: ['unban'] });
     await openUser(server, BAN_ONLY);
-    const { write, prior } = await perform(server, 'unban', { reason: REASON });
-    expectWrite(server, write);
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'unban', { reason: REASON });
     expectBody(write, { action: 'unban', reason: REASON, expected_row_version: ROW.banned });
     expect(server.answerOf(write)).toBe(0);
     await announceSuccess(prior, 'unban');
@@ -160,21 +159,24 @@ it(
   async () => {
     const server = createServer(userDetail(), { writes: ['freeze', 'unfreeze'] });
     await openUser(server);
-    const first = await perform(server, 'freeze', {
+    replyRisk(server);
+    const first = await changeRisk(server, 'freeze', {
       category: 'account_security',
       period: 'none',
       reason: REASON,
     });
     await headerShows('frozen');
     await closeConfirmations();
-    // perform() waits for a second step-up dialog and checks that nothing left before it.
-    const second = await perform(server, 'unfreeze', { reason: REASON });
-    expect(server.verifies()).toHaveLength(2);
-    expect(passOf(first.write)).toBe(server.issued[0]);
-    expect(passOf(second.write)).toBe(server.issued[1]);
+    expect(server.verifies()).toEqual([]);
+    expect(passOf(first.write)).toBeNull();
+    const step = await askUnfreeze(server, REASON, 1);
+    const second = { write: await step.finish() };
+    expect(server.writes()).toEqual([first.write, step.first, second.write]);
+    expect(server.verifies()).toHaveLength(1);
+    expect(passOf(second.write)).toBe(server.issued[0]);
     expect(passOf(second.write)).not.toBe(passOf(first.write));
     expect(server.log.indexOf(second.write)).toBeGreaterThan(
-      server.log.indexOf(server.verifies()[1]!),
+      server.log.indexOf(server.verifies()[0]!),
     );
     expectBody(second.write, { action: 'unfreeze', reason: REASON, expected_row_version: 0 });
     expect(server.answerOf(second.write)).toBe(0);
@@ -188,18 +190,16 @@ it(
   async () => {
     const server = createServer(userIn('normal'), { writes: ['ban'] });
     await openUser(server);
-    const release = server.hold('PUT', RISK_PATH);
+    const gate = Promise.withResolvers<void>();
+    replyRisk(server, gate.promise);
     try {
       await openDialog('ban');
       await fillForm({ category: 'other', reason: REASON });
       const submit = submitOf(await confirmation());
-      await act(async () => {
-        fireEvent.click(submit);
-        fireEvent.click(submit);
+      await submitDirect(server, 0, submit, 'PUT', RISK_PATH, {
+        twice: true,
+        held: true,
       });
-      await stepUp();
-      await verify(server, true);
-      await waitFor(() => expect(server.writes()).toHaveLength(1));
       await settle();
       if (submit.isConnected) {
         await click(submit);
@@ -209,11 +209,12 @@ it(
       expect(stepUpDialogs(), 'no second step-up while the write is in flight').toEqual([]);
       expect(server.writes()).toHaveLength(1);
     } finally {
-      release();
+      gate.resolve();
     }
     await settled(server);
     expect(server.writes()).toHaveLength(1);
-    expect(server.verifies()).toHaveLength(1);
+    expectNoVerification(server);
+    expect(server.verifies()).toHaveLength(0);
     await headerShows('banned');
   },
   FLOW_TIMEOUT,
@@ -223,17 +224,15 @@ it(
   '[AC-F1-07jd-WRITE#8] PUT 回 10003：重新弹动态码，验证后用新令牌、原请求体再发一次，之后成功',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
-    server.once('PUT', RISK_PATH, () => failure(10003, { tier: 'totp' }));
     await openUser(server);
-    const { prior } = await perform(server, 'unfreeze', { reason: REASON });
-    await stepUp();
+    const step = await askUnfreeze(server, REASON);
+    const { prior } = step;
     await settled(server);
-    expect(server.writes()).toHaveLength(1);
+    expect(server.writes()).toEqual([step.first]);
+    expect(server.verifies()).toHaveLength(0);
+    await step.finish();
     expect(server.verifies()).toHaveLength(1);
-    await verify(server);
-    await waitFor(() => expect(server.writes()).toHaveLength(2));
-    await settled(server);
-    expect(server.writes().map((one) => passOf(one))).toEqual([server.issued[0], server.issued[1]]);
+    expect(server.writes().map((one) => passOf(one))).toEqual([null, server.issued[0]]);
     const body = { action: 'unfreeze', reason: REASON, expected_row_version: ROW.frozen };
     expect(server.writes().map((one) => one.body)).toEqual([body, body]);
     expect(server.writes().map((one) => one.headers.has('Idempotency-Key'))).toEqual([

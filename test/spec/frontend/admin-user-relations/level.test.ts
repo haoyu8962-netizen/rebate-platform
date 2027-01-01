@@ -2,10 +2,17 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  discardChange,
+  expectChangeFailure,
+  notices,
+  replyChange,
+  saveChange,
+} from '../admin-step-up-tiers/user-relations.ts';
+import { expectNoVerification } from '../admin-step-up-tiers/user-submit.ts';
+import {
   CHANGE_REASON,
   DETAIL,
   LEVEL,
-  VERIFY,
   createRelationsServer,
   failure,
 } from './relations-fixtures.ts';
@@ -16,7 +23,6 @@ import {
   button,
   card,
   change,
-  close,
   dialog,
   disabled,
   expectFieldError,
@@ -27,9 +33,6 @@ import {
   selectLevel,
   settled,
   show,
-  startVerification,
-  submitChange,
-  verify,
 } from './relations-helpers.ts';
 
 afterEach(() => {
@@ -46,7 +49,7 @@ it(
     await show(server);
     const { modal } = await openChange('level');
     await fillChange('level', modal);
-    await submitChange(modal);
+    await saveChange(server, modal, LEVEL);
     await waitFor(() =>
       expect(
         required(document.querySelector('.ant-message-error'), 'antd message.error').textContent,
@@ -69,7 +72,7 @@ it(
     await show(server);
     const { modal } = await openChange('level');
     await fillChange('level', modal);
-    await submitChange(modal);
+    await saveChange(server, modal, LEVEL);
     await waitFor(() =>
       expect(
         required(document.querySelector('.ant-message-error'), 'antd message.error').textContent,
@@ -87,17 +90,23 @@ it(
 it(
   '[AC-F1-07g-LEVEL#10] 动态码校验未通过不发送调等级请求',
   async () => {
-    const server = createRelationsServer();
-    server.once('POST', VERIFY, () => failure(20002));
-    await show(server);
+    const { server } = await show();
     const { modal } = await openChange('level');
     await fillChange('level', modal);
-    await submitChange(modal);
+    await discardChange(server, modal);
     await settled(server);
-    expect(await dialog('二次验证 · 动态码')).toBeDefined();
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
-    expect(server.requests('POST', LEVEL)).toEqual([]);
+    expect(server.requests('POST')).toEqual([]);
     expect(card('基本信息').textContent).toContain('L2');
+
+    const reopened = await openChange('level');
+    await fillChange('level', reopened.modal);
+    replyChange(server, LEVEL);
+    await saveChange(server, reopened.modal, LEVEL, { twice: true });
+    await waitFor(() => expect(card('基本信息').textContent).toContain('L3'));
+    await settled(server);
+    expect(server.requests('POST').map((request) => request.body)).toEqual([
+      { level: 'L3', reason: CHANGE_REASON },
+    ]);
   },
   FLOW_TIMEOUT,
 );
@@ -136,7 +145,8 @@ it(
     expect(screen.queryByRole('dialog', { name: '二次验证 · 动态码' })).toBeNull();
     await waitFor(() => expectFieldError(reasonInput(modal), String(REASON_MAX)));
     await change(reasonInput(modal), '理'.repeat(REASON_MAX));
-    await submitChange(modal);
+    replyChange(server, LEVEL);
+    await saveChange(server, modal, LEVEL);
     await waitFor(() => expect(server.requests('POST', LEVEL)).toHaveLength(1));
     expect(server.requests('POST', LEVEL)[0]!.body).toEqual({
       level: 'L3',
@@ -152,18 +162,17 @@ it(
     const { server, directFetch } = await show();
     const { trigger, modal } = await openChange('level');
     await fillChange('level', modal);
-    const verification = await startVerification(modal);
+    replyChange(server, LEVEL);
     expect(server.requests('POST')).toEqual([]);
-    await verify(verification, true);
+    await saveChange(server, modal, LEVEL, { twice: true });
     await waitFor(() => expect(card('基本信息').textContent).toContain('L3'));
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     await settled(server);
-    expect(server.requests('POST').map((request) => request.path)).toEqual([VERIFY, LEVEL]);
-    expect(server.requests('POST', VERIFY)[0]!.body).toEqual({ tier: 'totp', code: '123456' });
+    expect(server.requests('POST').map((request) => request.path)).toEqual([LEVEL]);
     const request = server.requests('POST', LEVEL)[0]!;
     expect(request.body).toEqual({ level: 'L3', reason: CHANGE_REASON });
-    expect(request.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
+    expect(request.headers.has('X-Step-Up-Token')).toBe(false);
     expect(request.headers.has('Idempotency-Key')).toBe(false);
     expect(request.query).toEqual({});
     expect(server.requests('GET', DETAIL)).toHaveLength(1);
@@ -176,12 +185,13 @@ it(
   '[AC-F1-07g-LEVEL#4] 写入在途时禁用提交，重复点击只产生一次写请求',
   async () => {
     const server = createRelationsServer();
-    const release = server.hold('POST', LEVEL);
+    const gate = Promise.withResolvers<void>();
+    replyChange(server, LEVEL, gate.promise);
     try {
       await show(server);
       const { modal } = await openChange('level');
       await fillChange('level', modal);
-      await verify(await startVerification(modal), true);
+      await saveChange(server, modal, LEVEL, { twice: true, held: true });
       await waitFor(() => expect(server.requests('POST', LEVEL)).toHaveLength(1));
       const submit = button(modal, SAVE);
       expect(disabled(submit)).toBe(true);
@@ -191,9 +201,10 @@ it(
       });
       expect(server.requests('POST', LEVEL)).toHaveLength(1);
     } finally {
-      release();
+      gate.resolve();
     }
     await settled(server);
+    expectNoVerification(server);
     expect(server.requests('POST', LEVEL)).toHaveLength(1);
   },
   FLOW_TIMEOUT,
@@ -207,7 +218,7 @@ it(
     await show(server);
     const { modal } = await openChange('level');
     await fillChange('level', modal);
-    await submitChange(modal);
+    await saveChange(server, modal, LEVEL);
     const form = await dialog('调等级');
     await waitFor(() =>
       expectFieldError(form.querySelector('[role="combobox"]'), errorText(20001)),
@@ -228,16 +239,19 @@ it(
     await show(server);
     const { modal } = await openChange('level');
     await fillChange('level', modal);
-    await submitChange(modal);
-    const again = await dialog('二次验证 · 动态码');
+    const previous = notices();
+    await saveChange(server, modal, LEVEL);
     await settled(server);
+    await expectChangeFailure(server, modal, previous);
+    expect(modal.textContent).toContain('L3');
+    expect(reasonInput(modal).value).toBe(CHANGE_REASON);
+    expect(card('基本信息').textContent).toContain('L2');
     expect(server.requests('POST', LEVEL)).toHaveLength(1);
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
-    await verify(again);
+
+    // 只有本人再次确认才重发，沿用原输入。
+    replyChange(server, LEVEL);
+    await saveChange(server, modal, LEVEL, { start: server.log.length });
     await waitFor(() => expect(card('基本信息').textContent).toContain('L3'));
-    expect(
-      server.requests('POST', LEVEL).map((request) => request.headers.get('X-Step-Up-Token')),
-    ).toEqual(['test-totp-1', 'test-totp-2']);
     expect(server.requests('POST', LEVEL).map((request) => request.body)).toEqual([
       { level: 'L3', reason: CHANGE_REASON },
       { level: 'L3', reason: CHANGE_REASON },
@@ -252,13 +266,21 @@ it(
     const { server } = await show();
     const { trigger, modal } = await openChange('level');
     await fillChange('level', modal);
-    await close(await startVerification(modal));
-    const remaining = screen.queryByRole('dialog', { name: /调等级/ });
-    if (remaining) await close(remaining);
+    await discardChange(server, modal);
     await settled(server);
     expect(server.requests('POST')).toEqual([]);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(card('基本信息').textContent).toContain('L2');
+
+    const reopened = await openChange('level');
+    await fillChange('level', reopened.modal);
+    replyChange(server, LEVEL);
+    await saveChange(server, reopened.modal, LEVEL);
+    await waitFor(() => expect(card('基本信息').textContent).toContain('L3'));
+    await settled(server);
+    expect(server.requests('POST').map((request) => request.body)).toEqual([
+      { level: 'L3', reason: CHANGE_REASON },
+    ]);
   },
   FLOW_TIMEOUT,
 );

@@ -14,9 +14,11 @@ import {
   mount,
   openDetail,
   settled,
-  startReveal,
   verify,
 } from './helpers.ts';
+import { askReveal, expectMaskedPhone } from '../admin-step-up-tiers/user-reveal.ts';
+import { ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
+import { SHORT } from '../admin-step-up-tiers/union-requests.ts';
 
 afterEach(() => {
   cleanup();
@@ -30,7 +32,7 @@ it(
     const { server } = await mount();
     await openDetail();
     await detailLoaded();
-    await verify(await startReveal());
+    await (await askReveal(server)).confirm();
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     // F1-07k: the title row may repeat a UID; click the inviter link itself.
     const parentLink = within(mainElement())
@@ -40,7 +42,7 @@ it(
     await click(parentLink!);
     await detailLoaded('P3RT8N');
     expect(mainElement().textContent).not.toContain(PHONE);
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
+    expect(server.requests('POST', REVEAL)).toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -53,10 +55,12 @@ it(
     await mount(server);
     await openDetail();
     await detailLoaded();
-    await verify(await startReveal());
+    const step = await askReveal(server);
+    await verify(step.modal);
     await waitFor(() => expect(screen.queryByText('验证码错误，请重新输入')).not.toBeNull());
     expect(await dialog('二次验证 · 动态码')).toBeDefined();
-    expect(server.requests('POST', REVEAL)).toEqual([]);
+    expect(server.requests('POST', REVEAL)).toEqual([step.first]);
+    expectMaskedPhone();
     expect(mainElement().textContent).not.toContain(PHONE);
   },
   FLOW_TIMEOUT,
@@ -68,20 +72,20 @@ it(
     const { server, directFetch } = await mount();
     await openDetail();
     await detailLoaded();
-    const modal = await startReveal();
-    expect(server.requests('POST')).toEqual([]);
-    await verify(modal);
+    const step = await askReveal(server);
+    expect(server.requests('POST')).toEqual([step.first]);
+    await step.confirm();
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     await settled(server);
     expect(server.requests('POST', VERIFY)).toHaveLength(1);
     expect(server.requests('POST', VERIFY)[0]!.body).toEqual({ tier: 'totp', code: '123456' });
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
-    const request = server.requests('POST', REVEAL)[0]!;
+    expect(server.requests('POST', REVEAL)).toHaveLength(2);
+    const request = server.requests('POST', REVEAL)[1]!;
     expect(request.body).toEqual({ field: 'phone', reason: REASON });
     expect(request.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
     expect(request.headers.has('Idempotency-Key')).toBe(false);
     expect(request.query).toEqual({});
-    expect(server.requests('POST').map((entry) => entry.path)).toEqual([VERIFY, REVEAL]);
+    expect(server.requests('POST').map((entry) => entry.path)).toEqual([REVEAL, VERIFY, REVEAL]);
     expect(directFetch).not.toHaveBeenCalled();
   },
   FLOW_TIMEOUT,
@@ -93,9 +97,21 @@ it.each(['reason', 'totp'])(
     const { server } = await mount();
     await openDetail();
     await detailLoaded();
-    if (stage === 'totp') await startReveal();
-    else await click(button(mainElement(), /^查看(?:完整手机号)?$/));
+    if (stage === 'totp') {
+      const step = await askReveal(server);
+      await click(button(step.modal, '取消'));
+      await waitFor(
+        () => expect(screen.queryByRole('button', { name: '验证并继续' })).toBeNull(),
+        SHORT,
+      );
+      await settled(server);
+      expect(server.requests('POST')).toEqual([step.first]);
+      expectMaskedPhone();
+      return;
+    }
+    await click(button(mainElement(), /^查看(?:完整手机号)?$/));
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(1));
+    ordinaryButton(screen.getByRole('dialog'), /^确认查看$/);
     await click(button(screen.getByRole('dialog'), '取消'));
     await settled(server);
     expect(server.requests('POST')).toEqual([]);
@@ -113,7 +129,7 @@ it(
       await mount(server);
       await openDetail();
       await detailLoaded();
-      const modal = await startReveal();
+      const { modal } = await askReveal(server);
       await verify(modal);
       await waitFor(() => expect(server.requests('POST', VERIFY)).toHaveLength(1));
       await click(button(modal, '取消'));
@@ -121,7 +137,8 @@ it(
       release();
     }
     await settled(server);
-    expect(server.requests('POST', REVEAL)).toEqual([]);
+    expect(server.requests('POST').map((r) => r.path)).toEqual([REVEAL, VERIFY]);
+    expectMaskedPhone();
     expect(mainElement().textContent).not.toContain(PHONE);
   },
   FLOW_TIMEOUT,
@@ -131,20 +148,22 @@ it(
   '[AC-F1-07i-REVEAL#4] 双击验证并继续只发送一次验证与一次 reveal',
   async () => {
     const server = createServer();
+    await mount(server);
+    await openDetail();
+    await detailLoaded();
+    const step = await askReveal(server);
     const release = server.hold('POST', REVEAL);
     try {
-      await mount(server);
-      await openDetail();
-      await detailLoaded();
-      await verify(await startReveal(), true);
-      await waitFor(() => expect(server.requests('POST', REVEAL)).toHaveLength(1));
+      await verify(step.modal, true);
+      await waitFor(step.replayed, SHORT);
       expect(server.requests('POST', VERIFY)).toHaveLength(1);
     } finally {
       release();
     }
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     await settled(server);
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
+    expect(server.requests('POST', REVEAL)).toHaveLength(2);
+    step.replayed();
   },
   FLOW_TIMEOUT,
 );
@@ -153,22 +172,20 @@ it(
   '[AC-F1-07i-REVEAL#5] 10003 重新打开 totp 验证，新的 token 到达后才再次 reveal',
   async () => {
     const server = createServer();
-    server.once('POST', REVEAL, () => failure(10003, { tier: 'totp' }));
     await mount(server);
     await openDetail();
     await detailLoaded();
-    await verify(await startReveal());
-    await waitFor(() => expect(server.requests('POST', REVEAL)).toHaveLength(1));
-    const modal = await dialog('二次验证 · 动态码');
+    const step = await askReveal(server);
+    expect(step.modal.textContent).toContain('二次验证 · 动态码');
     await settled(server);
     expect(mainElement().textContent).not.toContain(PHONE);
     expect(server.requests('POST', REVEAL)).toHaveLength(1);
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
-    await verify(modal);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
+    await step.confirm();
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     expect(
       server.requests('POST', REVEAL).map((request) => request.headers.get('X-Step-Up-Token')),
-    ).toEqual(['test-totp-1', 'test-totp-2']);
+    ).toEqual([null, 'test-totp-1']);
     expect(server.requests('POST', REVEAL).map((request) => request.body)).toEqual([
       { field: 'phone', reason: REASON },
       { field: 'phone', reason: REASON },
@@ -197,11 +214,12 @@ it.each([
   '[AC-F1-07i-REVEAL#6] $label 对应提示，不显示完整号也不自动重发',
   async ({ reply, pattern }) => {
     const server = createServer();
-    server.once('POST', REVEAL, reply);
     await mount(server);
     await openDetail();
     await detailLoaded();
-    await verify(await startReveal());
+    const step = await askReveal(server);
+    server.once('POST', REVEAL, reply);
+    await step.confirm();
     await waitFor(() =>
       expect(
         screen.queryAllByRole('alert').some((node) => pattern.test(node.textContent ?? '')),
@@ -210,7 +228,7 @@ it.each([
     await settled(server);
     expect(mainElement().textContent).not.toContain(PHONE);
     expect(mainElement().textContent).toContain('138****5678');
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
+    expect(server.requests('POST', REVEAL)).toHaveLength(2);
     expect(server.requests('POST', VERIFY)).toHaveLength(1);
   },
   FLOW_TIMEOUT,
@@ -225,7 +243,7 @@ it(
     const { server } = await mount();
     await openDetail();
     await detailLoaded();
-    await verify(await startReveal());
+    await (await askReveal(server)).confirm();
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     expect(JSON.stringify(storage.mock.calls)).not.toContain(PHONE);
     expect(JSON.stringify(push.mock.calls)).not.toContain(PHONE);
@@ -241,10 +259,10 @@ it(
     await detailLoaded();
     expect(mainElement().textContent).not.toContain(PHONE);
     expect(mainElement().textContent).toContain('138****5678');
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
-    await verify(await startReveal());
-    await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     expect(server.requests('POST', REVEAL)).toHaveLength(2);
+    await (await askReveal(server, 1)).confirm();
+    await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
+    expect(server.requests('POST', REVEAL)).toHaveLength(4);
   },
   FLOW_TIMEOUT,
 );
@@ -253,13 +271,14 @@ it(
   '[AC-F1-07i-REVEAL#8] 离开详情后收到迟到 reveal 不显示也不污染再次进入的视图',
   async () => {
     const server = createServer();
+    await mount(server);
+    await openDetail();
+    await detailLoaded();
+    const step = await askReveal(server);
     const release = server.hold('POST', REVEAL);
     try {
-      await mount(server);
-      await openDetail();
-      await detailLoaded();
-      await verify(await startReveal());
-      await waitFor(() => expect(server.requests('POST', REVEAL)).toHaveLength(1));
+      await verify(step.modal);
+      await waitFor(step.replayed, SHORT);
       await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
       await backToList();
       await loaded();
@@ -271,7 +290,8 @@ it(
     await openDetail();
     await detailLoaded();
     expect(mainElement().textContent).not.toContain(PHONE);
-    expect(server.requests('POST', REVEAL)).toHaveLength(1);
+    expect(server.requests('POST', REVEAL)).toHaveLength(2);
+    step.replayed();
   },
   FLOW_TIMEOUT,
 );
@@ -289,7 +309,7 @@ it.each(['', 'x'.repeat(201)])(
       fireEvent.change(input, { target: { value: reason } });
     });
     const scope = input.closest<HTMLElement>('[role="dialog"]') ?? mainElement();
-    await click(button(scope, /^(验证并查看|确认|继续|下一步|验证并继续)$/));
+    await click(ordinaryButton(scope, /^确认查看$/));
     await settled(server);
     expect(server.requests('POST')).toEqual([]);
     expect(within(document.body).queryByRole('dialog', { name: '二次验证 · 动态码' })).toBeNull();

@@ -1,12 +1,11 @@
 // 【登记推广位】与【修改】（只 pending 行）：平台、该平台的联盟账号、淘宝 site_id（只淘宝有，必填）、
-// PID、场景、选填原因 → 动态码 → POST /admin/v1/union-pids 或 PATCH …/{pid_id}。修改只发改动过的
-// 字段与 expected_row_version；什么都没改时不发请求。20001 按 data.fields 在字段旁提示；20902 交给
+// PID、场景、选填原因 → POST /admin/v1/union-pids 或 PATCH …/{pid_id}，服务端回 10003 才验证。修改只发
+// 改动过的字段与 expected_row_version；什么都没改时不发请求。20001 按 data.fields 在字段旁提示；20902 交给
 // 页签提示刷新并重新读取。不带 Idempotency-Key。
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -65,9 +64,6 @@ export function PidFormDialog({
   onConflict,
 }: PidFormDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
-  const editSubmit = waived ? t.pids.editSubmitWaived : t.pids.editSubmit;
-  const registerSubmit = waived ? t.pids.registerSubmitWaived : t.pids.registerSubmit;
   const platformId = useId();
   const accountId = useId();
   const accountHintId = useId();
@@ -83,7 +79,13 @@ export function PidFormDialog({
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<{ type: 'error' | 'warning' | 'info'; text: string }>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyValue] = useState(false);
+  /** 在途保护不等渲染：同一帧里的第二次点击也不发。 */
+  const busyRef = useRef(false);
+  const setBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusyValue(next);
+  };
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -125,7 +127,7 @@ export function PidFormDialog({
 
   const send = async (
     payload: PidCreateRequest | PidUpdateRequest,
-    stepUpToken: string,
+    stepUpToken?: string,
   ): Promise<void> => {
     if (!alive.current) return;
     setBusy(true);
@@ -138,7 +140,7 @@ export function PidFormDialog({
         url: editing ? pidUrl(row.pid_id) : PIDS_URL,
         method: editing ? 'patch' : 'post',
         payload,
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       if (!alive.current) return;
       setBusy(false);
@@ -149,7 +151,8 @@ export function PidFormDialog({
       if (code === 10003) {
         stepUp.ask({
           operation: operationOf(payload),
-          again: true,
+          // 第一次提交不带凭证，此时还没验证过，不说「上次验证已失效」。
+          again: stepUpToken !== undefined,
           run: (token) => void send(payload, token),
           onCancel: () => setBusy(false),
         });
@@ -177,7 +180,7 @@ export function PidFormDialog({
   };
 
   const submit = () => {
-    if (busy) return;
+    if (busyRef.current) return;
     const next: Errors = {};
     const pidValue = pid.trim();
     const siteValue = site.trim();
@@ -225,11 +228,7 @@ export function PidFormDialog({
         ...(note === '' ? {} : { reason: note }),
       };
     }
-    stepUp.ask({
-      operation: operationOf(payload),
-      confirmed: true,
-      run: (token) => void send(payload, token),
-    });
+    void send(payload);
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
@@ -250,7 +249,7 @@ export function PidFormDialog({
     onClose,
   });
 
-  // 动态码对话框打开时先收起（见 StepUp.open），填过的内容保留在本组件里。
+  // 验证对话框打开时先收起（见 StepUp.open），填过的内容保留在本组件里。
   if (stepUp.open) return null;
   return (
     <Modal
@@ -267,7 +266,7 @@ export function PidFormDialog({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
-            {editing ? editSubmit : registerSubmit}
+            {editing ? t.pids.editSubmit : t.pids.registerSubmit}
           </Button>
         </Flex>
       }

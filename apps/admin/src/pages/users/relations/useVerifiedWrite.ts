@@ -5,6 +5,8 @@
 // 没有绑定验证器的只用短信。
 // 服务端告知本账号免验证（step_up_waived，只在本地与测试环境）时直接提交、不带凭证；若仍回 10003，
 // 照常验证。
+// 要不要验证按操作的档位（BR-ID-34，stepUp）：strict 先验证；sudo 先不带凭证提交，服务端回 10003 才验证；
+// none 从不验证，10003 也只是一次失败，交回对话框。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,18 +29,19 @@ export type WritePhase = 'idle' | 'verify' | 'sending';
 
 export interface VerifiedWriteState {
   readonly phase: WritePhase;
-  /** 上一次写入因凭证失效（10003）被拒，正在重新验证。 */
+  /** 带着凭证的写入被 10003 拒绝，正在重新验证；第一次验证不算。 */
   readonly again: boolean;
   /** 这一次验证用的方式；每次重新验证都从动态码（只有短信的从短信）开始。 */
   readonly tier: StepUpTier;
 }
 
 export interface VerifiedWrite<TPayload> extends VerifiedWriteState {
-  /** 开始一次提交：先验证（免验证时直接发送）。已在验证或在途时忽略。 */
+  /** 开始一次提交：strict 先验证（免验证时直接发送），其余直接发送。已在验证或在途时忽略。 */
   start(payload: TPayload): void;
   /** 取消验证（发送中不可取消）。 */
   cancel(): void;
-  verify(code: string): Promise<StepUpResult>;
+  /** tier：弹窗自己管验证方式时（AccountStepUpModal）由它给出；不给用本流程当前的。 */
+  verify(code: string, tier?: StepUpTier): Promise<StepUpResult>;
   /** 发短信验证码（重新发送）。 */
   sendSms(): Promise<StepUpResult>;
   /** 改用短信：发码成功后切换。 */
@@ -57,6 +60,8 @@ export interface VerifiedWriteOptions<TResult = UserDetail> {
    * 10003 或结果未知后作废。默认每次提交都验证。
    */
   readonly keepToken?: boolean;
+  /** 这个操作的档位（BR-ID-34）；默认 strict。 */
+  readonly stepUp?: 'none' | 'sudo' | 'strict';
   readonly onSaved: (result: TResult) => void;
   readonly onFailed: (cause: unknown) => void;
 }
@@ -74,6 +79,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
   url,
   method = 'post',
   keepToken = false,
+  stepUp = 'strict',
   onSaved,
   onFailed,
 }: VerifiedWriteOptions<TResult>): VerifiedWrite<TPayload> {
@@ -115,7 +121,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
     if (stateRef.current.phase !== 'idle') return;
     payloadRef.current = payload;
     const kept = tokenRef.current;
-    if (kept !== undefined || waived) {
+    if (kept !== undefined || waived || stepUp !== 'strict') {
       setState({ ...IDLE, phase: 'sending' });
       void send(payload, kept);
       return;
@@ -128,8 +134,11 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
     setState(IDLE);
   };
 
-  const verify = async (code: string): Promise<StepUpResult> => {
-    const request: Schema<'AdminStepUpRequest'> = { tier: stateRef.current.tier, code };
+  const verify = async (
+    code: string,
+    tier: StepUpTier = stateRef.current.tier,
+  ): Promise<StepUpResult> => {
+    const request: Schema<'AdminStepUpRequest'> = { tier, code };
     try {
       const response = await customOf()<Schema<'AdminStepUpResponse'>['data']>({
         url: STEP_UP_URL,
@@ -188,9 +197,9 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
       onSaved(response.data as TResult);
     } catch (cause) {
       if (!alive.current) return;
-      if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // 凭证未被接受：重新验证（不重用旧凭证），验证通过后再发原请求体。
-        ask(true);
+      if (stepUp !== 'none' && cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
+        // 要验证，或凭证未被接受（不重用旧凭证）：验证通过后再发原请求体。
+        ask(stepUpToken !== undefined);
         return;
       }
       if (keepToken && !writeOutcomeUnknown(cause)) tokenRef.current = stepUpToken;

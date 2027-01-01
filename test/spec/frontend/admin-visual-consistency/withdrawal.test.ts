@@ -2,13 +2,15 @@
 import { within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
-  MANUAL,
-  approvedRows,
   assertReplay,
   assertRequest,
-  button,
-  click,
   confirm,
+  retryManual,
+} from '../admin-step-up-tiers/manual-paid.ts';
+import {
+  MANUAL,
+  approvedRows,
+  button,
   dialogs,
   failure,
   field,
@@ -20,13 +22,10 @@ import {
   open,
   paid,
   reply,
-  retry,
   select,
   serverFor,
   settled,
-  stepDialogs,
   unknown,
-  verify,
   writes,
 } from '../admin-withdrawal-manual-paid/helpers.ts';
 
@@ -45,19 +44,14 @@ it(
     const body = await fillRows(modal, rows);
     const original = inputs(modal).map((input) => input.value);
     await confirm(server, modal, true);
-    await verify();
     await settled(server);
     await unknown(modal);
     expect(modal.textContent).toContain('可能已经生效');
     assertRequest(server, body);
 
-    await click(button(modal, '重试'));
-    expect(stepDialogs()).toHaveLength(1);
-    await click(button(stepDialogs()[0]!, '取消'));
-    await unknown(modal);
     expect(inputs(modal).map((input) => input.value)).toEqual(original);
     expect(writes(server)).toHaveLength(1);
-    await retry(server, modal);
+    await retryManual(server, modal);
     // 核对实际发送的字符串和 Idempotency-Key，不能只比较解析后的对象。
     assertReplay(server, body, 2);
 
@@ -75,7 +69,6 @@ it(
 
     await fill(field(modal, '通道流水号'), 'Serial-corrected');
     await confirm(server, modal);
-    await verify();
     await settled(server);
     await notice('已录入 1 张，跳过 0 张', modal);
     const corrected = { ...body.items[0]!, channel_order_id: 'Serial-corrected' };

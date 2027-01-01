@@ -4,6 +4,8 @@ import { afterEach, expect, it } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
+import { SHORT, holdSudo } from '../admin-step-up-tiers/union-requests.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
 import {
   BASE_URL,
   OTP,
@@ -145,14 +147,6 @@ async function openDetail(server: Server) {
   return { marker, main };
 }
 
-async function verifyStep(server: Server): Promise<void> {
-  const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
-  await expect.element(verification, FIRST).toBeVisible();
-  expect(server.writes(), 'no PUT before the step-up').toEqual([]);
-  await verification.getByLabelText('动态码', { exact: true }).fill(OTP);
-  await verification.getByRole('button', { name: '验证并继续' }).click();
-}
-
 it('[AC-F1-07jd-BROWSER#1] 1440 超管看已冻结用户：标题行【解冻】→ 对话框（只填原因）→ 动态码 → 一次 PUT risk-state（unfreeze），标题行变正常并出现【冻结】；只发读、动态码与这一个写', async () => {
   await page.viewport(1440, 1100);
   const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
@@ -171,9 +165,24 @@ it('[AC-F1-07jd-BROWSER#1] 1440 超管看已冻结用户：标题行【解冻】
   expect(dialog.getByRole('radio').elements(), 'no category choice').toEqual([]);
   expect(server.requests('PUT'), 'nothing sent when the dialog opens').toEqual([]);
   await screenshot('admin-user-risk-unfreeze', marker);
-  await page.elementLocator(submitIn(dialog.element())).click();
-
-  await verifyStep(server);
+  const held = holdSudo(server, 'PUT', RISK_PATH, { token: 'stepup-pass-1' });
+  const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
+  try {
+    const submit = dialog.getByRole('button', { name: /^确认解冻$/ });
+    await expect.element(submit, SHORT).toBeVisible();
+    expect(dialog.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
+    await submit.click();
+    await expect.poll(() => server.writes().length, SHORT).toBe(1);
+    held.first();
+    expect(page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ }).elements()).toEqual([]);
+  } finally {
+    held.release();
+  }
+  await expect.element(verification, SHORT).toBeVisible();
+  expect(server.answerOf(held.first())).toBe(10003);
+  await verification.getByLabelText('动态码', { exact: true }).fill(OTP);
+  await verification.getByRole('button', { name: '验证并继续' }).click();
+  await expect.poll(() => server.writes().length, SHORT).toBe(2);
   await expect.element(main.getByRole('button', { name: /^冻\s*结$/ }), FIRST).toBeVisible();
   await expect
     .element(main.getByRole('button', { name: /^解\s*冻$/ }), FIRST)
@@ -183,8 +192,8 @@ it('[AC-F1-07jd-BROWSER#1] 1440 超管看已冻结用户：标题行【解冻】
   await expect.element(page.elementLocator(titleRow()), FIRST).toMatchTextContent(/正常|normal/);
   expect(titleRowState()).toMatch(/正常|normal/);
   expect(titleRowState()).not.toMatch(/已冻结/);
-  expect(server.writes()).toHaveLength(1);
-  const write = server.writes()[0]!;
+  expect(server.writes()).toHaveLength(2);
+  const write = held.replayed();
   expect(write.method).toBe('PUT');
   expect(write.path).toBe(RISK_PATH);
   expect(write.body).toStrictEqual({
@@ -246,9 +255,11 @@ it('[AC-F1-07jd-BROWSER#2] 超管看无风控行的正常用户：【封禁】�
   await dialog.getByRole('textbox', { name: /原因/ }).fill(REASON);
   expect(server.requests('PUT'), 'nothing sent before the submit').toEqual([]);
   await screenshot('admin-user-risk-ban', marker);
+  replyRisk(server);
   await page.elementLocator(submitIn(dialog.element())).click();
 
-  await verifyStep(server);
+  await expect.poll(() => server.writes().length, { timeout: 1500 }).toBe(1);
+  expect(page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ }).elements()).toEqual([]);
   await expect.element(main.getByRole('button', { name: /^解\s*封$/ }), FIRST).toBeVisible();
   await expect.element(page.elementLocator(marker), FIRST).toHaveAttribute('data-pending', '0');
   // The row's buttons hold 解封 only, so 已封禁 can only come from its state tag.
@@ -265,7 +276,8 @@ it('[AC-F1-07jd-BROWSER#2] 超管看无风控行的正常用户：【封禁】�
     reason: REASON,
     expected_row_version: null,
   });
-  expect(write.headers.get('X-Step-Up-Token')).toBe(server.issued[0]);
+  expect(server.verifies()).toEqual([]);
+  expect(write.headers.has('X-Step-Up-Token')).toBe(false);
   expect(write.headers.has('Idempotency-Key')).toBe(false);
   expect(server.strays()).toEqual([]);
 });

@@ -1,6 +1,6 @@
 // 「推广位」页签（F1-10gb；契约 adminListUnionPids 等，CT-24h；BR-ATTR-02）：全量推广位列表（不分页，
 // 顺序同服务端：平台、场景、创建时间）与本地筛选；按状态的入口——pending：修改、启用；active：停用；
-// retired：无。任何行都没有删除。列表只读、不要动态码；每次写都先 totp 动态码，令牌只用一次。
+// retired：无。任何行都没有删除。列表只读、不要动态码；写都先直接提交，服务端回 10003 才验证，令牌只用一次。
 // 联盟账号名与登记 / 修改的账号下拉来自 GET /admin/v1/union/account-options（F1-10gc，CT-24s：
 // union.pid 或 union.account_auth 任一即可），不读 GET /admin/v1/union-accounts。读不到（出错、
 // 10403、断网）时列表显示账号编号，对话框账号下拉为空并提示；该接口仍是 planned 时不请求，对话框

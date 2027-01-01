@@ -12,9 +12,8 @@ import {
   openDetail,
   searchBox,
   settled,
-  startReveal,
-  verify,
 } from './helpers.ts';
+import { askReveal } from '../admin-step-up-tiers/user-reveal.ts';
 
 afterEach(() => {
   cleanup();
@@ -85,14 +84,18 @@ it(
       within(mainElement()).getByRole('button', { name: /^查看(?:完整手机号)?$/ }),
     ).toBeDefined();
     expect(mainElement().textContent).not.toContain(PHONE);
-    const modal = await startReveal();
-    expect(server.requests('POST')).toEqual([]);
-    await verify(modal);
+    const step = await askReveal(server);
+    expect(server.requests('POST')).toEqual([step.first]);
+    await step.confirm();
     await waitFor(() => expect(mainElement().textContent).toContain(PHONE));
     await settled(server);
-    expect(server.requests('POST').map((request) => request.path)).toEqual([VERIFY, REVEAL]);
+    expect(server.requests('POST').map((request) => request.path)).toEqual([
+      REVEAL,
+      VERIFY,
+      REVEAL,
+    ]);
     expect(server.requests('POST', VERIFY)[0]!.body).toEqual({ tier: 'totp', code: '123456' });
-    const request = server.requests('POST', REVEAL)[0]!;
+    const request = server.requests('POST', REVEAL)[1]!;
     expect(request.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
     expect(request.body).toEqual({ field: 'phone', reason: REASON });
     expect(server.requests('GET', LOOKUP)).toEqual([]);

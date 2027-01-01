@@ -4,9 +4,9 @@ import { afterEach, expect, it } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
+import { replyBinding } from '../admin-step-up-tiers/user-replies.ts';
 import {
   BASE_URL,
-  OTP,
   REASON,
   ROW_VERSION,
   UID,
@@ -132,13 +132,11 @@ it('[AC-F1-07jc-BROWSER#1] 1440 超管：联盟授权表有「操作」列，淘
   await dialog.getByRole('textbox', { name: /原因/ }).fill(REASON);
   expect(server.requests('POST'), 'nothing sent when the dialog opens').toEqual([]);
   await screenshot('admin-user-union-disable', marker);
+  replyBinding(server, 'taobao', 'disable');
   await page.elementLocator(submitIn(dialog.element())).click();
 
-  const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
-  await expect.element(verification, FIRST).toBeVisible();
-  expect(server.writes(), 'no disable before the step-up').toEqual([]);
-  await verification.getByLabelText('动态码', { exact: true }).fill(OTP);
-  await verification.getByRole('button', { name: '验证并继续' }).click();
+  await expect.poll(() => server.writes().length, { timeout: 1500 }).toBe(1);
+  expect(page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ }).elements()).toEqual([]);
 
   await expect.element(taobao, FIRST).toMatchTextContent(/已停用|blocked/);
   await expect.element(taobao.getByRole('button', { name: /^恢复/ }), FIRST).toBeVisible();
@@ -147,7 +145,8 @@ it('[AC-F1-07jc-BROWSER#1] 1440 超管：联盟授权表有「操作」列，淘
   const write = server.writes()[0]!;
   expect(write.path).toBe(bindingPath('taobao', 'disable'));
   expect(write.body).toEqual({ reason: REASON, expected_row_version: ROW_VERSION.taobao });
-  expect(write.headers.get('X-Step-Up-Token')).toBe(server.issued[0]);
+  expect(server.verifies()).toEqual([]);
+  expect(write.headers.has('X-Step-Up-Token')).toBe(false);
   expect(write.headers.has('Idempotency-Key')).toBe(false);
   expect(server.strays()).toEqual([]);
 });

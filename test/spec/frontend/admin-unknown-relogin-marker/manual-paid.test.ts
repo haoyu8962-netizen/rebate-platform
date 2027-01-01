@@ -7,27 +7,21 @@
 import { formatFen, parseFen } from '@couli/money';
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { retryManual } from '../admin-step-up-tiers/manual-paid.ts';
+import { enterManualUnknown, expireOnManualRetry } from '../admin-step-up-tiers/unknown-manual.ts';
 import { BASE_URL, LIST } from '../admin-withdrawals/fixtures.ts';
 import {
   GRANTS,
   MANUAL,
   approvedRows,
-  confirm,
   dialogs,
-  failure,
-  fillRows,
   main,
   notice,
-  open,
   paid,
   reply,
-  retry,
   rowsOf,
-  select,
   serverFor,
   settled,
-  unknown,
-  verify,
   writes,
   type Server,
   type Withdrawal,
@@ -41,7 +35,6 @@ import {
   expectBanner,
   expectMarker,
   expectNothingStored,
-  loggedOut,
   moveClock,
   noticeShown,
   readSince,
@@ -81,24 +74,6 @@ async function begin(rows: readonly Withdrawal[]): Promise<{ server: Server; app
   return { server, app };
 }
 
-/**
- * Ticks `rows`, fills the batch, confirms with the dynamic code; the write never reaches the
- * service and its reply is lost: the dialog is in the result-unknown state (frozen F1-08as).
- */
-async function enterUnknown(server: Server, rows: readonly Withdrawal[]): Promise<HTMLElement> {
-  server.once('POST', MANUAL, () => {
-    throw new Error('response lost');
-  });
-  await select(rows);
-  const modal = await open();
-  await fillRows(modal, rows);
-  await confirm(server, modal);
-  await verify();
-  await settled(server);
-  await unknown(modal);
-  return modal;
-}
-
 /** Everything of the submission that must never be kept or shown by this task. */
 function businessOf(server: Server, rows: readonly Withdrawal[]): string[] {
   const first = writes(server)[0]!;
@@ -116,26 +91,18 @@ function businessOf(server: Server, rows: readonly Withdrawal[]): string[] {
   ];
 }
 
-/** 【重试】 with the dynamic code; the write is answered 10001: the login page replaces the page. */
-async function expireOnRetry(server: Server, modal: HTMLElement): Promise<void> {
-  server.once('POST', MANUAL, () => failure(10001, undefined));
-  await retry(server, modal);
-  await waitFor(() => expect(loggedOut()).toBe(true));
-  expect(dialogs()).toEqual([]);
-}
-
 it(
   '[AC-F1-08at-MANUAL#1] 批量手动打款：结果未知时只存一项标记，整个值等于 {page: withdrawals, unknown: true, at: 发生时刻}（不含单号、金额、流水号、用户、幂等键、请求体）；【重试】收到 10001 走全局重新登录后标记仍在；同一账号重新登录回到提现审核页，页面顶部提示「有一笔提交结果未知，请先到列表核对」并显示发生时刻 2026-11-18 12:00:00（不是重新登录时刻）、提示条只有一个【关闭】按钮且无无角色的点击 / 按键处理；不自动重试（不再发写）、不恢复对话框；按【关闭】后提示消失、存储清掉，再刷新不再出现',
   { timeout: 240_000 },
   async () => {
     const rows = approvedRows(2);
     const { server, app } = await begin(rows);
-    const modal = await enterUnknown(server, rows);
+    const modal = await enterManualUnknown(server, rows);
     const business = businessOf(server, rows);
     expectMarker(PAGE, business);
 
     moveClock(LATER);
-    await expireOnRetry(server, modal);
+    await expireOnManualRetry(server, modal);
     expectMarker(PAGE, business);
     const sent = writes(server).length;
     expect(sent).toBe(2);
@@ -169,11 +136,11 @@ it(
   async () => {
     const rows = approvedRows(2);
     const { server, app } = await begin(rows);
-    const modal = await enterUnknown(server, rows);
+    const modal = await enterManualUnknown(server, rows);
     expectMarker(PAGE, businessOf(server, rows));
 
     server.once('POST', MANUAL, () => reply(server, paid(rows)));
-    await retry(server, modal);
+    await retryManual(server, modal);
     await notice('已录入 2 张，跳过 0 张', modal);
     await settled(server);
     await waitFor(() => expectNothingStored());
@@ -196,11 +163,11 @@ it(
   async () => {
     const rows = approvedRows(2);
     const { server, app } = await begin(rows);
-    const modal = await enterUnknown(server, rows);
+    const modal = await enterManualUnknown(server, rows);
     expectMarker(PAGE, businessOf(server, rows));
 
     moveClock(LATER);
-    await expireOnRetry(server, modal);
+    await expireOnManualRetry(server, modal);
     const since = server.log.length;
     await app.loginWith(SECOND);
     expect(app.current()).toBe(SECOND);

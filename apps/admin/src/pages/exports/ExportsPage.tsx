@@ -4,8 +4,8 @@
 // silently every POLL_MS (same page, same filters; a failed reread keeps the rows). Rows never carry a link: 【下载】 (done and
 // not yet past expires_at) asks GET …/{id}/download for a freshly signed link on every click and
 // opens it (never cached, the file is never fetched here); 【重试】 (failed only) sends POST
-// …/{id}/retry, for an unmasked task after a new reason and a totp step-up. 30417 means the task
-// moved on meanwhile: the current status is told and the list read again. Without the `export`
+// …/{id}/retry, for an unmasked task after a new reason, verified only when the server answers
+// 10003. 30417 means the task moved on meanwhile: the current status is told and the list read again. Without the `export`
 // point the page says so and sends nothing. The status tab, the applied conditions and the page
 // live in the address (后台体验 X-1), so the browser's back button and a reload bring them back.
 import type { Schema } from '@couli/contracts-ts';
@@ -31,7 +31,11 @@ import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/li
 import { PageHeader } from '../../components/page-header/index.ts';
 import { StatusTabs } from '../../components/status-tabs/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
-import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  AccountStepUpModal,
+  type StepUpResult,
+  type StepUpTier,
+} from '../../components/step-up/index.ts';
 import {
   COL,
   ROW_ACTION,
@@ -144,10 +148,10 @@ const SYSTEM_CLOCK: ExportsClock = { now: () => Date.now() };
 /** setTimeout keeps a 32-bit delay; a later expiry is checked again after this long. */
 const MAX_TIMER_MS = 2_147_483_647;
 
-/** Unmasked retry under way: reason first, then the totp step-up, then one POST. */
+/** Unmasked retry (BR-ID-34 sudo): a reason, one POST; on a 10003 the step-up, then it again. */
 type RetryFlow =
   | { readonly phase: 'idle' }
-  | { readonly phase: 'reason'; readonly id: string }
+  | { readonly phase: 'reason'; readonly id: string; readonly reason: string }
   | {
       readonly phase: 'verify';
       readonly id: string;
@@ -454,6 +458,9 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     }
   };
 
+  /** Reasons typed for retries that must be verified but could not ask (another dialog was open). */
+  const keptReasons = useRef<Readonly<Record<string, string>>>({});
+
   const sendRetry = async (id: string, reason?: string, stepUpToken?: string) => {
     const payload: Schema<'AdminExportRetryRequest'> = reason === undefined ? {} : { reason };
     try {
@@ -478,18 +485,16 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     } catch (cause) {
       if (!alive.current) return;
       let text: string = t.retryFailed;
-      if (
-        stepUpToken !== undefined &&
-        reason !== undefined &&
-        cause instanceof AdminApiError &&
-        cause.code === 10003
-      ) {
+      // Only an unmasked retry is ever verified; a masked one takes a 10003 as a plain failure.
+      if (reason !== undefined && cause instanceof AdminApiError && cause.code === 10003) {
         if (flowRef.current.phase === 'idle') {
-          // The token was not accepted: verify again (never resend the old token).
-          setFlow({ phase: 'verify', id, reason, again: true });
+          // Verify (never resend a refused token), then send the same request again.
+          setFlow({ phase: 'verify', id, reason, again: stepUpToken !== undefined });
           return;
         }
-        // Another task's dialog is open meanwhile: it is left alone; this retry starts over.
+        // Another task's dialog is open meanwhile: it is left alone; this retry starts over, with
+        // the reason still filled in.
+        keptReasons.current = { ...keptReasons.current, [id]: reason };
         text = t.retryVerifyAgain;
       } else {
         endFlowOf(id);
@@ -503,7 +508,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       }
       setError(text);
     } finally {
-      // The row stays busy only while its own dialog is open (verify again).
+      // The row stays busy only while its own dialog is open (verify).
       if (!flowOwnedBy(id)) release(id);
     }
   };
@@ -515,7 +520,9 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       void sendRetry(row.id);
       return;
     }
-    setFlow({ phase: 'reason', id: row.id });
+    const reason = keptReasons.current[row.id] ?? '';
+    keptReasons.current = { ...keptReasons.current, [row.id]: '' };
+    setFlow({ phase: 'reason', id: row.id, reason });
   };
 
   const cancelFlow = () => {
@@ -525,8 +532,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     release(current.id);
   };
 
-  const verifyCode = async (code: string): Promise<StepUpResult> => {
-    const request: Schema<'AdminStepUpRequest'> = { tier: 'totp', code };
+  const verifyCode = async (code: string, tier: StepUpTier): Promise<StepUpResult> => {
+    const request: Schema<'AdminStepUpRequest'> = { tier, code };
     try {
       const response = await customOf()<Schema<'AdminStepUpResponse'>['data']>({
         url: STEP_UP_URL,
@@ -543,12 +550,18 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     }
   };
 
+  /** Back to the reason, still filled in; nothing is sent again. */
+  const cancelVerify = () => {
+    const current = flowRef.current;
+    if (current.phase === 'verify')
+      setFlow({ phase: 'reason', id: current.id, reason: current.reason });
+  };
+
   const onVerified = (stepUpToken: string) => {
     const current = flowRef.current;
     if (current.phase !== 'verify') return;
     // Leaves the dialog; the row stays busy until the answer.
-    flowRef.current = { phase: 'idle' };
-    setFlowState(IDLE);
+    setFlow(IDLE);
     void sendRetry(current.id, current.reason, stepUpToken);
   };
 
@@ -765,17 +778,19 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       </Card>
       {flow.phase === 'reason' ? (
         <ReasonModal
+          initialReason={flow.reason}
           onCancel={cancelFlow}
           onConfirm={(reason) => {
             const current = flowRef.current;
             if (current.phase !== 'reason') return;
-            setFlow({ phase: 'verify', id: current.id, reason, again: false });
+            // Leaves the dialog; the row stays busy until the answer.
+            setFlow(IDLE);
+            void sendRetry(current.id, reason);
           }}
         />
       ) : null}
-      <StepUpModal
+      <AccountStepUpModal
         open={flow.phase === 'verify'}
-        tier="totp"
         operation={t.reason.operation}
         details={
           flow.phase === 'verify'
@@ -783,9 +798,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
             : []
         }
         onSubmit={verifyCode}
-        onClose={cancelFlow}
+        onClose={cancelVerify}
         onVerified={onVerified}
-        confirmed={flow.phase === 'verify' && !flow.again}
       />
     </Flex>
   );

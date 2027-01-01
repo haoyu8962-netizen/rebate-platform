@@ -8,15 +8,18 @@
 import { cleanup, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
+  assertReplay,
+  assertRequest,
+  confirm,
+  retryManual,
+} from '../admin-step-up-tiers/manual-paid.ts';
+import {
   INVALID,
   MANUAL,
   approvedRows,
-  assertReplay,
-  assertRequest,
   button,
   buttons,
   click,
-  confirm,
   dateInputValue,
   dialogs,
   disabled,
@@ -31,7 +34,6 @@ import {
   open,
   paid,
   reply,
-  retry,
   rowOf,
   select,
   serverFor,
@@ -39,7 +41,6 @@ import {
   settled,
   stepDialogs,
   unknown,
-  verify,
   writes,
   type Payload,
   type Server,
@@ -220,15 +221,14 @@ it(
     const body = await fillRows(modal, rows);
     const original = inputs(modal).map((input) => input.value);
     await confirm(server, modal);
-    await verify();
     await settled(server);
     await unknown(modal);
     assertRequest(server, body);
 
-    await retry(server, modal);
+    await retryManual(server, modal);
     await refusedYetUnknown(server, modal, FORBIDDEN, body, 2, original);
 
-    await retry(server, modal);
+    await retryManual(server, modal);
     await refusedYetUnknown(server, modal, FORBIDDEN, body, 3, original);
 
     const reads = server.reads().length;
@@ -260,16 +260,15 @@ it(
     const body = await fillRows(modal, rows);
     const original = inputs(modal).map((input) => input.value);
     await confirm(server, modal);
-    await verify();
     await settled(server);
     await unknown(modal);
     assertRequest(server, body);
 
-    await retry(server, modal);
+    await retryManual(server, modal);
     await refusedYetUnknown(server, modal, FORBIDDEN, body, 2, original);
 
     // Control (照现状, D10-2060 ②): 20001 after the unknown state unlocks; the next one is new.
-    await retry(server, modal);
+    await retryManual(server, modal);
     assertReplay(server, body, 3);
     await refusedAndUnlocked(server, modal, ITEMS_INVALID, 2);
     expect(writes(server)).toHaveLength(3);
@@ -280,7 +279,6 @@ it(
       ),
     };
     await confirm(server, modal);
-    await verify();
     await notice('已录入 2 张，跳过 0 张', modal);
     await settled(server);
     assertRequest(server, corrected, 4);
@@ -300,12 +298,10 @@ it(
     const dialog = await open();
     const sent = await fillRows(dialog, fresh);
     await confirm(other, dialog);
-    await verify();
     await settled(other);
     assertRequest(other, sent);
     await refusedAndUnlocked(other, dialog, FORBIDDEN, 1);
     await confirm(other, dialog);
-    await verify();
     await notice('已录入 1 张，跳过 0 张', dialog);
     await settled(other);
     assertRequest(other, sent, 2);
@@ -331,24 +327,24 @@ it(
     const body = await fillRows(modal, rows);
     const original = inputs(modal).map((input) => input.value);
     await confirm(server, modal);
-    await verify();
     await settled(server);
     await unknown(modal);
 
-    await retry(server, modal);
-    await waitFor(() => expect(stepDialogs()).toHaveLength(1));
-    await notice('动态码凭证已失效，请重新输入动态码');
+    await retryManual(server, modal);
+    expect(stepDialogs()).toEqual([]);
+    await unknown(modal);
+    expect(inputs(modal).map((input) => input.value)).toEqual(original);
     assertReplay(server, body, 2);
     expect(inputs(modal).map((input) => disabled(input))).toEqual(original.map(() => true));
     await settle();
     expect(writes(server)).toHaveLength(2);
 
-    await verify();
-    await waitFor(() => expect(writes(server)).toHaveLength(3));
+    await retryManual(server, modal);
+    expect(writes(server)).toHaveLength(3);
     await settled(server);
     await refusedYetUnknown(server, modal, FORBIDDEN, body, 3, original);
 
-    await retry(server, modal);
+    await retryManual(server, modal);
     assertReplay(server, body, 4);
     await notice('已录入 2 张，跳过 0 张', modal);
     for (const row of rows) await notice('已录入', rowOf(modal, row.out_biz_no));

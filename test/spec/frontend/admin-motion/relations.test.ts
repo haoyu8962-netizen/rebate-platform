@@ -10,6 +10,7 @@ import {
   InviterChangeDialog,
   LevelChangeDialog,
 } from '../../../../apps/admin/src/pages/users/relations.ts';
+import { replyChange, saveChange } from '../admin-step-up-tiers/user-relations.ts';
 import { errorText } from '../admin-user-relations/relations-contract.ts';
 import {
   INVITER,
@@ -31,9 +32,6 @@ import {
   reasonInput,
   settled,
   show,
-  startVerification,
-  submitChange,
-  verify,
 } from '../admin-user-relations/relations-helpers.ts';
 
 afterEach(() => {
@@ -132,7 +130,8 @@ it(
     const { server } = await show();
     const { trigger, modal } = await openChange('inviter');
     await fillChange('inviter', modal);
-    await verify(await startVerification(modal), true);
+    replyChange(server, INVITER);
+    await saveChange(server, modal, INVITER, { twice: true });
     await waitFor(() => expect(card('上级与直推').textContent).toContain(NEW_PARENT));
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
     await waitFor(() => expect(mounted(InviterChangeDialog), 'unmounted after saving').toBe(0));
@@ -149,7 +148,8 @@ it(
     const { server } = await show();
     const { trigger, modal } = await openChange('level');
     await fillChange('level', modal);
-    await verify(await startVerification(modal), true);
+    replyChange(server, LEVEL);
+    await saveChange(server, modal, LEVEL, { twice: true });
     await waitFor(() => expect(card('基本信息').textContent).toContain('L3'));
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
     await waitFor(() => expect(mounted(LevelChangeDialog), 'unmounted after saving').toBe(0));
@@ -168,7 +168,7 @@ it(
     await show(server);
     const { trigger, modal } = await openChange('inviter');
     await fillChange('inviter', modal);
-    await submitChange(modal);
+    await saveChange(server, modal, INVITER);
     const explanation = await dialog('改上级');
     await waitFor(() => expect(explanation.textContent).toContain(errorText(30409)));
     await close(explanation);

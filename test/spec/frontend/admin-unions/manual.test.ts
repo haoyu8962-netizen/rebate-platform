@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { askSudo, submitSudo } from '../admin-step-up-tiers/union-submit.ts';
 import { CREDENTIAL, NEW_EXPIRY, SECRET, createServer, failure } from './fixtures.ts';
 import {
   FLOW_TIMEOUT,
@@ -13,8 +14,6 @@ import {
   mount,
   openManual,
   row,
-  stepUp,
-  verify,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -37,28 +36,31 @@ it(
     const form = await openManual();
     expect(credential(form).type).toBe('password');
     await fill(credential(form), SECRET);
-    const modal = await stepUp(form);
-    expect(server.requests('PUT')).toEqual([]);
+    const step = await askSudo(server, form, 'PUT', CREDENTIAL);
+    expect(server.requests('PUT')).toHaveLength(1);
     expect(document.body.textContent).not.toContain(SECRET);
-    await verify(modal);
+    await step.confirm();
     await waitFor(() => expect(row('测试手工账号').textContent).toMatch(/2027[-/]0?4[-/]0?4/));
     expect(row('测试手工账号').textContent).toContain('估算');
-    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1);
-    expect(server.requests('PUT', CREDENTIAL)[0]!.body).toEqual({ credential: SECRET });
-    assertWrite(server.requests('PUT', CREDENTIAL)[0]!);
+    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2);
+    expect(server.requests('PUT', CREDENTIAL)[1]!.body).toEqual({ credential: SECRET });
+    assertWrite(server.requests('PUT', CREDENTIAL)[1]!);
     assertVerified(server);
     noSecret();
     const reopened = await openManual();
     expect(credential(reopened).value).toBe('');
     await fill(credential(reopened), SECRET);
-    const second = await stepUp(reopened);
-    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1);
+    const second = await askSudo(server, reopened, 'PUT', CREDENTIAL, {
+      submitted: 2,
+      verified: 1,
+    });
+    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(3);
     assertVerified(server);
-    await verify(second);
-    await waitFor(() => expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2));
+    await second.confirm();
+    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(4);
     assertVerified(server, 2);
-    expect(server.requests('PUT', CREDENTIAL)[1]!.body).toEqual({ credential: SECRET });
-    assertWrite(server.requests('PUT', CREDENTIAL)[1]!, 'test-totp-2');
+    expect(server.requests('PUT', CREDENTIAL)[3]!.body).toEqual({ credential: SECRET });
+    assertWrite(server.requests('PUT', CREDENTIAL)[3]!, 'test-totp-2');
     await waitFor(noSecret);
   },
   FLOW_TIMEOUT,
@@ -80,9 +82,9 @@ it(
       fireEvent.blur(expiry);
     });
     await fill(within(form).getByLabelText(/原因|操作说明/), '手工更新凭据');
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1));
-    const body = server.requests('PUT', CREDENTIAL)[0]!.body as Record<string, string>;
+    await submitSudo(server, form, 'PUT', CREDENTIAL);
+    await waitFor(() => expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2));
+    const body = server.requests('PUT', CREDENTIAL)[1]!.body as Record<string, string>;
     expect(Object.keys(body).sort()).toEqual(['credential', 'expires_at', 'reason']);
     expect(body['credential']).toBe(SECRET);
     expect(body['reason']).toBe('手工更新凭据');
@@ -98,12 +100,13 @@ it.each(['credential', 'expires_at', 'reason'] as const)(
   '[AC-F1-10ga-MANUAL#3] 20001 fields=%s 在对应输入旁显示提示，提交后的凭据清空',
   async (field) => {
     const server = createServer();
-    server.once('PUT', CREDENTIAL, () => failure(20001, { fields: [field] }));
     await mount(server);
     const form = await openManual();
     await fill(credential(form), SECRET);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1));
+    const step = await askSudo(server, form, 'PUT', CREDENTIAL);
+    server.once('PUT', CREDENTIAL, () => failure(20001, { fields: [field] }));
+    await step.confirm();
+    await waitFor(() => expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2));
     const label =
       field === 'credential'
         ? /^(?:新)?凭据$/

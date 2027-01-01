@@ -13,10 +13,10 @@ export function useStepUpWaived(): boolean {
  * The signed-in account's own verification phone, masked (/me/permissions `verify_phone_masked`);
  * null when none is registered or it is not known: the SMS method is then not offered.
  */
-export const StepUpPhoneContext = createContext<string | null>(null);
+export const PhoneContext = createContext<string | null>(null);
 
 export function useStepUpPhone(): string | null {
-  return useContext(StepUpPhoneContext);
+  return useContext(PhoneContext);
 }
 
 /** The signed-in account has no authenticator bound (/me/permissions `totp_unbound`). */

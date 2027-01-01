@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { saveManualCredential } from '../admin-step-up-tiers/union-refreshable.ts';
 import { CREDENTIAL, LIST, PHONES, SECRET } from '../admin-unions/fixtures.ts';
 import { FLOW_TIMEOUT, loaded, main, mount, settle } from '../admin-unions/helpers.ts';
 import {
@@ -12,7 +13,6 @@ import {
   REFRESH_TOKEN,
   accountCell,
   listServer,
-  saveManualCredential,
 } from './kit.ts';
 
 afterEach(() => {
@@ -68,7 +68,7 @@ it(
   async () => {
     const { before, server } = await saveManualCredential({ auth_refreshable: null });
 
-    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1);
+    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2);
     expect(server.requests('GET', LIST)).toHaveLength(1);
     expect(document.body.textContent).not.toContain(SECRET);
     expect(before).toBe('能');
@@ -82,7 +82,7 @@ it(
   async () => {
     const { before, server } = await saveManualCredential({});
 
-    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(1);
+    expect(server.requests('PUT', CREDENTIAL)).toHaveLength(2);
     expect(server.requests('GET', LIST)).toHaveLength(1);
     expect(document.body.textContent).not.toContain(SECRET);
     expect(before).toBe('能');

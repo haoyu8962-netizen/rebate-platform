@@ -100,12 +100,10 @@ export const usersTexts = {
     reasonInvalid: '请填写查看原因（1–200 字）',
     note: '完整号码只在本页显示，离开后需重新查看',
     cancel: '取消',
-    submit: '验证并查看',
-    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
-    submitWaived: '确认查看',
+    submit: '确认查看',
     operation: '查看完整手机号',
     stepUpDetail: (uid: string): string => `用户 ${uid}`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
     revealed: '完整号码',
     forbidden: '当前账号没有查看完整手机号的权限。',
     /** 断网、超时或 5xx：不知道有没有查看成功，也可能已记日志。 */
@@ -128,9 +126,6 @@ export const usersTexts = {
     changeInviter: '改上级',
     viewInvitees: '查看直推名单',
     changeLevel: '调等级',
-    /** 二次验证对话框里的对象行。 */
-    stepUpUser: (uid: string): string => `用户 ${uid}`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
     reasonLabel: '原因',
     reasonPlaceholder: '如：用户在企业微信提交申请，已核实',
     reasonExtra: '必填，不超过 200 字',
@@ -138,8 +133,7 @@ export const usersTexts = {
     reasonTooLong: (max: number): string => `原因不能超过 ${max} 字`,
     cancel: '取消',
     close: '关闭',
-    submit: '验证并保存',
-    submitWaived: '确认保存',
+    submit: '保存',
     /** 断网、超时或 5xx：这次写可能已经生效。 */
     unknown: '网络中断或服务异常，结果未知，操作可能已经生效，请刷新核对后再操作。',
     forbidden: '当前账号没有这项操作的权限，保存失败。',
@@ -159,7 +153,6 @@ export const usersTexts = {
       empty: '请选择新等级',
       /** 20001 [level]：契约原文后补一句本页能给的说明。 */
       invalid: (contractText: string): string => `${contractText}：不能调到当前等级或已停用的等级`,
-      change: (from: string, to: string): string => `等级 ${from} → ${to}`,
       note: '只影响之后付款的订单，已生成的分佣不变',
     },
     inviter: {
@@ -170,8 +163,6 @@ export const usersTexts = {
       placeholder: '输入新上级的 UID',
       empty: '请填写新上级的 UID',
       malformed: 'UID 格式不正确，请核对后再填',
-      change: (from: string, to: string): string => `上级 ${from} → ${to}`,
-      removed: '无上级',
       note: '成功后用户不能再自助绑定上级，已生成的分佣不变',
       removeNote: '解绑后用户没有上级，也不能再自助绑定，已生成的分佣不变',
       lockedTitle: (contractText: string): string => `不能改上级：${contractText}`,
@@ -279,14 +270,10 @@ export const usersTexts = {
       disable: '确认停用',
       enable: '确认恢复',
     },
-    /** 二次验证对话框里的「本次操作」。 */
-    operations: {
-      reset: '重置授权',
-      disable: '停用返利',
-      enable: '恢复返利',
-    },
+    /** 二次验证对话框里的「本次操作」（只有重置授权要验证）。 */
+    stepUpOperation: '重置授权',
     stepUpTarget: (uid: string, platform: string): string => `用户 ${uid} · ${platform}`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
     consequences: {
       reset: (platform: string): string =>
         `重置后立即解除${platform}授权，当前绑定释放；冷却期内用户不能重新授权，冷却期满后用户下次购买需重新授权。`,
@@ -334,7 +321,7 @@ export const usersTexts = {
       ban: '确认封禁',
       unban: '确认解封',
     },
-    /** 对话框标题，也是二次验证对话框里的「本次操作」。 */
+    /** 对话框标题；解冻的也是二次验证对话框里的「本次操作」。 */
     operations: {
       freeze: '冻结用户',
       unfreeze: '解冻用户',
@@ -342,7 +329,7 @@ export const usersTexts = {
       unban: '解封用户',
     },
     stepUpTarget: (uid: string): string => `用户 ${uid}`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
     summary: {
       nickname: '昵称',
       uid: 'UID',
@@ -559,10 +546,9 @@ export const usersTexts = {
     reasonRefused: '原因不符合要求：必填，不超过 200 字',
     cancel: '取消',
     submit: '确认导出',
-    submitVerified: '验证并导出',
     stepUpOperation: '导出完整手机号',
     stepUpScope: (risk: string): string => `导出范围：风控状态 ${risk}`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
     created: '导出任务已创建，可在【导出记录】查看进度与下载。',
     forbidden: '当前账号没有导出权限，未创建导出任务。',
     filtersInvalid: '筛选条件有误，未创建导出任务，请调整筛选后再试。',

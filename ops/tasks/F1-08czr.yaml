@@ -1,0 +1,1327 @@
+id: F1-08czr
+repo: rebate-platform
+title: '后台原有的二次验证弹窗按 BR-ID-34 三档与本人已开启的方式收口（FU-ADMIN-STEPUP-UI-TIERS）'
+type: impl
+# 接 F1-08czm（ops/approvals.yaml 第 313 条：先合开关，旧弹窗另开任务改）。89 条冻结用例的改法负责人 2026-12-30 同意。
+# ① 推广位启用（sudo）：点【启用】直接提交，服务端回 10003 才弹验证，通过后原样重发（含截图）。登记、修改、停用见 ⑤。
+# ② 手动打款补录（none，批量与详情页单笔）：【确认录入】与【重试】直接提交，不弹码、不带凭证；录入框里的确认内容、幂等键、结果不明时的锁定不变。
+#    万一收到 10003：显示失败、不自动重发；此前结果不明的仍按结果不明锁住。同文件的执行打款（strict）不动。
+# ③ 调等级、改上级、冻结、封禁、解封、停用与恢复返利（none）：原对话框确认后直接提交，不弹码。
+#    导出完整手机号、解冻、重置授权（sudo）仍验证，补上短信方式，用共用弹窗 AccountStepUpModal。
+# ④ 本单页面上的账号方式：没绑定验证器（totp_unbound）且登记了验证手机号时只用短信，弹窗打开即发码，60 秒内或限频期内重开不再发；只绑定验证器的账号表现不变。
+# ⑤ 负责人 2026-12-30「这次一起改」：推广位登记、修改、停用、重新授权、凭据录入，用户页查看与导出完整手机号、解冻、重置授权（sudo）先提交，服务端回 10003 才验证；
+#    动态码和短信都开着的账号当次任选。第二批 379 条冻结用例的改法负责人 2026-12-31 同意，一个任务最多登记 300 条，其余页面另分两个任务（对账月结支付打款订单；开关配置消息风控版本），
+#    负责人 2026-12-31 同意把它们的改动与新用例全部移出本单：那些页面与执行打款、审核、水位、自动到账设置在本单里与主干相同。
+# 不做：不改 BR-ID-34、服务端、契约、数据库，不给任何操作新增验证，不放宽执行打款、调账等 strict 操作。
+refs: [BR-ID-34]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+deps: [F1-08czm]
+paths:
+  - 'apps/admin/src/components/step-up/**'
+  - 'apps/admin/src/pages/{exports,unions,users,withdrawals}/**'
+  - 'apps/admin/src/pages/waived-confirm.test.tsx'
+  - 'apps/admin/src/texts/{exports,step-up,unions,users,withdrawals}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-step-up-tiers/**' # 新目录
+  - 'test/spec/frontend/admin-union-pids/activate.test.ts'
+  - 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+  - 'test/spec/frontend/admin-union-pids/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/flow.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid-retry.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/detail-payout.test.ts'
+  - 'test/spec/frontend/admin-unknown-relogin-marker/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-unknown-retry-refusal/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-visual-consistency/withdrawal.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+  - 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+  - 'test/spec/frontend/admin-user-relations/level.test.ts'
+  - 'test/spec/frontend/admin-motion/relations.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+  - 'test/spec/frontend/admin-note-length/unions.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/exports.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+  - 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+  - 'test/spec/frontend/admin-union-pids/edit.test.ts'
+  - 'test/spec/frontend/admin-union-pids/list.test.ts'
+  - 'test/spec/frontend/admin-union-pids/register.test.ts'
+  - 'test/spec/frontend/admin-union-pids/retire.test.ts'
+  - 'test/spec/frontend/admin-unions/manual.test.ts'
+  - 'test/spec/frontend/admin-unions/oauth.test.ts'
+  - 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-unions/phones.test.ts'
+  - 'test/spec/frontend/admin-unions/step-up.test.ts'
+  - 'test/spec/frontend/admin-user-relations/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+  - 'test/spec/frontend/admin-users/permission.test.ts'
+  - 'test/spec/frontend/admin-users/reveal.test.ts'
+protected_paths: # 用例改动见 modify_existing；块外只有导入与本文件局部函数的增减
+  - 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+  - 'test/spec/frontend/admin-motion/relations.test.ts'
+  - 'test/spec/frontend/admin-note-length/unions.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/exports.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+  - 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+  - 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+  - 'test/spec/frontend/admin-union-pids/activate.test.ts'
+  - 'test/spec/frontend/admin-union-pids/edit.test.ts'
+  - 'test/spec/frontend/admin-union-pids/list.test.ts'
+  - 'test/spec/frontend/admin-union-pids/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-union-pids/register.test.ts'
+  - 'test/spec/frontend/admin-union-pids/retire.test.ts'
+  - 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+  - 'test/spec/frontend/admin-unions/manual.test.ts'
+  - 'test/spec/frontend/admin-unions/oauth.test.ts'
+  - 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-unions/phones.test.ts'
+  - 'test/spec/frontend/admin-unions/step-up.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/detail-payout.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid-retry.test.ts'
+  - 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-unknown-relogin-marker/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-unknown-retry-refusal/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+  - 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+  - 'test/spec/frontend/admin-user-relations/level.test.ts'
+  - 'test/spec/frontend/admin-user-relations/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+  - 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+  - 'test/spec/frontend/admin-users/permission.test.ts'
+  - 'test/spec/frontend/admin-users/reveal.test.ts'
+  - 'test/spec/frontend/admin-visual-consistency/withdrawal.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/flow.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+  - 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#1] 启用：填花卷云忽略确认时间、上传截图与原因，动态码后 multipart 提交，行变为启用中'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#2] JPEG 截图、不填原因：只发三个 part'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#6] 服务端 20001 fields 列出缺项：在确认时间与截图旁提示，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#7] 30155：提示同平台同场景已有启用中的推广位、请先停用；行仍待确认，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#8] 20902（行已变化）提示刷新并重新读取列表，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#2] 连续两次写各自验证动态码：停用旧的再启用新的，第二次不复用第一次的验证结果'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。 同一用例也在第二批清单第二类：其中 sudo 的写操作改为先提交，服务端回 10003 才验证，验证后原样重发，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/pages.browser.test.ts'
+    test: '[AC-F1-10gb-BROWSER#2] 真实浏览器启用：填确认时间、选截图、动态码后 multipart 提交，行变为启用中'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，时间、截图和原因相同'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、幂等键、只发一次的断言不变。清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/flow.test.ts'
+    test: '[AC-F1-08al-SUBMIT#1] 一次动态码覆盖整批且连点只发一次；在途保持对话框、输入按钮锁定，成功清空勾选重读列表'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/flow.test.ts'
+    test: '[AC-F1-08al-RESULT#1] 部分成功逐行展示 paid 和十一种 skipped 全文，阻断等由服务端判定且不冒称全成'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/flow.test.ts'
+    test: '[AC-F1-08al-RESULT#2] 全部 skipped 不出成功提示；完成后重选同一批使用新幂等标识'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-UNKNOWN#1] 首次已生效但网络断开，原始输入锁定；重验后原键原字节请求重放确定结果'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-UNKNOWN#2] 无法解析的响应也按未知锁定；去列表核对关闭并刷新，不再发写请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-UNKNOWN#3] 网络未知后收到带外壳 40901 或 5xx 仍锁定；再试原键原体，已录入项返回 not_approved 如实展示'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-UNKNOWN#4] 首次即带外壳的在途 40901 或部分失败 5xx 也不能解锁改写或自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-REAUTH#1] 10003 重新动态码且验证前不重发；直接拒绝或未知后重验均沿用原键原体'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/recovery.test.ts'
+    test: '[AC-F1-08al-ERROR#1] 确定的 10403 与 20001 展示全文且不自动重发；首次即拒与首次丢响应后重试收 20001 解锁并换键，首次丢响应后重试收 10403 仍保持结果未知、只放行【重试】【去列表核对】、键不变（F1-08as）'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    test: '[AC-F1-08al-DIALOG#1] 按列表顺序显示单号、收款方式、应付；微信仅标跳过且无输入、不进入请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+    test: '[AC-F1-08al-VALIDATE#2] 流水号去首尾空白、拒绝内部空白与 NUL 和超长；1 与 64 字符原样保留大小写'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+    test: '[AC-F1-08al-VALIDATE#4] 实付时间以注入时钟判断：晚一秒也拒绝，等于现在可提交且请求带时区'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    test: '[AC-F1-08am-ENTRY#5] 银行卡收款的 APPROVED 单（没有转账尝试；银行卡通道开通前只能手动成功）：超管与持 payout.manual_entry 都出可用的【手动成功】；录入三项、动态码后只发一次 POST /admin/v1/withdrawals/batch-manual-paid，items 与支付宝单同形 [{withdrawal_id, channel_order_id, paid_at, paid_fen: net_fen}]，显示「已录入」'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    test: '[AC-F1-08am-MANUAL#3] 填对三项 →【确认录入】→ 动态码（双击也只发一次）→ 只发一次 POST /admin/v1/withdrawals/batch-manual-paid，items 恰为这一张（流水号去首尾空白、实付时间、实付金额 = net_fen），带 X-Step-Up-Token 与 Idempotency-Key；显示「已录入」，结果态控件只剩关闭类、三项锁定保留原文；详情重读为线下打款成功、两个入口消失，不发执行打款'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    test: '[AC-F1-08am-MANUAL#4] 服务端逐单跳过（会员有提现阻断、存在未定的转账尝试、流水号已被他单使用）：如实显示跳过原因，单据仍已通过待打款、不显示线下打款成功；该单已先被执行打款（not_approved，先提交的生效）：显示「提现单不再是待执行状态，本次未录入」、不显示线下打款成功，随后重读详情显示打款中、两个入口都不再出现；每次只发一次'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    test: '[AC-F1-08am-MANUAL#5] 提交收到 10003：重新动态码、验证前不重发，验证后原 Idempotency-Key 与逐字节相同的请求体再发并显示「已录入」；对照：另一次首次提交即收 10403 提示「无权限执行此操作（需要 payout.manual_entry 权限点）」、不进入结果未知、输入解锁可改，改流水号后再提交换新键'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#4] 【手动成功】首次提交已生效但连接断开：结果未知、三项锁定保留原文、只剩【重试】与去核对、不自动重发；【重试】原键原体只再发一次，拿到同键回放的逐单成功后显示「已录入」'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#5] 【手动成功】首次提交收到无法解析的响应或带统一外壳的 5xx：结果未知、三项锁定、不自动重发；去核对关闭对话框并重新读取、不再发写请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#6] 【手动成功】结果未知后：【重试】收到普通 10003 照旧重新动态码、验证前不重发、验证后原键原体；收到 10403 显示其原文仍是结果未知；收到 10003 verify_phone_missing 仍是结果未知、不弹验证；收到 20001 解锁、输入可改，改流水号后再提交换新键并显示「已录入」'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid.test.ts'
+    test: '[AC-F1-08atb-MANUAL#1] 批量手动打款 A 提交在途时离页，返回关闭旧提示后 A 断网；另一张单 B 录入成功后仍保留 A 的结果未知标记'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid-retry.test.ts'
+    test: '[AC-F1-08atb-MANUAL-RETRY#1] 批量手动打款结果未知后重试，在途时离页，收到成功即清标记，重新登录无提示'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid-retry.test.ts'
+    test: '[AC-F1-08atb-MANUAL-RETRY#2] 批量手动打款重试在途时离页，回来关闭旧提示后收到 10001，重新登录显示该笔及会话失效时刻'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/manual-paid-retry.test.ts'
+    test: '[AC-F1-08atb-MANUAL-RETRY#3] 批量手动打款结果未知后重试，在途时离页，收到确定拒绝即清标记，重新登录无提示'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/detail-payout.test.ts'
+    test: '[AC-F1-08atb-DETAIL#2] 详情页手动成功在途时离页，返回提现审核关闭旧提示后断网，重新登录显示该笔及断网时刻'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-relogin-marker/manual-paid.test.ts'
+    test: '[AC-F1-08at-MANUAL#1] 批量手动打款：结果未知时只存一项标记，整个值等于 {page: withdrawals, unknown: true, at: 发生时刻}（不含单号、金额、流水号、用户、幂等键、请求体）；【重试】收到 10001 走全局重新登录后标记仍在；同一账号重新登录回到提现审核页，页面顶部提示「有一笔提交结果未知，请先到列表核对」并显示发生时刻 2026-11-18 12:00:00（不是重新登录时刻）、提示条只有一个【关闭】按钮且无无角色的点击 / 按键处理；不自动重试（不再发写）、不恢复对话框；按【关闭】后提示消失、存储清掉，再刷新不再出现'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-relogin-marker/manual-paid.test.ts'
+    test: '[AC-F1-08at-MANUAL#2] 批量手动打款：结果未知（已存标记）后同一会话内【重试】原键原体拿到确定结果「已录入 2 张，跳过 0 张」→ 标记清掉；之后会话过期、同一账号重新登录回到提现审核页，不出现「有一笔提交结果未知，请先到列表核对」'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-relogin-marker/manual-paid.test.ts'
+    test: '[AC-F1-08at-MANUAL#3] 批量手动打款：结果未知（已存标记）后【重试】收到 10001 走全局重新登录；换另一个账号登录（同样的权限，落到提现审核页）看不到「有一笔提交结果未知，请先到列表核对」，也不发任何写'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-retry-refusal/manual-paid.test.ts'
+    test: '[AC-F1-08as-MANUAL#1] 首次已生效但回答丢失 → 结果未知；【重试】动态码后原键原体收到带外壳的 10403 admin_permission_denied：仍提示「上次提交结果未知」并显示「无权限执行此操作（需要 payout.manual_entry 权限点）」、输入锁定、对话框不能关、只剩【重试】【去列表核对】；再【重试】仍是原键原体、再收 10403 仍未知；【去列表核对】关闭并重读列表、不再发写；另开对话框某行实付时间晚于现在或格式不合时控件清单仍等于刚打开时'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-retry-refusal/manual-paid.test.ts'
+    test: '[AC-F1-08as-MANUAL#2] 结果未知后【重试】先收带外壳的 10403：仍是结果未知、只剩【重试】【去列表核对】、键与请求体不变；对照（照现状）：再【重试】原键原体收到带外壳的 20001 data.fields=[items]：提示「提交内容有误，请检查后重试」并解锁（无结果未知提示、无【重试】【去列表核对】、输入可改、【确认录入】可用），改正后再提交换新键、显示「已录入 2 张，跳过 0 张」；对照：另开对话框首次提交即收 10403 照旧解锁，再提交换新键'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unknown-retry-refusal/manual-paid.test.ts'
+    test: '[AC-F1-08as-MANUAL#3] 结果未知后【重试】收到 10003（凭证未被接受，照旧）：重新动态码、验证前不重发，验证后原键原体再发；这次收到带外壳的 10403 仍是结果未知、只剩【重试】【去列表核对】；再【重试】原键原体拿到同键回放的逐单成功才解除：显示「已录入 2 张，跳过 0 张」、可关闭'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-visual-consistency/withdrawal.test.ts'
+    test: '[AC-F1-08czl#2] 提现手动录入结果未知时锁定，取消重验再试仍用原键原文，明确拒绝后可改'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    test: '[AC-F1-08aq-CONTROLS#3] 逐单结果（一张 paid、一张 skipped）显示后只剩只读结果与关闭类按钮，没有可改实付金额的控件'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '手动打款补录是 none：去掉提交与重试前的动态码步骤，请求不带凭证；内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。清单 B 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#2] 改上级经动态码一次提交，详情用返回值刷新并关闭、归还焦点'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#3] 解绑发送 null，恰好原因上限可提交，返回后显示无上级'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#4] 30409 只保留原因说明且不可再次提交，关闭再开仍为说明'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#5] 30401 在新上级输入旁显示契约提示并保留输入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#6] 30403 在新上级输入旁显示契约提示并保留输入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#7] 网络失败使用 message.error，输入保留且不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#8] 5xx 使用 message.error，输入保留且不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#9] 改上级请求在途时禁用按钮，重复点击不重复写入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#10] 动态码失效重新验证后才重发，使用新凭证与原请求体'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#11] 动态码校验未通过不发送改上级请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#12] 取消动态码不改上级，关闭后归还焦点'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#2] 原因超过契约上限禁止提交，恰好上限可以验证并发送'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#3] totp 后只发送一次契约请求，使用返回详情刷新等级、关闭并归还焦点'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#4] 写入在途时禁用提交，重复点击只产生一次写请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#5] 20001 fields level 在选择旁提示并保留等级与原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#6] 10003 凭证失效后重新验证，验证前不重发，重发携带新 token'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#7] 取消动态码不修改等级，关闭对话框回到触发按钮'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#8] 调等级网络异常用 message.error 且保留输入，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#9] 调等级 5xx 用 message.error 且保留输入，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#10] 动态码校验未通过不发送调等级请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    test: '[AC-DSX-51a-RELATIONS#3] 改上级保存成功后对话框卸载，焦点回到触发按钮'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    test: '[AC-DSX-51a-RELATIONS#4] 调等级保存成功后对话框卸载，焦点回到触发按钮'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    test: '[AC-DSX-51a-RELATIONS#5] 30409 说明由父组件保存：对话框关闭卸载后再开仍只给说明'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#2] 拼多多【停用返利】：POST …/pdd/disable 取该行 row_version；成功提示，该行变已停用，入口换成【恢复】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#3] 【恢复】：拼多多恢复后为已授权、只剩【停用返利】；淘宝恢复后为已失效（待用户重新授权）、有【重置授权】【停用返利】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#4] 连续两次操作（先停用再恢复同一行）各弹一次动态码、令牌不同；第二次带上一次之后的新 row_version'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#5] 连点确认与【验证并继续】、请求在途时再点：只弹一次动态码、只验证一次、只发一次写'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    test: '[AC-F1-07jc-DIALOG#4] 原因为空、全空白或超过 200 字：前端拦下并提示，或发出后收 20001 [reason] 在原因旁提示；都不改动授权'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#1] 20902（data.resource=union_binding）：提示状态已变化并刷新详情；不自动重发，再操作时带刷新后的 row_version 并成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#3] 20001 [platform]：给出该平台不支持此操作的提示，不显示成功、授权不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#5] 10403：提示没有权限，不显示成功、授权不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#6] 网络失败：提示失败、不显示成功、不自动重发，授权不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/pages.browser.test.ts'
+    test: '[AC-F1-07jc-BROWSER#1] 1440 超管：联盟授权表有「操作」列，淘宝行【停用返利】→ 确认框（原因）→ 动态码 → 一次 POST …/taobao/disable，该行变已停用并出现【恢复】；只发读、动态码与这一个写'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#1] 无风控行的正常用户【冻结】不定期：确认 → 动态码 → 一次 PUT risk-state，带令牌、无 Idempotency-Key，body 为 freeze + 类别 + 原因 + expected_row_version null（frozen_until 为 null 或不带）；提示冻结成功，标题行变已冻结、按钮换成【解冻】【封禁】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#2] 有风控行的正常用户【冻结】到期：frozen_until 为所选时刻（ISO 带时区），expected_row_version 取详情 risk.row_version；只持 risk.freeze 也能做'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#4] 正常用户【封禁】：body 恰为 {action: ban, reason_category, reason, expected_row_version}（不带 frozen_until）；提示封禁成功，标题行变已封禁、只剩【解封】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#5] 已封禁用户【解封】（只持 risk.ban）：body 恰为 {action: unban, reason, expected_row_version}；提示解封成功，标题行变正常、按钮回到【封禁】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#6] 连续两次操作（先冻结再解冻）各弹一次动态码、令牌不同；第二次带第一次之后的 row_version（无风控行时从 null 到 0）'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。 同一用例也在第二批清单第二类：其中 sudo 的写操作改为先提交，服务端回 10003 才验证，验证后原样重发，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#7] 连点确认与【验证并继续】、请求在途时再点：只弹一次动态码、只验证一次、只发一次 PUT'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#4] 原因为空或超过 200 字：前端拦下并说明规则，或发出后收 20001 [reason] 在原因旁说明规则；全空白原因必须前端拦下、说明规则、不发 PUT；都不改风控状态；恰 200 字可提交，首尾空白去掉后发送'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。 同一用例也在第二批清单第二类：其中 sudo 的写操作改为先提交，服务端回 10003 才验证，验证后原样重发，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#5] 【冻结】【封禁】不选原因类别：前端拦下并提示选择类别，或发出后收 20001 [reason_category] 并提示；风控状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#6] 冻结期限早于现在：前端拦下并提示，或带上该时间发出、收 20001 [frozen_until] 后在期限旁提示；不会改成不定期冻结，风控状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#1] 20902（data.resource=user_risk_state）：提示状态已变化并重拉详情；不自动重发，再操作时带重拉后的 row_version 并成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#2] 详情无风控行时带 null，期间别人已建行（被冻结）→ 20902：重拉后标题行显示已冻结、按钮随之变化，再封禁带 row_version 0 成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#6] 20001 [frozen_until]：在期限旁提示（对话框仍在），不显示成功、状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#7] 10403：提示没有权限，不显示成功、状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#8] 网络失败：提示失败、不显示成功、不自动重发，状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/pages.browser.test.ts'
+    test: '[AC-F1-07jd-BROWSER#2] 超管看无风控行的正常用户：【封禁】→ 选原因类别、填原因 → 动态码 → 一次 PUT（ban，expected_row_version null），标题行变已封禁、只剩【解封】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '该操作是 none：原对话框确认后直接提交，不弹动态码、不带凭证；请求内容与只发一次的断言不变。清单 C 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#1] activate 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '推广位启用是 sudo：改为先提交，服务端回 10003 才验证，验证后原样重发（含截图）；请求内容、只发一次的断言不变。第一批清单 A 组，负责人 2026-12-30 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#15] 未脱敏 users 任务重试先要新原因和 totp，验证完成才发送带 token 的一次重试'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-note-length/unions.test.ts'
+    test: '[AC-F1-08ed-UNIONS#1] 推广位【停用】原因 199 个汉字 + 1 个「𠮷」（前后带空白，去首尾空白后 200 码点）：输入框不按 UTF-16 截断、不报错，【验证并停用】进入动态码；201 码点：在原因旁报错、不进入动态码'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/exports.test.ts'
+    test: '[AC-F1-08czm#60] 重试完整手机号导出免验仍须确认新原因，取消不重试，保留原任务'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#43] 重新授权免验只确认一次，取消不发起，保留账号和原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#44] 录入联盟凭据免验只确认原表单，取消不保存，保留凭据和原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#45] 登记推广位免验只确认原表单，取消不登记，保留账号和场景'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#46] 修改推广位免验取消不写，仍只提交改动项、版本和原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#48] 停用推广位免验只确认一次，取消不写，保留原版本和原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+    test: '[AC-F1-08czm#37] 查看完整手机号免验仍须确认查看原因，取消不调取'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+    test: '[AC-F1-08czm#38] 导出完整手机号免验只确认一次，取消不创建，保留筛选和原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+    test: '[AC-F1-10gd-MANUAL#1] 保存响应的续期字段为 null 时将该行从能更新为未知'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+    test: '[AC-F1-10gd-MANUAL#2] 保存响应缺省续期字段时将该行从能更新为未知'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-FILTER#2] 登记时换平台：账号下拉随之只列新平台的账号，原平台的账号选择被清掉'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-SOURCE#2] 只持 union.pid：所属账号显示名称，登记对话框列出该平台账号并完成登记，请求体同 F1-10gb，全程不读 union-accounts'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-SOURCE#3] 只持 union.pid 修改待确认行：带出原账号名；改到京东时只列京东账号，PATCH 同 F1-10gb'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids-options/pages.browser.test.ts'
+    test: '[AC-F1-10gc-BROWSER#1] 只持 union.pid：真实 /unions 推广位页签显示所属账号名，登记对话框只列淘宝账号并完成登记，不读 union-accounts'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    test: '[AC-F1-10gc-PLANNED#1] adminListUnionAccountOptions 为 planned：推广位页签不请求 account-options 也不读 union-accounts，登记下拉为空并提示「功能开发中」，列表与停用照常，联盟账号页签不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    test: '[AC-F1-10gb-EDIT#1] 修改待确认行：带出原值，PATCH 只发改动的字段、expected_row_version 与原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    test: '[AC-F1-10gb-EDIT#3] 淘宝待确认行改到京东：账号只列京东的，site_id 清为 null 一并发送'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    test: '[AC-F1-10gb-EDIT#4] 20902（行已变化）提示刷新并重新读取列表，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    test: '[AC-F1-10gb-EDIT#5] 修改时 20001 fields=[pid]（同平台 PID 已登记）在 PID 旁提示'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#5] 写入后的刷新读取失败时显示出错，不再显示旧列表'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#1] 淘宝登记：账号只列淘宝的，site_id 必填入体；动态码后 POST，新行为待确认'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#2] 非淘宝登记：账号只列该平台的，site_id 不出现或为空且不入体；不填原因时不带 reason'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#3] 淘宝不填 site_id：在字段旁提示，不要动态码、不发请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#4] 同平台 PID 已登记（20001 fields=[pid]）在 PID 旁提示，不新增行'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#5] 20001 fields=pid_scene 在对应字段旁提示，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#5] 20001 fields=site_id 在对应字段旁提示，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/register.test.ts'
+    test: '[AC-F1-10gb-REG#5] 20001 fields=union_account_id 在对应字段旁提示，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/retire.test.ts'
+    test: '[AC-F1-10gb-RET#1] 停用启用中的行：确认并填原因，动态码后 POST retire（expected_row_version + reason），行变为已停用且再无操作'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/retire.test.ts'
+    test: '[AC-F1-10gb-RET#2] 不填原因时 retire 体只有 expected_row_version'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/retire.test.ts'
+    test: '[AC-F1-10gb-RET#3] 20902（行已变化）提示刷新并重新读取列表，不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#1] edit 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#1] register 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#1] retire 遇 10003（totp）不自动重发；再次输入动态码后用新的验证结果重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-union-pids/step-up.test.ts'
+    test: '[AC-F1-10gb-STEPUP#3] 取消动态码不写入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#1] 密码输入，两次录入各验证动态码后 PUT；省略到期时间由响应更新行并保留估算标记'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#2] 选填到期时间和原因入 PUT 体，响应的精确到期不标估算'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#3] 20001 fields=credential 在对应输入旁显示提示，提交后的凭据清空'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#3] 20001 fields=expires_at 在对应输入旁显示提示，提交后的凭据清空'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#3] 20001 fields=reason 在对应输入旁显示提示，提交后的凭据清空'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#1] 动态码后发起、打开 auth_url、pending 到成功，重读列表刷新到期时间'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#5] 取消动态码后不发起授权，晚到的验证也不能写入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#7] 发起授权返回 10403 时提示权限不足，不打开授权地址或轮询'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#8] 连续两次发起重新授权，每次先验证动态码且不复用上次令牌'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+    test: '[AC-F1-10ga-BROWSER#2] 真实浏览器手工录入经过动态码并更新列表，凭据不回显'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#2] 新增与删除各做动态码，使用整组版本；删除仅 query、无 body'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#3] DELETE 返回 20902 提示刷新、重新读取版本，不自动重复写入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#3] POST 返回 20902 提示刷新、重新读取版本，不自动重复写入'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#4] 新增返回 20001 phone_invalid，在手机号字段旁提示且不显示完整号码'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#5] 未写过的配置使用 version=0，删除最后一个号码后展示空态'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/step-up.test.ts'
+    test: '[AC-F1-10ga-STEPUP#1] add 的 10003 totp 不自动重发；再次动态码后使用新 token'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档（告警手机号的新增与删除不要验证）：确认后直接提交，收到 10003 只显示失败、不弹验证也不重发；请求内容、只发一次的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/step-up.test.ts'
+    test: '[AC-F1-10ga-STEPUP#1] manual 的 10003 totp 不自动重发；再次动态码后使用新 token'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/step-up.test.ts'
+    test: '[AC-F1-10ga-STEPUP#1] oauth 的 10003 totp 不自动重发；再次动态码后使用新 token'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-unions/step-up.test.ts'
+    test: '[AC-F1-10ga-STEPUP#1] remove 的 10003 totp 不自动重发；再次动态码后使用新 token'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档（告警手机号的新增与删除不要验证）：确认后直接提交，收到 10003 只显示失败、不弹验证也不重发；请求内容、只发一次的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    test: '[AC-F1-07jc-DIALOG#5] 取消确认框或取消动态码都不发写请求、授权不变；再次操作重新确认并验证后才发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#2] 30154：提示当前状态不能做此操作并刷新详情，该行显示最新状态（已解除）、入口随之消失'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/errors.test.ts'
+    test: '[AC-F1-07jc-ERROR#4] 20001 [user_id]：提示用户不存在，不显示成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#1] 淘宝【重置授权】：确认 → 动态码 → 一次 POST …/taobao/reset，带令牌、无 Idempotency-Key、body 恰为原因与该行 row_version；成功提示，该行变已解除且无入口'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-bindings/writes.test.ts'
+    test: '[AC-F1-07jc-WRITE#6] 写请求回 10003：重新弹动态码，验证后用新令牌、原请求体再发一次，之后成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/pages.browser.test.ts'
+    test: '[AC-F1-07g-BROWSER#2] 1440 可改上级对话框截图，对照 AdmUserInviterChangeOk'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-relations/pages.browser.test.ts'
+    test: '[AC-F1-07g-BROWSER#3] 1440 调等级对话框截图，对照 AdmUserLevelChange'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'none 档：去掉提交前的验证步骤，确认后直接提交、不带凭证；请求内容、金额、幂等键、只发一次、结果不明时锁住的断言不变。第二批清单第一类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#7] 取消对话框或取消动态码都不发写请求、状态不变；再次操作确认并验证后才发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#3] 20902 之后重拉详情失败：提示未能刷新，不显示成功、不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#4] 44004：提示当前状态不能做此操作并重拉详情；用户已转申诉中时标题行显示申诉中、不再有可用按钮'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/errors.test.ts'
+    test: '[AC-F1-07jd-ERROR#5] 20001 [reason]：在原因旁说明规则（对话框仍在、已填内容保留），不显示成功、状态不变'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/pages.browser.test.ts'
+    test: '[AC-F1-07jd-BROWSER#1] 1440 超管看已冻结用户：标题行【解冻】→ 对话框（只填原因）→ 动态码 → 一次 PUT risk-state（unfreeze），标题行变正常并出现【冻结】；只发读、动态码与这一个写'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#3] 已冻结用户【解冻】：body 恰为 {action: unfreeze, reason, expected_row_version}（不带原因类别与期限）；提示解冻成功，标题行变正常、按钮回到【冻结】【封禁】'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-user-risk-state/writes.test.ts'
+    test: '[AC-F1-07jd-WRITE#8] PUT 回 10003：重新弹动态码，验证后用新令牌、原请求体再发一次，之后成功'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#2] 持 pii.reveal_phone 且页面提供完整手机号选项：默认不勾选；勾选并填原因 → 确认 → 动态码（之前不发）→ 一次 POST，body 为 {resource, filters: {risk_state: banned}, unmasked: true, reason}，header 带新令牌、无 Idempotency-Key；202 后提示已创建并指向导出记录'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#5] 完整手机号导出回 10003：重新弹动态码，验证后用新令牌、同样的 body 再发一次，之后提示已创建'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    test: '[AC-F1-07i-PERMISSION#5] 普通账号有 user.list 与 pii.reveal_phone 时可经 totp 查看完整手机号'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#10] 切换到上级详情时清除当前用户完整手机号'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#11] 动态码验证失败时保留弹窗，不发送 reveal'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#1] 查看经 totp 验证后仅 POST 一次，携带 token、field 与查看原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#2] 取消 $0 步骤不验证、不 reveal'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '整块登记（标题模板展不开）：只改 totp 一行——先提交，10003 后取消，不再发第二次、仍是脱敏号；reason 一行只多核对提交按钮是【确认查看】，其余步骤与断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#3] 二次验证进行中取消，迟到 token 不触发 reveal'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#4] 双击验证并继续只发送一次验证与一次 reveal'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#5] 10003 重新打开 totp 验证，新的 token 到达后才再次 reveal'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#6] 10403 对应提示，不显示完整号也不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#6] 未绑定手机号 对应提示，不显示完整号也不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#6] 网络错误 对应提示，不显示完整号也不自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#7] 完整手机号不落存储或 URL，离开详情再进入必须重新查看'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#8] 离开详情后收到迟到 reveal 不显示也不污染再次进入的视图'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: 'sudo 档：改为先提交，服务端回 10003 才验证，验证后原样重发；请求内容、只发一次的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+  - file: 'test/spec/frontend/admin-users/reveal.test.ts'
+    test: '[AC-F1-07i-REVEAL#9] 查看原因长度不合法时不能提交敏感信息请求（%s）'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '整块登记（标题模板展不开），空原因与 201 字两行都改：查看手机号是 sudo，表单按钮改为【确认查看】；不发请求、不出验证框、原因旁提示的断言不变。第二批清单第二类，负责人 2026-12-31 批准（ops/approvals.yaml）。'
+red_exempt_outside:
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-pids/pages.browser.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/detail-payout.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    reason: '块外只有导入的增减，末尾新增用例 F1-08czr#47；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    reason: '块外只有导入与本文件局部函数的增减；没登记的用例一字不动'
+red_exempt:
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#1] 导出记录直达、无侧栏项，显示任务编号列，状态取后台字典且到期 done 显示已过期'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#2] 只有 done 未过期可下载、只有 failed 可重试，过期边界与其他状态无操作'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#3] 每次下载重新取签名链接并打开新链接，不能缓存链接或 fetch 文件'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#4] 下载在途禁用，双击只有一次请求且只打开一次链接'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#5] 脱敏任务重试发空对象且在途禁用，成功变回 pending 并移除重试按钮'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#6] 状态筛选发契约枚举，分页保留条件且更换状态回第一页'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#7] 下载遇 30417 expired 按已过期提示并刷新，不重放下载'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#8] 下载遇 30417 failed 按失败提示并刷新'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#9] 重试遇 30417 pending 按排队中提示并刷新'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#10] 重试遇 30417 running 按生成中提示并刷新'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#11] 重试遇 30417 done 按已完成提示并刷新'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#12] 重试遇 30417 cancelled 按已取消提示并刷新'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#13] 没有 export 权限直达得到无权限提示，不能被兜底欢迎页吞掉'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#14] 下载时服务端 10403 不打开链接、不自动重发，显示无权限提示'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-audit-logs/exports.test.ts'
+    test: '[AC-F1-10j-EXPORTS#16] 下载 20001 不可见任务时不打开文件或改用其他任务，提示失败且不自动重发'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+    test: '[AC-F1-08czm#41] 改邀请人免验只确认原表单，取消不写，仍指定同一新上级'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-two-factor-optional/users.test.ts'
+    test: '[AC-F1-08czm#42] 调等级免验只确认原表单，取消不写，保留目标等级和原因'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-auth-refreshable/refreshable.test.ts'
+    test: '[AC-F1-10gd-LIST#1] 账号行按续期字段显示，保留到期时间与估算标记'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-SOURCE#1] 推广位页签读 account-options 显示所属账号名，不为推广位读 union-accounts；联盟账号页签照旧只读 union-accounts'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-FILTER#1] 只持 union.pid 登记：账号下拉只列所选平台 /淘宝|taobao/i 的全部账号，不列其他平台的'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-FILTER#1] 只持 union.pid 登记：账号下拉只列所选平台 /京东|jd/i 的全部账号，不列其他平台的'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/options.test.ts'
+    test: '[AC-F1-10gc-FILTER#1] 只持 union.pid 登记：账号下拉只列所选平台 /拼多多|pdd/i 的全部账号，不列其他平台的'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    test: '[AC-F1-10gc-PLANNED#2] 只持 union.pid 且 adminListUnionAccountOptions 为 planned：不请求 account-options，登记下拉为空并提示「功能开发中」'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    test: '[AC-F1-10gc-PLANNED#3] 传入的清单含 adminListUnionAccountOptions 时不请求；清单不含它（接口上线后）推广位页签自动恢复读取 account-options 并列出账号'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    test: '[AC-F1-10gc-PLANNED#4] 联盟账号页签依赖的 adminListUnionAccounts 为 planned（该页签占位）：切到推广位照常请求 union-pids，并读 account-options，仍不读 union-accounts'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids-options/planned.test.ts'
+    test: '[AC-F1-10gc-PLANNED#5] 联盟账号页签依赖的 adminListUnionAlertPhones 为 planned（该页签占位）：切到推广位照常请求 union-pids，并读 account-options，仍不读 union-accounts'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/edit.test.ts'
+    test: '[AC-F1-10gb-EDIT#2] 什么都没改：不发带原值的 PATCH；发了只带版本时按 20001 [body] 提示'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#1] 推广位列表：平台、所属联盟账号、淘宝 site_id、PID、场景、状态与花卷云忽略确认时间；只读，不要动态码'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#2] 入口按状态：待确认有修改与启用，启用中只有停用，已停用没有操作，任何行都没有删除'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#3] 加载中与空列表分开，空列表不补造推广位'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#4] 读取失败可重试；再查失败仍显示出错，成功后显示列表'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#6] 读取 10403 显示无权限，不误报空列表、不要求动态码'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#7] 持 union.account_auth 而无 union.pid：推广位页签不出现或显示无权限，不发任何 union-pids 请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#8] 只持 union.pid 时推广位列表照常读取'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/list.test.ts'
+    test: '[AC-F1-10gb-LIST#9] 按平台筛选只显示该平台的推广位，筛选不重新请求带参数的列表'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/manual.test.ts'
+    test: '[AC-F1-10ga-MANUAL#4] 取消录入清空敏感输入且不写入'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#2] failed 显示终态并停止轮询，失败显示服务端原因'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#2] expired 显示终态并停止轮询，失败显示服务端原因'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#3] 关闭等待对话框后停止轮询，包括迟到的成功响应之后'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#4] 服务端一直 pending 时本地有轮询上限，过期后最终停止'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/oauth.test.ts'
+    test: '[AC-F1-10ga-OAUTH#6] 授权成功后重读失败必须显示错误并移除旧列表，重试可恢复'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+    test: '[AC-F1-10ga-BROWSER#1] /unions 真实路由显示双页签、账号字段与分模式入口'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/pages.browser.test.ts'
+    test: '[AC-F1-10ga-BROWSER#3] 独立回调路由解析地址栏参数，成功且只发送一次，侧栏不新增回调入口'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unions/phones.test.ts'
+    test: '[AC-F1-10ga-PHONES#1] 手机列表只有脱敏号，读取不要求动态码'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#1] 不持 pii.reveal_phone（export + user.list）：页面与导出对话框里都没有「导出完整手机号」类选项，导出只发脱敏 body、不弹动态码'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#3] 勾选完整手机号但原因为空：前端拦下并说明规则，或发出后收 20001 [reason] 在原因旁说明；不提示已创建'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#4] 勾选完整手机号但原因超过 200 字：前端拦下（或输入框不收第 201 个字）并说明规则，或发出后收 20001 [reason] 在原因旁说明；不提示已创建'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users-export/unmasked.test.ts'
+    test: '[AC-F1-07je-UNMASK#6] 勾选后又取消勾选：导出回到脱敏，body 不带 unmasked / reason，不带令牌，不弹动态码'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    test: '[AC-F1-07i-PERMISSION#1] 只有 user.lookup 时只显示查找，命中可读详情且不请求列表'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    test: '[AC-F1-07i-PERMISSION#2] 只有 user.list 时不显示查找框，仍可读取列表与详情'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    test: '[AC-F1-07i-PERMISSION#3] 无 pii.reveal_phone 时基础投影仍可见但没有查看按钮'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-users/permission.test.ts'
+    test: '[AC-F1-07i-PERMISSION#4] 没有两个读取权限时页面自身显示无权限且不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#3] 截图类型不是 PNG / JPEG：前端在截图旁提示，不要动态码、不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#3] 截图大于 5 MB：前端在截图旁提示，不要动态码、不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#4] 确认时间晚于现在：在时间旁提示，不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/activate.test.ts'
+    test: '[AC-F1-10gb-ACT#5] 时间与截图都没填：两处都提示，不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-union-pids/pages.browser.test.ts'
+    test: '[AC-F1-10gb-BROWSER#1] /unions 推广位页签：真实路由显示列表字段与按状态的入口，没有删除'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#49] 添加告警手机号免验只确认一次，取消不添加，保留号码和版本'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-two-factor-optional/unions.test.ts'
+    test: '[AC-F1-08czm#50] 删除告警手机号免验取消不写，号码标识和版本仍走查询串'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    test: '[AC-F1-08al-ACCESS#1] 仅手动补录权限可勾真实 APPROVED 并出【批量手动打款】；持 payout.execute 不持补录时可勾 APPROVED、勾选后可用批量入口恰为【批量自动打款】（F1-08an），不出【批量手动打款】【批量通过】；两者都不持时不可勾，不能借补录权限批量通过'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    test: '[AC-F1-08al-ACCESS#2] 双权限及超管只选待审仍只有批量通过；混选后手动对话框只列待执行单'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    test: '[AC-F1-08al-DIALOG#2] 全选微信时全部标跳过，无录入输入、确认不可用且不发验证或写请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/selection.test.ts'
+    test: '[AC-F1-08an-ACCESS#2] 仅持 fund.view 与 payout.execute 时可勾真实 APPROVED，勾选后【批量自动打款】恰 1 个且可用，不出【批量手动打款】【批量通过】，不点不写'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+    test: '[AC-F1-08al-VALIDATE#1] 任一行的三项必填缺失均提示并阻止整批提交，修正后才可确认'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid/validation.test.ts'
+    test: '[AC-F1-08al-VALIDATE#3] 实付金额按整数分比较应付；少一分、多一分和申请总额均拒绝且不擅改输入'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    test: '[AC-F1-08am-ENTRY#1] 待执行（APPROVED）单：持 payout.execute 只出【执行打款】，持 payout.manual_entry 只出【手动成功】，超管两个都出且可用；只持 fund.view 或 withdraw.review 两个都不出；都没有【撤销微信转账】【重新计算】，不点不发写请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    test: '[AC-F1-08am-ENTRY#2] 只有 APPROVED 单出两个入口：待审核、已驳回、打款中、接口打款成功、线下打款成功、打款失败的单（超管）两个都不出；APPROVED 单（超管）两个都出'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    test: '[AC-F1-08am-ENTRY#3] 已发出转账的 APPROVED 单不出入口：转账尝试为处理中、成功或结果未知时两个都不出；付款方侧失败退回（转账 fail、payer_side_after_transfer）时不出【执行打款】；没有转账尝试的同一张单（超管）两个都出'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/entry.test.ts'
+    test: '[AC-F1-08am-ENTRY#4] 微信零钱的 APPROVED 单（超管）：不出【手动成功】（W8 不对微信开放），【执行打款】照常可用；没有【撤销微信转账】'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    test: '[AC-F1-08am-MANUAL#1] 持 payout.manual_entry：【手动成功】打开录入对话框，列出单号与应付，三项为空、【确认录入】不可用，控件清单整份等于关闭、取消、确认录入与三个文本输入；实付金额不等于应付（差一分、多一分、三位小数、整数不同）时提示「实付金额必须等于应付金额」、不可提交、控件清单不变、输入原样；三项逐项轮换（另两项填对，这一项留空，流水号另测只填空格）时【确认录入】都不可用、不弹验证、不发请求；填对后控件清单仍相同；【取消】后再打开三项又为空，全程不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/manual-paid.test.ts'
+    test: '[AC-F1-08am-MANUAL#2] 刚打开时对实付金额与实付时间输入框聚焦、点击、双击、按键、粘贴后失焦，值仍为空、控件清单不变；实付时间晚于注入时钟的现在 1 秒时提示「实付时间不能晚于当前时间」、不可提交、控件清单不变，不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#1] 【执行打款】首次提交已生效但连接断开：进入结果未知（提示「上次提交结果未知」、只剩【重试】与去核对、Esc 与遮罩关不掉、不自动重发、不报成功）；【重试】重新动态码后原 Idempotency-Key、逐字节相同的请求体只再发一次，拿到同键回放的 executed 后显示「已发起打款」'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#2] 【执行打款】首次提交收到无法解析的响应或带统一外壳的 5xx：同样是结果未知、不自动重发；去核对关闭对话框并重新读取、不再发写请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-detail-payout/unknown.test.ts'
+    test: '[AC-F1-08am-UNKNOWN#3] 【执行打款】结果未知后【重试】收到 10403：显示其原文但仍是结果未知、键与请求体不变；再【重试】收到 10003 verify_phone_missing：仍是结果未知、不弹验证；再【重试】收到 20001：解锁（无结果未知提示、无【重试】），再执行换新键并显示「已发起打款」'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-unknown-marker-multi-submit/detail-payout.test.ts'
+    test: '[AC-F1-08atb-DETAIL#1] 详情页执行打款在途时离页，返回提现审核关闭旧提示后断网，重新登录显示该笔及断网时刻'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    test: '[AC-F1-08aq-CONTROLS#1] 刚打开时对话框的全部表单与可交互控件整份等于：关闭、取消、确认录入与每张可填单三个文本输入'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    test: '[AC-F1-08aq-CONTROLS#2] 填好全部可填行后控件清单与刚打开时完全相同，每个输入框的值等于填入的原文'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    test: '[AC-F1-08aq-CONTROLS#4] 实付金额不等于应付、行内显示「实付金额必须等于应付金额」时控件清单仍与刚打开时相同，输入值原样'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-withdrawal-manual-paid-controls/controls.test.ts'
+    test: '[AC-F1-08aq-CONTROLS#5] 刚打开时对实付金额与实付时间输入框聚焦、点击、双击、按键后失焦，值仍为空、不出现新控件、不发写请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-relations/inviter.test.ts'
+    test: '[AC-F1-07g-INVITER#1] 原因不能为空、空白或超过契约上限，均不验证不提交'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-relations/level.test.ts'
+    test: '[AC-F1-07g-LEVEL#1] 空原因与全空白原因均不可提交，不请求动态码或写接口'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    test: '[AC-DSX-51a-RELATIONS#1] 改上级只在打开时挂载，取消即卸载并由代码把焦点还给触发按钮，再开是新表单'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-motion/relations.test.ts'
+    test: '[AC-DSX-51a-RELATIONS#2] 调等级只在打开时挂载，取消即卸载并由代码把焦点还给触发按钮，再开是新表单'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    test: '[AC-F1-07jc-DIALOG#1] 【重置授权】确认框说明解除授权、冷却期内不能重新授权、下次购买需重新授权，有必填原因，点开不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    test: '[AC-F1-07jc-DIALOG#2] 【停用返利】确认框说明该平台不再返利、用户购买入口受限，带平台名与必填原因，点开不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-bindings/dialogs.test.ts'
+    test: '[AC-F1-07jc-DIALOG#3] 【恢复】确认框：淘宝说明需用户重新授权，拼多多说明立即恢复返利；都有必填原因'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#1] 【冻结】对话框：必选原因类别（五类，显示字典中文名或编码）、期限（不定期，或选一个时间）、必填原因；点开不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#2] 【封禁】对话框：同冻结去掉期限——必选原因类别（五类）与必填原因，没有期限选择或时间输入；点开不发请求'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+  - file: 'test/spec/frontend/admin-user-risk-state/dialogs.test.ts'
+    test: '[AC-F1-07jd-DIALOG#3] 【解冻】【解封】对话框只填原因：不显示原因类别的选择，也没有期限'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/frontend/admin-*/**']
+status: done

@@ -33,7 +33,9 @@ it('[AC-F1-07g-BROWSER#2] 1440 可改上级对话框截图，对照 AdmUserInvit
   await input.fill(NEW_PARENT);
   await modal.getByRole('textbox', { name: /原因/ }).fill(CHANGE_REASON);
   await expect.element(modal.getByRole('radio', { name: /解绑/ }), FIRST).toBeVisible();
-  await expect.element(modal.getByRole('button', { name: '验证并保存' }), FIRST).toBeEnabled();
+  const save = modal.getByRole('button', { name: /^保\s*存$/ });
+  await expect.element(save, { timeout: 1800 }).toBeEnabled();
+  expect(modal.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
   await screenshot('admin-user-inviter-change', marker);
 }, 40_000);
 
@@ -60,6 +62,8 @@ it('[AC-F1-07g-BROWSER#3] 1440 调等级对话框截图，对照 AdmUserLevelCha
   await page.elementLocator(option!).click();
   await modal.getByRole('textbox', { name: /原因/ }).fill(CHANGE_REASON);
   await expect.element(modal, FIRST).toMatchTextContent('L3');
-  await expect.element(modal.getByRole('button', { name: '验证并保存' }), FIRST).toBeEnabled();
+  const save = modal.getByRole('button', { name: /^(?:确认)?保\s*存$/ });
+  await expect.element(save, { timeout: 1800 }).toBeEnabled();
+  expect(modal.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
   await screenshot('admin-user-level-change', marker);
 }, 40_000);

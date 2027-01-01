@@ -10,7 +10,7 @@ import { AdminApiError } from '../../providers/data/index.ts';
 import { componentsTexts } from '../../texts/components.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { BatchApprove } from './BatchApprove.tsx';
-import { DetailPayoutActions } from './DetailPayoutActions.tsx';
+import { DetailPayoutActions, leavesUnknown } from './DetailPayoutActions.tsx';
 import { ManualPaid } from './ManualPaid.tsx';
 import { PayoutExecute } from './PayoutExecute.tsx';
 import { PauseEntry } from './PayoutPause.tsx';
@@ -108,6 +108,15 @@ const lost = () =>
   new AdminApiError({ kind: 'network', code: 0, msg: '', data: null, httpStatus: 0 });
 const refused = (code: number, httpStatus = 400, data: unknown = null) =>
   new AdminApiError({ kind: 'api', code, msg: '', data: data as never, httpStatus });
+const limited = (retryAfterSeconds: number) =>
+  new AdminApiError({
+    kind: 'api',
+    code: 42901,
+    msg: '',
+    data: null,
+    httpStatus: 429,
+    retryAfterSeconds,
+  });
 
 /** Without motion: jsdom never ends a leave animation. */
 const wrapped = (node: ReactElement) => (
@@ -492,3 +501,160 @@ it('[AC-ADMUI-FIX-money-out#19] 录入余额：结果未知后三项都锁住，
   expect(shown(t.earlierUnknown)).toBe(1);
   expect(inputs()).toEqual([false, false, false]);
 });
+
+const MANUAL_ENTRIES: readonly (readonly [string, () => ReactElement, string])[] = [
+  [
+    '批量手动打款',
+    () => <ManualPaid rows={rows} clock={clock} primary onFinished={noop} onBusyChange={noop} />,
+    t.manualPaid.entry,
+  ],
+  [
+    '手动成功',
+    () => (
+      <DetailPayoutActions
+        item={row({ status: 'APPROVED' })}
+        access={access}
+        clock={clock}
+        onChanged={noop}
+      />
+    ),
+    t.detailPayout.manual,
+  ],
+];
+
+it.each(MANUAL_ENTRIES)(
+  '%s：不验证、不带凭证，连点只发一次；10003 是普通失败，内容没变再提交沿用原键；结果未知后收到则仍锁住、原键原文',
+  async (_, node, entry) => {
+    show(node());
+    fireEvent.click(screen.getByRole('button', { name: entry }));
+    type(t.manualPaid.serial, 'S-1');
+    type(t.manualPaid.paidAt, '2026-11-14 09:55:00');
+    type(t.manualPaid.paidFen, '500.00');
+    const serial = () => dialog().getByLabelText(t.manualPaid.serial) as HTMLInputElement;
+    const sent = (index: number) =>
+      custom.mock.calls[index]?.[0] as { payload: unknown; meta: { idempotencyKey: string } };
+
+    custom.mockRejectedValueOnce(refused(10003, 403));
+    press(t.manualPaid.submit);
+    press(t.manualPaid.submit);
+    await waitFor(() => expect(shown(t.manualPaid.failed)).toBe(1));
+    expect(serial().disabled).toBe(false);
+    expect(custom).toHaveBeenCalledTimes(1);
+    expect(sent(0).meta).toEqual({ idempotencyKey: expect.any(String) as string });
+
+    custom.mockRejectedValueOnce(lost());
+    press(t.manualPaid.submit);
+    await waitFor(() => expect(shown(t.manualPaid.unknownTitle)).toBe(1));
+    // Nothing changed since the 10003: the same key and the very same body.
+    expect(sent(1).payload).toBe(sent(0).payload);
+    expect(sent(1).meta).toEqual(sent(0).meta);
+
+    custom.mockRejectedValueOnce(refused(10003, 403));
+    press(t.manualPaid.retry);
+    await waitFor(() => expect(shown(t.manualPaid.failed)).toBe(1));
+    expect(shown(t.manualPaid.unknownTitle)).toBe(1);
+    expect(serial().disabled).toBe(true);
+
+    custom.mockResolvedValueOnce({ data: { items: [{ withdrawal_id: '1', result: 'paid' }] } });
+    press(t.manualPaid.retry);
+    await waitFor(() => expect(shown(t.manualPaid.paid)).toBe(1));
+    expect(custom).toHaveBeenCalledTimes(4);
+    for (const index of [2, 3]) {
+      expect(sent(index).payload).toEqual(sent(1).payload);
+      expect(sent(index).meta).toEqual(sent(1).meta);
+    }
+    expect(screen.queryByText('pass')).toBeNull();
+  },
+);
+
+it.each(MANUAL_ENTRIES)(
+  '%s：结果未知后重试被限频（42901），仍锁住、原键原文，按 Retry-After 暂停【重试】',
+  async (_, node, entry) => {
+    show(node());
+    fireEvent.click(screen.getByRole('button', { name: entry }));
+    type(t.manualPaid.serial, 'S-1');
+    type(t.manualPaid.paidAt, '2026-11-14 09:55:00');
+    type(t.manualPaid.paidFen, '500.00');
+    const sent = (index: number) =>
+      custom.mock.calls[index]?.[0] as { payload: unknown; meta: { idempotencyKey: string } };
+    const retry = () =>
+      dialog().getByRole('button', { name: t.manualPaid.retry }) as HTMLButtonElement;
+
+    custom.mockRejectedValueOnce(lost());
+    press(t.manualPaid.submit);
+    await waitFor(() => expect(shown(t.manualPaid.unknownTitle)).toBe(1));
+
+    custom.mockRejectedValueOnce(limited(1));
+    press(t.manualPaid.retry);
+    await waitFor(() => expect(shown(t.retryLimited)).toBe(1));
+    expect(shown(t.manualPaid.unknownTitle)).toBe(1);
+    expect((dialog().getByLabelText(t.manualPaid.serial) as HTMLInputElement).disabled).toBe(true);
+    expect(retry().disabled).toBe(true);
+    press(t.manualPaid.retry);
+    expect(custom).toHaveBeenCalledTimes(2);
+
+    await waitFor(() => expect(retry().disabled).toBe(false), { timeout: 5000 });
+    custom.mockResolvedValueOnce({ data: { items: [{ withdrawal_id: '1', result: 'paid' }] } });
+    press(t.manualPaid.retry);
+    await waitFor(() => expect(shown(t.manualPaid.paid)).toBe(1));
+    expect(custom).toHaveBeenCalledTimes(3);
+    for (const index of [1, 2]) {
+      expect(sent(index).payload).toEqual(sent(0).payload);
+      expect(sent(index).meta).toEqual(sent(0).meta);
+    }
+  },
+);
+
+it('结果未知后哪些回答不说明上次提交：无权限、没有验证手机号、过于频繁；其余确定拒绝不算', () => {
+  for (const code of [10403, 42901]) expect(leavesUnknown(refused(code)), String(code)).toBe(true);
+  for (const code of [20001, 20902]) expect(leavesUnknown(refused(code)), String(code)).toBe(false);
+});
+
+it.each(MANUAL_ENTRIES)(
+  '%s：10003 之后改了内容换新键；其他确定拒绝、关闭重开之后内容相同也换新键',
+  async (_, node, entry) => {
+    show(node());
+    const fill = (serial: string) => {
+      fireEvent.click(screen.getByRole('button', { name: entry }));
+      type(t.manualPaid.serial, serial);
+      type(t.manualPaid.paidAt, '2026-11-14 09:55:00');
+      type(t.manualPaid.paidFen, '500.00');
+    };
+    const send = async (answer: AdminApiError) => {
+      const times = custom.mock.calls.length + 1;
+      custom.mockRejectedValueOnce(answer);
+      press(t.manualPaid.submit);
+      await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+      await waitFor(() =>
+        expect(dialog().getByLabelText(t.manualPaid.serial)).toHaveProperty('disabled', false),
+      );
+      return custom.mock.calls.at(-1)?.[0] as {
+        payload: { items: { channel_order_id: string }[] };
+        meta: { idempotencyKey: string };
+      };
+    };
+
+    fill('S-1');
+    const first = await send(refused(10003, 403));
+    type(t.manualPaid.serial, 'S-2');
+    const changed = await send(refused(10003, 403));
+    expect(changed.payload.items[0]?.channel_order_id).toBe('S-2');
+
+    // The changed submission is the one kept now; a 20001 gives it up.
+    const again = await send(refused(20001));
+    expect(again.payload).toBe(changed.payload);
+    expect(again.meta).toEqual(changed.meta);
+    const afterRefusal = await send(refused(10003, 403));
+    expect(afterRefusal.payload).toEqual(changed.payload);
+
+    press('Close');
+    fireEvent.click(await screen.findByRole('button', { name: DROP }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fill('S-2');
+    const reopened = await send(refused(10003, 403));
+    expect(reopened.payload).toEqual(changed.payload);
+
+    const keys = [first, changed, afterRefusal, reopened].map(({ meta }) => meta.idempotencyKey);
+    expect(new Set(keys).size).toBe(4);
+  },
+);

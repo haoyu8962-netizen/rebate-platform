@@ -1,13 +1,13 @@
 // 【改上级】对话框（design-hifi AdmUserInviterChangeOk / AdmUserInviterChange；adminChangeInviter，
-// 权限点 user.inviter）：改为新上级（填 UID）或解绑（inviter_user_id = null），填原因 → 动态码 →
-// 一次 POST /admin/v1/users/{user_id}/inviter；成功后用返回的用户详情刷新页面并关闭。
+// 权限点 user.inviter）：改为新上级（填 UID）或解绑（inviter_user_id = null），填原因 →
+// 一次 POST /admin/v1/users/{user_id}/inviter；成功后用返回的用户详情刷新页面并关闭。不做二次验证
+//（BR-ID-34 none）。
 // 卸载式（DSX-107）：父组件只在打开时渲染，每次打开都是一张空白表单。
 // 30409：对话框只给不可改的说明、没有提交按钮，关闭再开仍是说明（父组件保存）；30401 / 30403 提示在新上级输入
 // 旁并保留输入；网络 / 服务异常用 message.error，按钮上方也留一条，输入保留。
 import { Alert, Button, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../../components/dialog/index.ts';
-import { StepUpModal } from '../../../components/step-up/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import {
@@ -57,10 +57,10 @@ export function InviterChangeDialog({
   const [inviterError, setInviterError] = useState<string>();
   const [reasonFieldError, setReasonFieldError] = useState<string>();
   const [failure, setFailure] = useState<WriteFailure>();
-  const [pending, setPending] = useState<InviterPayload>();
 
   const write = useVerifiedWrite<InviterPayload>({
     url: `${USERS_URL}/${encodeURIComponent(user.user_id)}/inviter`,
+    stepUp: 'none',
     onSaved: (next) => {
       onUserChange(next);
       onClose();
@@ -109,12 +109,7 @@ export function InviterChangeDialog({
     setReasonFieldError(nextReasonError);
     setFailure(undefined);
     if (nextInviterError !== undefined || nextReasonError !== undefined) return;
-    const payload: InviterPayload = {
-      inviter_user_id: mode === 'set' ? value : null,
-      reason,
-    };
-    setPending(payload);
-    write.start(payload);
+    write.start({ inviter_user_id: mode === 'set' ? value : null, reason });
   };
 
   // 结果未知后内容已经发出，直接关闭；又改过才问。
@@ -227,7 +222,6 @@ export function InviterChangeDialog({
     footer = <DialogFooter busy={busy} cancel={discard.button} onSubmit={submit} />;
   }
 
-  const target = pending?.inviter_user_id;
   return (
     <>
       {contextHolder}
@@ -245,21 +239,6 @@ export function InviterChangeDialog({
       >
         {body}
       </Modal>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
-        operation={t.inviter.title}
-        details={[
-          t.stepUpUser(user.user_id),
-          ...(pending === undefined
-            ? []
-            : [t.inviter.change(current ?? t.noInviter, target ?? t.inviter.removed)]),
-          ...(write.again ? [t.stepUpAgain] : []),
-        ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
-      />
     </>
   );
 }

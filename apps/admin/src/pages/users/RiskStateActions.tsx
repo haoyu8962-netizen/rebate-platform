@@ -1,8 +1,8 @@
 // 用户详情标题行的【冻结】【解冻】（risk.freeze）与【封禁】【解封】（risk.ban）（design-hifi
 // AdmUserFreeze / AdmUserUnfreeze；封禁 / 解封照同款去掉期限；契约 adminUpdateUserRiskState）：
-// 确认框 → 动态码 → 一次 PUT …/users/{user_id}/risk-state，带 X-Step-Up-Token，不带
-// Idempotency-Key；body 照契约四种形态，expected_row_version 取详情 risk.row_version（无风控行
-// 时为 null）。成功、20902、44004 之后重新拉详情；其余失败在按钮上方说明并保留已填内容，不自动重发。
+// 确认框 → 一次 PUT …/users/{user_id}/risk-state，不带 Idempotency-Key；只有【解冻】是 sudo
+// 档（BR-ID-34）：确认后先提交，服务端回 10003 才验证、带 X-Step-Up-Token 重发，其余三种不验证；body 照契约四种形态，
+// expected_row_version 取详情 risk.row_version（无风控行时为 null）。成功、20902、44004 之后重新拉详情；其余失败在按钮上方说明并保留已填内容，不自动重发。
 import { risk_reason_category, type RiskReasonCategory, type Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Modal, Radio, message, theme } from 'antd';
@@ -10,7 +10,7 @@ import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { DayField } from '../../components/date-range/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { errorIdOf } from '../../components/filter-card/index.ts';
-import { StepUpModal } from '../../components/step-up/index.ts';
+import { AccountStepUpModal } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
@@ -202,6 +202,8 @@ function RiskDialog({
   const untilId = useId();
   const categoryId = useId();
   const holds = action === 'freeze' || action === 'ban';
+  /** BR-ID-34：四种操作里只有解冻要二次验证（解除提现冻结）。 */
+  const verified = action === 'unfreeze';
   const [category, setCategory] = useState<RiskReasonCategory>();
   const [categoryError, setCategoryError] = useState<string>();
   const [period, setPeriod] = useState<Period>('none');
@@ -215,6 +217,7 @@ function RiskDialog({
   const write = useVerifiedWrite<RiskPayload, RiskRow>({
     url: `${USERS_URL}/${encodeURIComponent(user.user_id)}/risk-state`,
     method: 'put',
+    stepUp: verified ? 'sudo' : 'none',
     onSaved: (risk) => {
       void notify.success(t.success[action]);
       onClose();
@@ -288,8 +291,8 @@ function RiskDialog({
 
   return (
     <>
-      {/* 动态码与发送期间确认框先收起（已填内容保留），验证取消或写入失败后再回来。 */}
-      {busy ? null : (
+      {/* 发送期间确认框留着、锁住；解冻要验证时先收起（已填内容保留），验证结束后再回来。 */}
+      {write.phase === 'verify' ? null : (
         <Modal
           open
           {...DIALOG_PROPS}
@@ -298,6 +301,7 @@ function RiskDialog({
           title={t.operations[action]}
           destroyOnHidden
           keyboard={!filled}
+          closable={!busy}
           onCancel={discard.close}
           footer={
             <DialogFooter
@@ -416,15 +420,16 @@ function RiskDialog({
           </Form>
         </Modal>
       )}
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
-        operation={t.operations[action]}
-        details={[t.stepUpTarget(user.user_id), ...(write.again ? [t.stepUpAgain] : [])]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
-      />
+      {verified ? (
+        <AccountStepUpModal
+          open={write.phase === 'verify'}
+          operation={t.operations[action]}
+          details={[t.stepUpTarget(user.user_id), ...(write.again ? [t.stepUpAgain] : [])]}
+          onSubmit={write.verify}
+          onClose={write.cancel}
+          onVerified={write.onVerified}
+        />
+      ) : null}
     </>
   );
 }

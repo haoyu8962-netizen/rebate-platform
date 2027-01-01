@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { ordinaryButton } from '../admin-step-up-tiers/union-submit.ts';
+import { checkUnfreezeReasons } from '../admin-step-up-tiers/unfreeze-reasons.ts';
+import { askUnfreeze, changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
+import { expectNoVerification, submitDirect } from '../admin-step-up-tiers/user-submit.ts';
 import {
   CATEGORIES,
   EARLIER,
+  LATER,
   REASON,
   REASON_MAX,
+  RISK_PATH,
   ROW,
   createServer,
   hasZone,
@@ -38,7 +45,6 @@ import {
   openDialog,
   openUser,
   passOf,
-  perform,
   periodRadios,
   reasonField,
   reasonHint,
@@ -52,7 +58,6 @@ import {
   timeHint,
   tryTime,
   unmountAll,
-  verify,
 } from './risk-helpers.ts';
 
 /** Closes what is open and checks that nothing was sent. */
@@ -130,6 +135,7 @@ it(
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze', 'freeze'] });
     await openUser(server);
+    const attempts = checkUnfreezeReasons(server);
     for (const value of ['', '  \n ', '理'.repeat(REASON_MAX + 1)]) {
       // The contract does not trim, so the server takes blanks: only the page can stop them.
       const blank = value !== '' && value.trim() === '';
@@ -160,13 +166,13 @@ it(
         const sent = server.writes().length;
         await click(submit);
         await settle();
-        const written = stepUpDialogs().length > 0;
+        expect(stepUpDialogs()).toEqual([]);
+        const written = server.writes().length > sent;
         if (blank)
           expect(written, 'a blank reason is stopped before the step-up and the PUT').toBe(false);
         if (written) {
-          await verify(server);
-          await waitFor(() => expect(server.writes().length).toBe(sent + 1));
-          await settled(server);
+          await attempts.complete();
+          expect(server.writes()).toHaveLength(sent + 2);
         }
         // Stopped before sending: a hint beside the reason or a new notice; refused with 20001
         // [reason]: a hint beside the reason in the dialog. Either way it states the rule.
@@ -179,15 +185,22 @@ it(
         if (!written) expect(server.writes(), 'a refused reason sends nothing').toHaveLength(sent);
       }
       if (blank) expect(server.writes(), 'a blank reason sends no PUT').toHaveLength(writtenBefore);
-      for (const write of server.writes())
-        expect(server.answerOf(write), 'a write with a bad reason is refused').toBe(20001);
+      for (const [index, write] of server.writes().entries())
+        expect(server.answerOf(write), 'a write with a bad reason is refused').toBe(
+          index % 2 === 0 ? 10003 : 20001,
+        );
       expect(server.risk()).toMatchObject({ state: 'frozen', row_version: ROW.frozen });
       await headerShows('frozen');
       await closeConfirmations();
     }
     // Exactly 200 characters go through.
-    const limit = await perform(server, 'unfreeze', { reason: '理'.repeat(REASON_MAX) });
-    expectBody(limit.write, {
+    await openDialog('unfreeze');
+    await fill(reasonField(await confirmation()), '理'.repeat(REASON_MAX));
+    const layer = await confirmation();
+    expect(ordinaryButton(layer, /^确认解冻$/)).toBe(submitOf(layer));
+    await click(submitOf(layer));
+    const limit = await attempts.complete();
+    expectBody(limit, {
       action: 'unfreeze',
       reason: '理'.repeat(REASON_MAX),
       expected_row_version: ROW.frozen,
@@ -195,7 +208,8 @@ it(
     await headerShows('normal');
     await closeConfirmations();
     // Surrounding blanks are trimmed before sending.
-    const trimmed = await perform(server, 'freeze', {
+    replyRisk(server);
+    const trimmed = await changeRisk(server, 'freeze', {
       category: 'abnormal_trade',
       period: 'none',
       reason: `  ${REASON} \n`,
@@ -235,12 +249,13 @@ it(
         expect(stepUpDialogs()).toEqual([]);
         expect(server.writes()).toHaveLength(sent);
       } else {
+        replyRisk(server);
         await click(submit);
         await settle();
-        const written = stepUpDialogs().length > 0;
+        expectNoVerification(server);
+        const written = server.writes().length > sent;
         if (written) {
-          await verify(server);
-          await waitFor(() => expect(server.writes().length).toBe(sent + 1));
+          expect(server.writes()).toHaveLength(sent + 1);
           await settled(server);
           expect(server.answerOf(server.writes().at(-1)!), 'no category is refused').toBe(20001);
         }
@@ -256,6 +271,16 @@ it(
       await headerShows('normal');
       await closeConfirmations();
     }
+    // 缺项在前端被拦下时，补齐类别再确认也应直接提交。
+    replyRisk(server);
+    const { write } = await changeRisk(server, 'ban', { category: 'other', reason: REASON });
+    expectBody(write, {
+      action: 'ban',
+      reason_category: 'other',
+      reason: REASON,
+      expected_row_version: null,
+    });
+    expect(server.answerOf(write)).toBe(0);
   },
   FLOW_TIMEOUT,
 );
@@ -287,12 +312,13 @@ it(
       expect(stepUpDialogs()).toEqual([]);
       expect(server.writes()).toHaveLength(sent);
     } else {
+      replyRisk(server);
       await click(submit);
       await settle();
-      const written = stepUpDialogs().length > 0;
+      expectNoVerification(server);
+      const written = server.writes().length > sent;
       if (written) {
-        await verify(server);
-        await waitFor(() => expect(server.writes().length).toBe(sent + 1));
+        expect(server.writes()).toHaveLength(sent + 1);
         await settled(server);
         const write = server.writes().at(-1)!;
         const body = write.body as Record<string, unknown>;
@@ -307,6 +333,24 @@ it(
     expect(server.risk()).toMatchObject({ state: 'normal', row_version: null });
     expectNoSuccess(prior);
     await headerShows('normal');
+
+    // 把过去的时间改为有效期限后，确认即提交，不再弹验证。
+    await choosePeriod(LATER);
+    replyRisk(server);
+    const start = server.log.length;
+    const submitAgain = submitOf(await confirmation());
+    const write = await submitDirect(server, start, submitAgain, 'PUT', RISK_PATH);
+    expectBody(
+      write,
+      {
+        action: 'freeze',
+        reason_category: 'abnormal_trade',
+        reason: REASON,
+        expected_row_version: null,
+      },
+      LATER,
+    );
+    expect(server.answerOf(write)).toBe(0);
   },
   FLOW_TIMEOUT,
 );
@@ -319,16 +363,19 @@ it(
     await openDialog('unfreeze');
     await closedWithoutWrite(server);
 
-    await openDialog('unfreeze');
-    await fill(reasonField(await confirmation()), REASON);
-    await click(submitOf(await confirmation()));
+    const cancelled = await askUnfreeze(server, REASON);
     await dismissStepUp();
     await settled(server);
-    expect(server.writes(), 'no write after cancelling the step-up').toEqual([]);
+    expect(server.writes()).toEqual([cancelled.first]);
+    expect(server.verifies()).toEqual([]);
+    expect(reasonField(await confirmation()).value).toBe(REASON);
     await headerShows('frozen');
     await closeConfirmations();
 
-    const { write } = await perform(server, 'unfreeze', { reason: REASON });
+    const retry = await askUnfreeze(server, REASON, 1);
+    expect(retry.first.body).toStrictEqual(cancelled.first.body);
+    const write = await retry.finish();
+    expect(server.writes()).toEqual([cancelled.first, retry.first, write]);
     expect(server.verifies()).toHaveLength(1);
     expect(passOf(write)).toBe(server.issued[0]);
     await headerShows('normal');

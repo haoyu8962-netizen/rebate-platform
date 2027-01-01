@@ -46,20 +46,17 @@ export const exportsTexts = {
   retryFailed: '重试未能提交，请稍后再试。',
   /** No definite answer: the task may be on its way already. */
   retryUnknown: '没有收到确定的结果，可能已经重新提交，请刷新页面核对状态后再操作。',
-  /** The step-up token was refused while another task's dialog was open. */
-  retryVerifyAgain: '动态码验证未被接受，重试未提交，请重新点「重试」。',
+  /** A verification is wanted while another task's dialog is open. */
+  retryVerifyAgain: '这次重试需要二次验证，没有提交，请重新点「重试」。',
   retried: '已重新提交导出任务。',
   reason: {
     title: '重试未脱敏导出',
-    note: '这项导出包含完整手机号，重新生成要填写原因并验证动态码。',
-    /** …Waived: for an account whose step-up is waived (useStepUpWaived). */
-    noteWaived: '这项导出包含完整手机号，重新生成要填写原因。',
+    note: '这项导出包含完整手机号，重新生成要填写原因。',
     label: '导出原因',
     placeholder: '为什么要重新导出，1–200 字',
     invalid: '请填写 1–200 字的原因',
     cancel: '取消',
-    submit: '验证并重试',
-    submitWaived: '确认重试',
+    submit: '确认重试',
     operation: '重试未脱敏导出',
     stepUpDetail: (id: string): string => `导出任务 ${id}`,
     stepUpAgain: '上次验证未被接受，请重新验证。',

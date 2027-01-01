@@ -5,6 +5,7 @@
 // never read. Waits use expect.element / expect.poll only.
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
+import { SHORT, holdSudo } from '../admin-step-up-tiers/union-requests.ts';
 import { page } from 'vitest/browser';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import type { AdminAuthProvider } from '../../../../apps/admin/src/providers/auth/index.ts';
@@ -131,23 +132,36 @@ it(
     await modal.getByLabelText(/site_?id|站点|网站/i).fill(SITE);
     await modal.getByLabelText(/PID/i).fill('2005');
     await pick(modal.getByRole('combobox', { name: /场景/ }), /share/);
-    await modal.getByRole('button', { name: /^(?:验证并|确认|提交|保存)/ }).click();
+    const submit = modal.getByRole('button', { name: /^登记推广位$/ });
+    await expect.element(submit, SHORT).toBeVisible();
+    expect(modal.getByRole('button', { name: /验\s*证/ }).elements()).toEqual([]);
+    const held = holdSudo(api.server, 'POST', PIDS);
     const verification = page.getByRole('dialog', { name: '二次验证 · 动态码' });
-    await expect.element(verification, FIRST).toBeVisible();
-    expect(api.server.requests('POST', PIDS)).toEqual([]);
+    try {
+      await submit.click();
+      await expect.poll(() => api.server.requests('POST', PIDS).length, SHORT).toBe(1);
+      held.first();
+      const prompts = page.getByRole('dialog', { name: /二次验证|动态码|短信验证码/ });
+      expect(prompts.elements()).toEqual([]);
+    } finally {
+      held.release();
+    }
+    await expect.element(verification, SHORT).toBeVisible();
+    held.first();
     await verification.getByLabelText('动态码', { exact: true }).fill('123456');
     await verification.getByRole('button', { name: '验证并继续' }).click();
     await expect.element(pidRow('2005'), FIRST).toMatchTextContent(TAOBAO_NAME);
     const sent = api.server.requests('POST', PIDS);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.body).toEqual({
+    held.replayed();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body).toEqual({
       platform: 'taobao',
       union_account_id: TAOBAO_ACCOUNT,
       site_id: SITE,
       pid: '2005',
       pid_scene: 'share',
     });
-    expect(sent[0]!.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
+    expect(sent[1]!.headers.get('X-Step-Up-Token')).toBe('test-totp-1');
     expect(api.optionReads().length).toBeGreaterThan(0);
     expect(api.accountReads()).toEqual([]);
   },

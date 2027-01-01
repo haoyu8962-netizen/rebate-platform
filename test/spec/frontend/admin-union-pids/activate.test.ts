@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { allowActivation } from '../admin-step-up-tiers/activation-fixture.ts';
+import { submitActivation } from '../admin-step-up-tiers/activation.ts';
 import {
   ACTIVATE_PARTS,
   MAX_EVIDENCE_BYTES,
@@ -19,8 +21,6 @@ import {
   FLOW_TIMEOUT,
   LABEL,
   actions,
-  assertVerified,
-  assertWrite,
   chooseFile,
   click,
   dialog,
@@ -32,11 +32,9 @@ import {
   openActivate,
   row,
   settle,
-  stepUp,
   stepUpOpen,
   submit,
   textbox,
-  verify,
 } from './helpers.ts';
 
 const ACTIVATE = /启用/;
@@ -57,15 +55,8 @@ it(
     const form = await openActivate(PID.pendingJd);
     await fillActivation(form);
     await fill(textbox(form, LABEL.reason), '花卷云已忽略');
-    const modal = await stepUp(form);
-    expect(server.requests('POST', activateUrl(PENDING_JD_ID))).toEqual([]);
-    await verify(modal);
-    await waitFor(() =>
-      expect(server.requests('POST', activateUrl(PENDING_JD_ID))).toHaveLength(1),
-    );
-    const sent = server.requests('POST', activateUrl(PENDING_JD_ID))[0]!;
-    assertWrite(sent);
-    assertVerified(server);
+    allowActivation(server, PENDING_JD_ID);
+    const sent = await submitActivation(server, form, activateUrl(PENDING_JD_ID));
     expect(sent.body).toBeUndefined();
     expect(sent.headers.get('Content-Type') ?? '').not.toMatch(/json/);
     expect(sent.form, 'multipart/form-data body').toBeDefined();
@@ -94,10 +85,8 @@ it(
     const { server } = await mount();
     const form = await openActivate(PID.pendingJd);
     await fillActivation(form, screenshot('hjy.jpg', 'image/jpeg', 4096));
-    await verify(await stepUp(form));
-    await waitFor(() =>
-      expect(server.requests('POST', activateUrl(PENDING_JD_ID))).toHaveLength(1),
-    );
+    allowActivation(server, PENDING_JD_ID);
+    await submitActivation(server, form, activateUrl(PENDING_JD_ID));
     const parts = server.requests('POST', activateUrl(PENDING_JD_ID))[0]!.form!;
     expect([...new Set(parts.keys())].sort()).toEqual(
       ACTIVATE_PARTS.filter((part) => part !== 'reason'),
@@ -170,10 +159,7 @@ it(
     await mount(server);
     const form = await openActivate(PID.pendingJd);
     await fillActivation(form);
-    await verify(await stepUp(form));
-    await waitFor(() =>
-      expect(server.requests('POST', activateUrl(PENDING_JD_ID))).toHaveLength(1),
-    );
+    await submitActivation(server, form, activateUrl(PENDING_JD_ID));
     const current = await dialog(ACTIVATE);
     await waitFor(() => fieldError(textbox(current, LABEL.confirmedAt)));
     await waitFor(() => fieldError(fileInput(current)));
@@ -190,10 +176,8 @@ it(
     const form = await openActivate(PID.pendingTaobao);
     expect(document.body.textContent).not.toMatch(SCENE_ACTIVE);
     await fillActivation(form);
-    await verify(await stepUp(form));
-    await waitFor(() =>
-      expect(server.requests('POST', activateUrl(PENDING_TAOBAO_ID))).toHaveLength(1),
-    );
+    allowActivation(server, PENDING_TAOBAO_ID);
+    await submitActivation(server, form, activateUrl(PENDING_TAOBAO_ID));
     await waitFor(() => expect(document.body.textContent).toMatch(SCENE_ACTIVE));
     expect(document.body.textContent).toMatch(/先停用/);
     await settle();
@@ -217,7 +201,7 @@ it(
     const form = await openActivate(PID.pendingJd);
     expect(document.body.textContent).not.toMatch(CONFLICT);
     await fillActivation(form);
-    await verify(await stepUp(form));
+    await submitActivation(server, form, activateUrl(PENDING_JD_ID));
     await waitFor(() => expect(document.body.textContent).toMatch(CONFLICT));
     await waitFor(() => expect(server.requests('GET', PIDS)).toHaveLength(2));
     await waitFor(() => expect(row('4010').textContent).toContain('4010'));

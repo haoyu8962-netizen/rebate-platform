@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { assertRequest, confirm } from '../admin-step-up-tiers/manual-paid.ts';
 import {
   MANUAL,
   REASONS,
   approvedRows,
-  assertRequest,
   button,
   buttons,
   checkbox,
   click,
-  confirm,
   dialogs,
   disabled,
   fillRows,
@@ -25,7 +24,6 @@ import {
   select,
   serverFor,
   settled,
-  verify,
   writes,
   type ResultItem,
 } from './helpers.ts';
@@ -44,7 +42,6 @@ it(
     const reads = server.reads().length;
     try {
       await confirm(server, modal, true);
-      await verify(true);
       await waitFor(() => expect(writes(server)).toHaveLength(1));
       assertRequest(server, body);
       await waitFor(() => expect(dialogs()).toEqual([modal]));
@@ -113,7 +110,6 @@ it(
     const body = await fillRows(modal, rows);
     const reads = server.reads().length;
     await confirm(server, modal);
-    await verify();
     await notice('已录入 1 张，跳过 11 张', modal);
     await settled(server);
     assertRequest(server, body);
@@ -154,7 +150,6 @@ it(
     const modal = await open();
     const body = await fillRows(modal, rows);
     await confirm(server, modal);
-    await verify();
     await notice('已录入 0 张，跳过 2 张', modal);
     await settled(server);
     assertRequest(server, body);
@@ -170,7 +165,6 @@ it(
     const nextBody = await fillRows(next, rows);
     server.once('POST', MANUAL, () => reply(server, paid(rows)));
     await confirm(server, next);
-    await verify();
     await notice('已录入 2 张，跳过 0 张', next);
     await settled(server);
     assertRequest(server, nextBody, 2);

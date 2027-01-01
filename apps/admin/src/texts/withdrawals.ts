@@ -14,6 +14,8 @@ export const withdrawalsTexts = {
   moreTags: (texts: readonly string[]): string => `另有 ${texts.length} 项：${texts.join('、')}`,
   unknownOutcome: '没有收到确定的结果，可能已经生效；原样再提交不会重复处理。',
   earlierUnknown: '上次提交没有收到确定的结果，可能已经生效，请先核对最新状态。',
+  /** 结果未知后的【重试】收到 42901：没有处理，也不说明上次提交的结果。 */
+  retryLimited: '操作太频繁，这次重试没有处理，请稍候几秒再重试',
   /** 「待审」页签的口径（BR-WDR-08 细则，后台体验 C-8）。 */
   pendingTabHint: '「待审」含待审核和已通过还没执行打款的单',
   /** 已选栏：按状态分别计数与合计。 */
@@ -322,7 +324,7 @@ export const withdrawalsTexts = {
     summary: (approved: number, skipped: number): string =>
       `通过 ${approved} 张，跳过 ${skipped} 张；列表已刷新。`,
   },
-  /** 【批量手动打款】（F1-08al，契约 adminBatchManualPaid；BR-WDR-16、BR-ID-34 动态码档）。 */
+  /** 【批量手动打款】（F1-08al，契约 adminBatchManualPaid；BR-WDR-16）。 */
   manualPaid: {
     entry: '批量手动打款',
     willRecord: (count: number, total: string): string => `将录入 ${count} 张，合计应付 ${total}`,
@@ -353,14 +355,8 @@ export const withdrawalsTexts = {
     close: '关闭',
     retry: '重试',
     toList: '去列表核对',
-    operation: '提现批量手动打款',
-    stepUpTarget: (count: number): string => `提现单：${count} 张`,
-    stepUpAgain: '动态码凭证已失效，请重新输入动态码',
     unknownTitle: '上次提交结果未知',
     unknownDescription:
-      '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复录入），或【去列表核对】。',
-    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
-    unknownDescriptionWaived:
       '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（按原内容再提交一次，不会重复录入），或【去列表核对】。',
     paid: '已录入',
     noResult: '服务端未返回该单的执行结果，请刷新后核对',
@@ -411,11 +407,10 @@ export const withdrawalsTexts = {
     unknownTitle: '上次提交结果未知',
     executeUnknownDescription:
       '没有收到确定的结果，打款可能已经发起。可以【重试】（重新验证动态码后按原内容再提交一次，不会重复打款），或【刷新详情核对】。',
+    /** …Waived: for an account whose step-up is waived (useStepUpWaived), here and below. */
     executeUnknownDescriptionWaived:
       '没有收到确定的结果，打款可能已经发起。可以【重试】（按原内容再提交一次，不会重复打款），或【刷新详情核对】。',
     manualUnknownDescription:
-      '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复录入），或【刷新详情核对】。',
-    manualUnknownDescriptionWaived:
       '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（按原内容再提交一次，不会重复录入），或【刷新详情核对】。',
     refreshed: '详情已刷新，请以页面上的最新状态为准。',
   },

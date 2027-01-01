@@ -6,6 +6,7 @@
 // 支付宝单相同、发出的 items 同形；【撤销微信转账】先隐藏（D10-2017）、【重新计算】不做。除 ENTRY#5 外只看不点不发写请求。
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { assertRequest, confirm } from '../admin-step-up-tiers/manual-paid.ts';
 import type { PermissionSnapshot } from '../../../../apps/admin/src/providers/access-control/index.ts';
 import { PAYEE } from '../admin-withdrawals/fixtures.ts';
 import {
@@ -13,13 +14,11 @@ import {
   MANUAL,
   MANUAL_BODY,
   MANUAL_ENTRY,
-  NAME,
   REVIEWER_ONLY,
   SUPER,
   TEXT,
   VIEWER,
   approved,
-  assertManual,
   assertNoOtherActions,
   entries,
   executes,
@@ -32,9 +31,7 @@ import {
   paidReply,
   serverFor,
   settled,
-  submit,
   transfer,
-  verify,
   type Withdrawal,
 } from './helpers.ts';
 
@@ -153,11 +150,10 @@ it(
 
       const modal = await openManual(server);
       await fillEntry(modal);
-      await submit(server, modal, NAME.manualSubmit);
-      await verify();
+      await confirm(server, modal);
       await waitFor(() => expect(manuals(server)).toHaveLength(1));
       await settled(server);
-      assertManual(server, 0, MANUAL_BODY);
+      assertRequest(server, MANUAL_BODY);
       await inDialog(TEXT.paid);
       expect(manuals(server), label).toHaveLength(1);
       expect(executes(server), label).toEqual([]);

@@ -1,10 +1,9 @@
 // Reason step of 【查看完整手机号】: the operator states why (1–200 characters, sent with the
-// reveal and kept in the audit log). Nothing is sent here; 【验证并查看】 hands over to the totp
-// step-up.
+// reveal and kept in the audit log). Nothing is sent here: the caller sends it, and brings the
+// typed reason back (`initialReason`) when the verification it was asked for is cancelled.
 import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -22,7 +21,6 @@ export function ReasonModal({
   onCancel,
   onConfirm,
 }: ReasonModalProps): ReactElement {
-  const waived = useStepUpWaived();
   const reasonId = useId();
   const errorId = useId();
   const [reason, setReason] = useState(initialReason);
@@ -34,7 +32,7 @@ export function ReasonModal({
     }
     onConfirm(reason);
   };
-  const dirty = reason !== initialReason;
+  const dirty = reason !== '';
   const discard = useDiscard({ dirty, text: t.cancel, onClose: onCancel });
   return (
     <Modal
@@ -50,7 +48,7 @@ export function ReasonModal({
         <Flex justify="end" gap={8}>
           {discard.button}
           <Button type="primary" onClick={confirm}>
-            {waived ? t.submitWaived : t.submit}
+            {t.submit}
           </Button>
         </Flex>
       }

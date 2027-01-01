@@ -1,14 +1,15 @@
 // 联盟授权表的行操作（design-hifi AdmUserUnionReset / AdmUserUnionDisable；契约
 // adminResetUserUnionBinding / adminDisableUserUnionBinding / adminEnableUserUnionBinding）：
-// 确认框（后果说明 + 必填原因）→ 动态码 → 一次 POST …/union-bindings/{platform}/{action}，
-// 带 X-Step-Up-Token，body 只有去首尾空白的原因与该行 row_version，不带 Idempotency-Key。
+// 确认框（后果说明 + 必填原因）→ 一次 POST …/union-bindings/{platform}/{action}，body 只有
+// 去首尾空白的原因与该行 row_version，不带 Idempotency-Key。只有【重置授权】是 sudo 档（BR-ID-34）：
+// 确认后先提交，服务端回 10003 才验证、带 X-Step-Up-Token 重发；停用与恢复不验证。
 // 成功、20902、30154 之后重新拉详情；其余失败在按钮上方说明并保留已填原因，不自动重发。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Modal, Typography, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { StepUpModal } from '../../components/step-up/index.ts';
+import { AccountStepUpModal } from '../../components/step-up/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -255,9 +256,12 @@ function ActionDialog({
   const [failure, setFailure] = useState<WriteFailure>();
   const platform = platformLabel(target.platform);
   const actionName = t.actions[target.action];
+  /** BR-ID-34：三种操作里只有重置授权要二次验证。 */
+  const verified = target.action === 'reset';
 
   const write = useVerifiedWrite<ActionPayload, UnionBinding>({
     url: `${USERS_URL}/${encodeURIComponent(user.user_id)}/union-bindings/${encodeURIComponent(target.platform)}/${target.action}`,
+    stepUp: verified ? 'sudo' : 'none',
     onSaved: (row) => {
       void notify.success(t.success[target.action](platform));
       onClose();
@@ -305,9 +309,9 @@ function ActionDialog({
 
   return (
     <>
-      {/* 动态码与发送期间确认框先收起（原因保留），验证取消或写入失败后再回来；两层对话框同时
-          挂着时，antd 在测试环境给两个标题同一个 id，动态码对话框的名字会被读成确认框的。 */}
-      {busy ? null : (
+      {/* 发送期间确认框留着、锁住；重置授权要验证时先收起（原因保留），验证结束后再回来：两层对话框同时
+          挂着时，antd 在测试环境给两个标题同一个 id，验证对话框的名字会被读成确认框的。 */}
+      {write.phase === 'verify' ? null : (
         <Modal
           open
           {...DIALOG_PROPS}
@@ -316,6 +320,7 @@ function ActionDialog({
           title={t.title(actionName, platform)}
           destroyOnHidden
           keyboard={reason === ''}
+          closable={!busy}
           onCancel={discard.close}
           footer={
             <DialogFooter
@@ -360,15 +365,19 @@ function ActionDialog({
           </Form>
         </Modal>
       )}
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
-        operation={t.operations[target.action]}
-        details={[t.stepUpTarget(user.user_id, platform), ...(write.again ? [t.stepUpAgain] : [])]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
-      />
+      {verified ? (
+        <AccountStepUpModal
+          open={write.phase === 'verify'}
+          operation={t.stepUpOperation}
+          details={[
+            t.stepUpTarget(user.user_id, platform),
+            ...(write.again ? [t.stepUpAgain] : []),
+          ]}
+          onSubmit={write.verify}
+          onClose={write.cancel}
+          onVerified={write.onVerified}
+        />
+      ) : null}
     </>
   );
 }

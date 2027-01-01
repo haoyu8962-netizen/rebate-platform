@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { askUnfreeze, changeRisk } from '../admin-step-up-tiers/user-risk.ts';
+import { replyRisk } from '../admin-step-up-tiers/user-replies.ts';
 import {
   DETAIL,
   LATER,
@@ -32,8 +34,8 @@ import {
   nameOf,
   openUser,
   passOf,
-  perform,
   readAgain,
+  reasonField,
   reasonHint,
   settled,
   timeHint,
@@ -66,7 +68,7 @@ it(
       return failure(20902, { resource: 'user_risk_state' });
     });
     await openUser(server);
-    const { write, prior } = await perform(server, 'freeze', FREEZE);
+    const { write, prior } = await changeRisk(server, 'freeze', FREEZE);
     expectBody(
       write,
       {
@@ -84,7 +86,8 @@ it(
     await headerShows('normal');
     await closeConfirmations();
 
-    const retry = await perform(server, 'freeze', FREEZE);
+    replyRisk(server);
+    const retry = await changeRisk(server, 'freeze', FREEZE);
     expectBody(
       retry.write,
       {
@@ -95,7 +98,7 @@ it(
       },
       'none',
     );
-    expect(passOf(retry.write)).toBe(server.issued[1]);
+    expect(passOf(retry.write)).toBeNull();
     expect(server.answerOf(retry.write)).toBe(0);
     await announceSuccess(retry.prior, 'freeze');
     await headerShows('frozen');
@@ -115,7 +118,8 @@ it(
       reason_category: 'other',
       reason: '另一位运营已处理',
     });
-    const { write, prior } = await perform(server, 'ban', BAN);
+    replyRisk(server);
+    const { write, prior } = await changeRisk(server, 'ban', BAN);
     expectBody(write, {
       action: 'ban',
       reason_category: 'malicious_rights',
@@ -130,7 +134,8 @@ it(
     await expectEntries(['unfreeze', 'ban'], ['freeze']);
     await closeConfirmations();
 
-    const retry = await perform(server, 'ban', BAN);
+    replyRisk(server);
+    const retry = await changeRisk(server, 'ban', BAN);
     expectBody(retry.write, {
       action: 'ban',
       reason_category: 'malicious_rights',
@@ -148,20 +153,22 @@ it(
   '[AC-F1-07jd-ERROR#3] 20902 之后重拉详情失败：提示未能刷新，不显示成功、不自动重发',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
+    await openUser(server);
+    const step = await askUnfreeze(server, REASON);
     server.once('PUT', RISK_PATH, () => {
       server.changeElsewhere({ reason: '另一位运营已复核' });
       // The read after the conflict fails (registered here: the opening read must succeed).
       server.once('GET', DETAIL, () => Promise.reject(new TypeError('offline')));
       return failure(20902, { resource: 'user_risk_state' });
     });
-    await openUser(server);
-    const { write, prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const { prior } = step;
+    const write = await step.finish();
     await readAgain(server, write);
     await waitFor(() =>
       expect(freshText(prior), 'a could-not-refresh notice').toMatch(HINT.refreshFailed),
     );
     expectNoSuccess(prior);
-    expect(server.writes(), 'no automatic resend').toHaveLength(1);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -170,12 +177,14 @@ it(
   '[AC-F1-07jd-ERROR#4] 44004：提示当前状态不能做此操作并重拉详情；用户已转申诉中时标题行显示申诉中、不再有可用按钮',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
+    await openUser(server);
+    const step = await askUnfreeze(server, REASON);
     server.once('PUT', RISK_PATH, () => {
       server.changeElsewhere({ state: 'appealing' });
       return failure(44004);
     });
-    await openUser(server);
-    const { write, prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const { prior } = step;
+    const write = await step.finish();
     await announce(prior, HINT.notAllowed);
     await readAgain(server, write);
     expectNoSuccess(prior);
@@ -183,7 +192,7 @@ it(
     await waitFor(() =>
       expect(usable(main(), ANY_ENTRY).map(nameOf), 'no usable risk entry').toEqual([]),
     );
-    expect(server.writes(), 'no automatic resend').toHaveLength(1);
+    expect(server.writes(), 'no automatic resend').toHaveLength(2);
   },
   FLOW_TIMEOUT,
 );
@@ -192,14 +201,18 @@ it(
   '[AC-F1-07jd-ERROR#5] 20001 [reason]：在原因旁说明规则（对话框仍在、已填内容保留），不显示成功、状态不变',
   async () => {
     const server = createServer(userIn('frozen'), { writes: ['unfreeze'] });
-    server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['reason'] }));
     await openUser(server);
-    const { prior } = await perform(server, 'unfreeze', { reason: REASON });
+    const step = await askUnfreeze(server, REASON);
+    server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['reason'] }));
+    const { prior } = step;
+    await step.finish();
     await waitFor(() => expect(confirmations(), 'the dialog is still open').toHaveLength(1));
     await waitFor(() =>
       expect(reasonHint(prior, false), 'a hint beside the reason').toMatch(HINT.reason),
     );
     expectNoSuccess(prior);
+    expect(reasonField(confirmations()[0]!).value).toBe(REASON);
+    expect(server.writes()).toHaveLength(2);
     await closeConfirmations();
     await unchanged(server, 'frozen', ROW.frozen, ['unfreeze', 'ban'], ['freeze']);
   },
@@ -212,7 +225,7 @@ it(
     const server = createServer(userIn('normal'), { writes: ['freeze'] });
     server.once('PUT', RISK_PATH, () => failure(20001, { fields: ['frozen_until'] }));
     await openUser(server);
-    const { write, prior } = await perform(server, 'freeze', { ...FREEZE, period: LATER });
+    const { write, prior } = await changeRisk(server, 'freeze', { ...FREEZE, period: LATER });
     expectBody(
       write,
       {
@@ -240,7 +253,7 @@ it(
     const server = createServer(userIn('normal'), { writes: ['ban'] });
     server.once('PUT', RISK_PATH, () => failure(10403, { reason: 'admin_permission_denied' }));
     await openUser(server);
-    const { prior } = await perform(server, 'ban', BAN);
+    const { prior } = await changeRisk(server, 'ban', BAN);
     await announce(prior, HINT.forbidden);
     await settled(server);
     expectNoSuccess(prior);
@@ -257,7 +270,7 @@ it(
     const server = createServer(userIn('banned'), { writes: ['unban'] });
     server.once('PUT', RISK_PATH, () => Promise.reject(new TypeError('offline')));
     await openUser(server);
-    const { prior } = await perform(server, 'unban', { reason: REASON });
+    const { prior } = await changeRisk(server, 'unban', { reason: REASON });
     await announce(prior, HINT.failed);
     await settled(server);
     expectNoSuccess(prior);

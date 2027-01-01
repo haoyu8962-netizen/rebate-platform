@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { compareSudo } from '../admin-step-up-tiers/optional-union.ts';
+import { submitUpload } from '../admin-step-up-tiers/optional-upload.ts';
 import * as pid from '../admin-union-pids/fixtures.ts';
 import { LABEL, choose, chooseFile, fillTime, textbox } from '../admin-union-pids/helpers.ts';
 import * as union from '../admin-unions/fixtures.ts';
@@ -155,7 +157,7 @@ async function compareUnion(action: Action) {
 it('[AC-F1-08czm#43] 重新授权免验只确认一次，取消不发起，保留账号和原因', async () => {
   vi.stubGlobal('open', () => null);
   const reason = '到期前续期';
-  const { body } = await compareUnion({
+  const action = {
     method: 'POST',
     path: union.START,
     result: union.SESSION,
@@ -163,13 +165,14 @@ it('[AC-F1-08czm#43] 重新授权免验只确认一次，取消不发起，保�
     title: '重新授权：测试 OAuth 账号',
     fillForm: async (box) => fill(await field(box, /原因/), reason),
     submit: /开始授权|确认授权|重新授权/,
-  });
+  } satisfies Action;
+  const { body } = await compareSudo(action, run, read);
   expect(body).toEqual({ reason });
 });
 
 it('[AC-F1-08czm#44] 录入联盟凭据免验只确认原表单，取消不保存，保留凭据和原因', async () => {
   const reason = '手工更新凭据';
-  const { body } = await compareUnion({
+  const action = {
     method: 'PUT',
     path: union.CREDENTIAL,
     result: { ...union.rows()[1], auth_status: 'active', auth_expires_at: union.NEW_EXPIRY },
@@ -180,7 +183,8 @@ it('[AC-F1-08czm#44] 录入联盟凭据免验只确认原表单，取消不保�
       await fill(await field(box, /原因/), reason);
     },
     submit: /保\s*存/,
-  });
+  } satisfies Action;
+  const { body } = await compareSudo(action, run, read);
   expect(body).toEqual({ credential: union.SECRET, reason });
 });
 
@@ -193,7 +197,7 @@ it('[AC-F1-08czm#45] 登记推广位免验只确认原表单，取消不登记�
     pid: '2005',
     pid_scene: 'share',
   };
-  const { body } = await compareUnion({
+  const action = {
     method: 'POST',
     path: pid.PIDS,
     result: { ...pending, ...value, pid_id: '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6d05' },
@@ -208,13 +212,14 @@ it('[AC-F1-08czm#45] 登记推广位免验只确认原表单，取消不登记�
       await fill(textbox(box, LABEL.reason), reason);
     },
     submit: /登\s*记/,
-  });
+  } satisfies Action;
+  const { body } = await compareSudo(action, run, read);
   expect(body).toEqual({ ...value, reason });
 });
 
 it('[AC-F1-08czm#46] 修改推广位免验取消不写，仍只提交改动项、版本和原因', async () => {
   const reason = '更正推广位编号';
-  const { body } = await compareUnion({
+  const action = {
     method: 'PATCH',
     path: pid.pidUrl(pending.pid_id),
     result: { ...pending, pid: '4003', row_version: pending.row_version + 1 },
@@ -225,14 +230,15 @@ it('[AC-F1-08czm#46] 修改推广位免验取消不写，仍只提交改动项�
       await fill(textbox(box, LABEL.reason), reason);
     },
     submit: /保\s*存/,
-  });
+  } satisfies Action;
+  const { body } = await compareSudo(action, run, read);
   expect(body).toEqual({ pid: '4003', expected_row_version: pending.row_version, reason });
 });
 
 it('[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，时间、截图和原因相同', async () => {
   const reason = '花卷云已忽略';
   const time = '2026-10-05T09:30:00+08:00';
-  const { body } = await compareUnion({
+  const action = {
     method: 'POST',
     path: pid.activateUrl(pending.pid_id),
     result: {
@@ -250,7 +256,25 @@ it('[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，�
       await fill(textbox(box, LABEL.reason), reason);
     },
     submit: /启\s*用/,
+  } satisfies Action;
+  const waived = await run(action, true);
+  unmount();
+
+  const app = await mount('/unions', (call) => {
+    if (call.path === PERMISSIONS) return ok(operator(false));
+    return call.method === 'GET' ? read(call) : undefined;
   });
+  captureUpload(app, action);
+  await tab(/^推广位$/);
+  await press(action.entry);
+  const box = await dialog(action.title);
+  await action.fillForm(box);
+  const sent = await submitUpload(app, box, action.submit);
+  expect(sent.method).toBe(action.method);
+  expect(sent.path).toBe(action.path);
+  expect(sent.body).toBeInstanceOf(FormData);
+  const body = parts(sent.body as FormData);
+  expect({ body, query: Object.fromEntries(sent.url.searchParams) }).toStrictEqual(waived);
   expect(body).toEqual({
     version: String(pending.row_version),
     time: expect.any(String),
@@ -262,7 +286,7 @@ it('[AC-F1-08czm#47] 启用推广位免验只确认一次，取消不上传，�
 
 it('[AC-F1-08czm#48] 停用推广位免验只确认一次，取消不写，保留原版本和原因', async () => {
   const reason = '更换推广位';
-  const { body } = await compareUnion({
+  const action = {
     method: 'POST',
     path: pid.retireUrl(active.pid_id),
     result: { ...active, status: 'retired', row_version: active.row_version + 1 },
@@ -270,7 +294,8 @@ it('[AC-F1-08czm#48] 停用推广位免验只确认一次，取消不写，保�
     title: '停用推广位',
     fillForm: async (box) => fill(textbox(box, LABEL.reason), reason),
     submit: /停\s*用/,
-  });
+  } satisfies Action;
+  const { body } = await compareSudo(action, run, read);
   expect(body).toEqual({ expected_row_version: active.row_version, reason });
 });
 

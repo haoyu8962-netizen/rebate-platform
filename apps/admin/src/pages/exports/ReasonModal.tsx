@@ -1,10 +1,9 @@
 // Reason step of 【重试】 for an unmasked export (masked=false): the operator states why (1–200
-// characters, sent with the retry and kept in the audit log). Nothing is sent here; the confirm
-// button hands over to the totp step-up.
+// characters, sent with the retry and kept in the audit log). Nothing is sent here: the caller
+// sends it, and brings the reason back when the verification it was asked for is cancelled.
 import { Button, Flex, Form, Input, Modal, Typography, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { exportsTexts } from '../../texts/exports.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -12,16 +11,21 @@ import { REASON_MAX, validReason } from './model.ts';
 const t = exportsTexts.reason;
 
 export interface ReasonModalProps {
+  /** The reason already typed for this retry. */
+  readonly initialReason?: string;
   readonly onCancel: () => void;
   readonly onConfirm: (reason: string) => void;
 }
 
-export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactElement {
+export function ReasonModal({
+  initialReason = '',
+  onCancel,
+  onConfirm,
+}: ReasonModalProps): ReactElement {
   const { token } = theme.useToken();
-  const waived = useStepUpWaived();
   const reasonId = useId();
   const errorId = useId();
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(initialReason);
   const [invalid, setInvalid] = useState(false);
   const confirm = () => {
     if (!validReason(reason)) {
@@ -45,13 +49,13 @@ export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactEle
         <Flex justify="end" gap={8}>
           <Button onClick={onCancel}>{t.cancel}</Button>
           <Button type="primary" onClick={confirm}>
-            {waived ? t.submitWaived : t.submit}
+            {t.submit}
           </Button>
         </Flex>
       }
     >
       <Flex vertical gap={16}>
-        <Typography.Text>{waived ? t.noteWaived : t.note}</Typography.Text>
+        <Typography.Text>{t.note}</Typography.Text>
         <Form layout="vertical" component="div">
           {/* The character count sits below the box: one line of room keeps it clear of the footer. */}
           <Form.Item

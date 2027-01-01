@@ -4,7 +4,6 @@ import { useRef, type ReactElement, type ReactNode } from 'react';
 import { useRevealNotices } from '../../../components/dialog/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
-import { useStepUpWaived } from '../../../components/step-up/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
 import { REASON_MAX } from '../model.ts';
@@ -138,12 +137,17 @@ export function DialogFooter({
   cancel,
   onSubmit,
 }: DialogFooterProps): ReactElement {
-  const waived = useStepUpWaived();
   return (
     <Flex justify="end" gap={8}>
       {cancel}
-      <Button type="primary" danger={danger} disabled={busy} onClick={onSubmit}>
-        {submitText ?? (waived ? t.submitWaived : t.submit)}
+      <Button
+        type="primary"
+        autoInsertSpace={false}
+        danger={danger}
+        disabled={busy}
+        onClick={onSubmit}
+      >
+        {submitText ?? t.submit}
       </Button>
     </Flex>
   );

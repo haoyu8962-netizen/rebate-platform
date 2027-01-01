@@ -1,21 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  CREDENTIAL,
-  PHONES,
-  PHONE,
-  POLL,
-  SECRET,
-  START,
-  createServer,
-  failure,
-} from './fixtures.ts';
+import { SHORT, sudoRequired } from '../admin-step-up-tiers/union-requests.ts';
+import { submitPhone } from '../admin-step-up-tiers/union-phones.ts';
+import { askSudo, noVerification } from '../admin-step-up-tiers/union-submit.ts';
+import { CREDENTIAL, PHONES, PHONE, POLL, SECRET, START, createServer } from './fixtures.ts';
 import {
   FLOW_TIMEOUT,
   assertWrite,
-  button,
-  click,
   fill,
   mount,
   openAdd,
@@ -23,8 +15,6 @@ import {
   openOAuth,
   openRemove,
   settle,
-  stepUp,
-  verify,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -41,7 +31,6 @@ it.each([
   '[AC-F1-10ga-STEPUP#1] $action 的 10003 totp 不自动重发；再次动态码后使用新 token',
   async ({ action, method, path }) => {
     const server = createServer();
-    server.once(method, path, () => failure(10003, { tier: 'totp' }));
     // The test ends as soon as the re-verified write is observed; no external popup.
     vi.spyOn(window, 'open').mockReturnValue(null);
     await mount(server);
@@ -55,23 +44,23 @@ it.each([
             : await openRemove(server);
     if (action === 'manual') await fill(within(form).getByLabelText(/^(?:新)?凭据$/), SECRET);
     if (action === 'add') await fill(within(form).getByLabelText(/^(?:告警)?手机号$/), PHONE);
-    await verify(await stepUp(form));
-    await waitFor(() => expect(server.requests(method, path)).toHaveLength(1));
-    await settle();
-    expect(server.requests('GET', POLL)).toEqual([]);
-    // Permit the shared gate to reopen immediately or offer an explicit re-verification button.
-    if (screen.queryByRole('dialog', { name: '二次验证 · 动态码' }) === null) {
-      expect(document.body.textContent).toMatch(/动态码|二次验证|重新验证/);
-      const current = screen.getAllByRole('dialog').at(-1)!;
-      if (action === 'manual') await fill(within(current).getByLabelText(/^(?:新)?凭据$/), SECRET);
-      await click(button(current, /重新验证|验证并|确认|提交|保存/));
+    if (action === 'add' || action === 'remove') {
+      const failures = () => screen.queryAllByText(/失败|出错|无法|错误|未完成|请重试/);
+      const before = failures().length;
+      await submitPhone(server, form, action === 'add' ? 'POST' : 'DELETE', sudoRequired);
+      await waitFor(() => expect(failures().length).toBeGreaterThan(before), SHORT);
+      await settle();
+      noVerification(server);
+      expect(server.requests(method, path)).toHaveLength(1);
+      expect(server.requests('GET', POLL)).toEqual([]);
+      return;
     }
-    const second = await screen.findByRole('dialog', { name: '二次验证 · 动态码' });
+    const step = await askSudo(server, form, method, path);
     expect(server.requests(method, path)).toHaveLength(1);
-    await verify(second);
-    await waitFor(() => expect(server.requests(method, path)).toHaveLength(2));
-    assertWrite(server.requests(method, path)[0]!);
-    assertWrite(server.requests(method, path)[1]!, 'test-totp-2');
+    expect(server.requests('GET', POLL)).toEqual([]);
+    const replay = await step.confirm();
+    expect(server.requests(method, path)).toHaveLength(2);
+    assertWrite(replay);
   },
   FLOW_TIMEOUT,
 );

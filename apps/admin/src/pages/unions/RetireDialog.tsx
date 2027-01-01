@@ -1,10 +1,9 @@
-// 【停用】（只 active 行）：确认 + 选填原因 → 动态码 → POST …/{pid_id}/retire（expected_row_version、
-// reason）。停用的推广位仍留在白名单里，之后不再有任何操作；20902 交给页签提示刷新并重新读取。
+// 【停用】（只 active 行）：确认 + 选填原因 → POST …/{pid_id}/retire（expected_row_version、reason），
+// 服务端回 10003 才验证。停用的推广位仍留在白名单里，之后不再有任何操作；20902 交给页签提示刷新并重新读取。
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
-import { useStepUpWaived } from '../../components/step-up/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -36,12 +35,17 @@ export function RetireDialog({
   onConflict,
 }: RetireDialogProps): ReactElement | null {
   const getProvider = useDataProvider();
-  const waived = useStepUpWaived();
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [message, setMessage] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyValue] = useState(false);
+  /** 在途保护不等渲染：同一帧里的第二次点击也不发。 */
+  const busyRef = useRef(false);
+  const setBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusyValue(next);
+  };
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -52,7 +56,7 @@ export function RetireDialog({
 
   const operation = t.pids.retireOperation(row.pid);
 
-  const send = async (payload: PidRetireRequest, stepUpToken: string): Promise<void> => {
+  const send = async (payload: PidRetireRequest, stepUpToken?: string): Promise<void> => {
     if (!alive.current) return;
     setBusy(true);
     setMessage(undefined);
@@ -64,7 +68,7 @@ export function RetireDialog({
         url: retireUrl(row.pid_id),
         method: 'post',
         payload,
-        meta: { stepUpToken },
+        ...(stepUpToken === undefined ? {} : { meta: { stepUpToken } }),
       });
       if (!alive.current) return;
       setBusy(false);
@@ -75,7 +79,8 @@ export function RetireDialog({
       if (code === 10003) {
         stepUp.ask({
           operation,
-          again: true,
+          // 第一次提交不带凭证，此时还没验证过，不说「上次验证已失效」。
+          again: stepUpToken !== undefined,
           run: (token) => void send(payload, token),
           onCancel: () => setBusy(false),
         });
@@ -97,7 +102,7 @@ export function RetireDialog({
   };
 
   const submit = () => {
-    if (busy) return;
+    if (busyRef.current) return;
     const note = reason.trim();
     if (codePointLength(note) > REASON_MAX) {
       setReasonError(t.reasonInvalid);
@@ -109,7 +114,7 @@ export function RetireDialog({
       expected_row_version: row.row_version,
       ...(note === '' ? {} : { reason: note }),
     };
-    stepUp.ask({ operation, confirmed: true, run: (token) => void send(payload, token) });
+    void send(payload);
   };
 
   // 结果未知后直接关闭（可能已经生效）；又改过才问。
@@ -122,7 +127,7 @@ export function RetireDialog({
     onClose,
   });
 
-  // 动态码对话框打开时先收起（见 StepUp.open）。
+  // 验证对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
     <Modal
@@ -145,7 +150,7 @@ export function RetireDialog({
             aria-busy={busy || undefined}
             onClick={submit}
           >
-            {waived ? t.pids.retireSubmitWaived : t.pids.retireSubmit}
+            {t.pids.retireSubmit}
           </Button>
         </Flex>
       }

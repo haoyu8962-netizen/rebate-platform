@@ -6,6 +6,13 @@
 // 照旧重新验证后原键原体（D10-2060 / D10-2061）。
 import { cleanup, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import {
+  alertTexts,
+  assertRequest,
+  confirm,
+  expectManualFailure,
+  retryManual,
+} from '../admin-step-up-tiers/manual-paid.ts';
 import { ok } from '../admin-withdrawals/fixtures.ts';
 import {
   BATCHES,
@@ -23,7 +30,6 @@ import {
   TEXT,
   WID,
   assertExecute,
-  assertManual,
   assertSameWrites,
   assertUnknown,
   buttons,
@@ -58,7 +64,6 @@ import {
   settled,
   shows,
   statusShown,
-  step,
   stepDialogs,
   submit,
   submitAgainFrom,
@@ -195,17 +200,16 @@ it(
     await mount(server, MANUAL_ENTRY);
     const modal = await openManual(server);
     const typed = await fillEntry(modal);
-    await submit(server, modal, NAME.manualSubmit);
-    await verify();
+    await confirm(server, modal);
     await waitFor(() => expect(manuals(server)).toHaveLength(1));
     await settled(server);
-    assertManual(server, 0);
+    assertRequest(server, MANUAL_BODY);
     await assertUnknown(server, payDialog());
     expect(values(payDialog())).toEqual(typed);
     expect(buttons(payDialog(), NAME.manualSubmit).filter((node) => !disabled(node))).toEqual([]);
 
-    await retry(server, payDialog());
-    assertManual(server, 1);
+    await retryManual(server, payDialog());
+    assertRequest(server, MANUAL_BODY, 2);
     assertSameWrites(server, MANUAL, 2);
     await inDialog(TEXT.paid);
     expect(shows(payDialog(), TEXT.unknown)).toBe(false);
@@ -224,11 +228,10 @@ it(
       await mount(server, MANUAL_ENTRY);
       const modal = await openManual(server);
       const typed = await fillEntry(modal);
-      await submit(server, modal, NAME.manualSubmit);
-      await verify();
+      await confirm(server, modal);
       await waitFor(() => expect(manuals(server)).toHaveLength(1));
       await settled(server);
-      assertManual(server, 0);
+      assertRequest(server, MANUAL_BODY);
       await assertUnknown(server, payDialog());
       expect(values(payDialog())).toEqual(typed);
       await checkedElsewhere(server, payDialog());
@@ -252,34 +255,33 @@ it(
     await mount(server, MANUAL_ENTRY);
     const modal = await openManual(server);
     const typed = await fillEntry(modal);
-    await submit(server, modal, NAME.manualSubmit);
-    await verify();
+    await confirm(server, modal);
     await waitFor(() => expect(manuals(server)).toHaveLength(1));
     await settled(server);
     await assertUnknown(server, payDialog());
 
-    // Plain 10003: verify again, the same key and bytes after it.
-    await retry(server, payDialog());
-    await step();
-    await notice(TEXT.again);
-    await settle();
-    expect(manuals(server), 'nothing resent before the new verification').toHaveLength(2);
-    await verify();
-    await waitFor(() => expect(manuals(server)).toHaveLength(3));
-    await settled(server);
+    const previous = alertTexts();
+    await retryManual(server, payDialog());
+    await expectManualFailure(payDialog(), previous);
+    await assertUnknown(server, payDialog());
+    expect(values(payDialog())).toEqual(typed);
+    assertRequest(server, MANUAL_BODY, 2);
+    assertSameWrites(server, MANUAL, 2);
+
+    await retryManual(server, payDialog());
     // That one got 10403: still unknown.
     await notice(TEXT.manualForbidden);
     await assertUnknown(server, payDialog());
     expect(values(payDialog())).toEqual(typed);
     assertSameWrites(server, MANUAL, 3);
 
-    await retry(server, payDialog());
+    await retryManual(server, payDialog());
     await assertUnknown(server, payDialog());
     expect(stepDialogs()).toEqual([]);
     expect(values(payDialog())).toEqual(typed);
     assertSameWrites(server, MANUAL, 4);
 
-    await retry(server, payDialog());
+    await retryManual(server, payDialog());
     assertSameWrites(server, MANUAL, 5);
     await waitFor(() => expect(shows(document.body, TEXT.unknown)).toBe(false));
     expect(buttons(document.body, NAME.retry)).toEqual([]);
@@ -293,14 +295,13 @@ it(
     const changed = `${SERIAL}-2`;
     await fill(field(again, FIELD.serial), changed);
     await settle();
-    await submit(server, again, NAME.manualSubmit);
-    await verify();
+    await confirm(server, again);
     await waitFor(() => expect(manuals(server)).toHaveLength(6));
     await settled(server);
     const corrected: ManualPayload = {
       items: [{ ...MANUAL_BODY.items[0]!, channel_order_id: changed }],
     };
-    assertManual(server, 5, corrected);
+    assertRequest(server, corrected, 6);
     expect(keyOf(manuals(server)[5]!)).not.toBe(keyOf(manuals(server)[0]!));
     await inDialog(TEXT.paid);
   },

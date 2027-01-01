@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
+import { compareUserSudo } from '../admin-step-up-tiers/optional-users.ts';
 import { EXPORTS, FAILED, exportRow } from '../admin-audit-logs/audit-fixtures.ts';
-import { USER, compare, dialog, field, fill, ok, page, press } from './helpers.ts';
+import { USER, dialog, field, fill, ok, page, press } from './helpers.ts';
 
 it('[AC-F1-08czm#60] 重试完整手机号导出免验仍须确认新原因，取消不重试，保留原任务', async () => {
   const task = exportRow(FAILED, 'failed', {
@@ -13,7 +14,7 @@ it('[AC-F1-08czm#60] 重试完整手机号导出免验仍须确认新原因，�
   });
   const path = `${EXPORTS}/${task.id}/retry`;
   const reason = '重新核对注册资料，重试上次失败导出';
-  const body = await compare({
+  const body = await compareUserSudo({
     route: '/exports',
     path,
     keyed: false,
@@ -30,6 +31,7 @@ it('[AC-F1-08czm#60] 重试完整手机号导出免验仍须确认新原因，�
       return box;
     },
     submit: /重\s*试|重新生成|确\s*认/,
+    normalSubmit: /^确认重试$/,
   });
   expect(body).toEqual({ reason });
 });
