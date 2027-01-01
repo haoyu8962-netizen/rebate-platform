@@ -1,0 +1,159 @@
+{
+  "task": "F1-10kg",
+  "spec_ref": "26d8a1777d72058f9d711727f2f0f2561e1bd54f",
+  "spec_commit": "bf1e3c3f5858b30992296f7ca2b1593cd3af0e03",
+  "red_tests": [
+    "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#23] [BR-PROD-10] 库中还有旧行时，紧急开关和配置项列表都不再显示这些键",
+    "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#24] [BR-PROD-10] 管理员修改已删除的开关会收到 20001，旧行、版本和审计都不变",
+    "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#25] [BR-PROD-10] 从配置项接口改淘宝分享或预取设置也返回 20001，不写库",
+    "test/spec/content/no-core-switch/config.int.test.ts > [AC-F1-10kg#20] [BR-PROD-10] 旧配置不能关掉已接入平台，也不能开放未接入平台",
+    "test/spec/content/no-core-switch/registry.test.ts > [AC-F1-10kg#21] [BR-PROD-10] 后台不再登记转链、搜索和淘口令开关，客户端配置也不再读取旧键",
+    "test/spec/content/no-core-switch/registry.test.ts > [AC-F1-10kg#22] [BR-PROD-10] 淘宝分享、后台预取和每分钟预取次数都从配置登记表移除",
+    "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#17] [BR-PROD-10] 三个平台的旧搜索开关都已关闭时仍能搜到商品，首张卡也不预转链",
+    "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#18] [BR-PROD-10] 旧分享开关关闭后仍能用分享者的推广位生成淘宝链接和口令",
+    "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#19] [BR-PROD-10] 旧口令开关关闭后仍能解析淘口令，出卡时不转链",
+    "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#26] [BR-PRICE-12] 浏览淘宝详情只登记报价，点购买时才为这张卡转链",
+    "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#30] [BR-ATTR-05] 点击转出的链接不写回卡片，换绑定、换推广位或超过十五分钟都要重新转链",
+    "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#31] [BR-ATTR-27] 淘宝转链失败时三端都用本人的推广参数按商品编号打开，最多缓存一分钟",
+    "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#32] [BR-ATTR-27] 淘宝转链失败时 H5 和网页都返回 50301，不下发百川指令",
+    "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#33] [BR-ATTR-27] 券链接和短链不安全、格式不对或过长时，iOS 只按商品编号打开",
+    "test/spec/linking/open-click-convert/entries.int.test.ts > [AC-F1-10kg#34] [BR-ATTR-27] 淘宝进店已开启时，生产环境没有验证路径就不发授权也不转链，测试环境能进店",
+    "test/spec/linking/open-click-convert/entries.int.test.ts > [AC-F1-10kg#35] [BR-PROD-10] 旧配置关闭了京东和拼多多转链，两个平台仍能生成本人的分享链接",
+    "test/spec/linking/open-click-convert/identity.int.test.ts > [AC-F1-10kg#28] [BR-ATTR-05] 淘宝自购位换了但价格没变，点击用新位转链并记入打开日志",
+    "test/spec/linking/open-click-convert/identity.int.test.ts > [AC-F1-10kg#29] [BR-ATTR-05] 淘宝换位后变价，新卡和打开日志都记实际转链的新位，旧卡保持原样",
+    "test/spec/linking/open-click-convert/installed.int.test.ts > [AC-F1-10kg#37] [BR-ATTR-27] iOS 和安卓明确没装淘宝时，自购和打开别人的分享都不给网页步骤，鸿蒙仍保留",
+    "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#14] [BR-PROD-10] 库里写着关闭转链和维护中，淘宝、京东、拼多多仍能购买",
+    "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#15] [BR-PRICE-21] 淘宝进店没开启时返回 30146，开启后旧转链开关不能阻止进店",
+    "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#16] [BR-PRICE-12] 旧预取开关仍开着时，登记淘宝详情卡也只记报价，不发后台任务",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#1] [BR-ATTR-27] iOS 点击才用本人的自购位转链，优先用券链接，价格仍取详情",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#2] [BR-ATTR-27] 没有券链接时百川和网页都打开这次转出的短链",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#3] [BR-ATTR-05] 联盟超时时先用商品编号打开，一分钟后再点就重新转链",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#4] [BR-ATTR-05] 熔断时保留本人的推广参数，短暂降级后再点可用券链接",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#5] [BR-ATTR-05] 配额用完时百川按商品编号打开，恢复后再点重新转链",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#6] [BR-ATTR-27] 联盟没有给推广链接时退回百川转链，最多保留一分钟",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#7] [BR-ATTR-27] 正常购买转链后改点无返利购买，只给自购位和商品编号",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#8] [BR-ATTR-05] 别人打开分享时先用自带链接，过期后按分享者的身份和分享位转链",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#9] [BR-ATTR-27] H5 和网页转链成功后只下发网页打开步骤",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#10] [BR-ATTR-27] H5 和网页转链失败时返回 50301，不给百川指令",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#11] [BR-PRICE-13] 本人再点复用链接但仍复核价格，换人打开同一商品各用各的链接",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#12] [BR-ATTR-27] 生产环境没有验证路径时拦下淘宝购买，非生产环境点击同一链接转链一次",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#27] [BR-PRICE-21] 只有普通商品地址和口令时不能把它们当成推广链接",
+    "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#13] [BR-ATTR-05] 未绑定和绑定失效分别提示 30101 和 30102，恢复授权后才转链",
+    "test/spec/linking/open-click-convert/sharer.int.test.ts > [AC-F1-10kg#36] [BR-ATTR-05] 分享者换绑或旧分享缺少绑定记录时，其他用户和游客都不能再用这条分享"
+  ],
+  "risk_note": "Attribution and conversion (owner 2027-01-01, planning docs/changes/20270101-核心功能不设开关.md; BR-PROD-10, BR-PRICE-12, BR-ATTR-05, BR-ATTR-27; frozen tests: ops/approvals.yaml 325). Conversion, keyword search, Taobao password parsing and Taobao sharing have no switch any more: seven configuration keys and the code behind them are gone, and rows left in config_items are not read. The connected platforms (taobao, jd, pdd) are a fixed list; a search on any other platform answers 30131. A Taobao purchase without our own unexpired link is converted once when the user taps it, with the active slot and the relation_id this open settled on, and opened with openByUrl without a pid, as the Baichuan documentation asks; a failed conversion, or one without a usable link, is answered with openByCode carrying the same slot and relation_id, kept for at most 60 seconds, and 50301 on h5 / web. The converted link lives in the jump cache only (bound to the user, slot and relation_id, at most 900 seconds), never on the link row. The background prefetch on the product page is removed. With the sharing switch gone, another user's Taobao share opens only while the sharer's active binding is still the one the share was made with (same relation_id, slot under the same union account), else 30102, before any cache read or conversion (BR-ATTR-05, owner 2026-12-23); the share page and the password endpoint get the same check in B1-06zr, before a Taobao share slot is registered. On iOS / Android without the Taobao app the plan stops at the SDK step: no web page is handed out while its attribution is unverified. No amount, posting or commission rule changes. Production is as closed as before: VERIFIED_JUMP_PATHS is still empty, so a production open answers 50301 until a path is verified on a device. Not verified: a real Taobao order carrying the slot and relation_id back (CAP-TB-11), a device, staging with this version, production.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "bf1e3c3f5858b30992296f7ca2b1593cd3af0e03",
+      "tree": "8446f19a4af96abd3407bf0a9c957281d26f085f",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2027-01-01T15:07:22Z",
+      "finished_at": "2027-01-01T15:09:36Z",
+      "red_tests": [
+        "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#23] [BR-PROD-10] 库中还有旧行时，紧急开关和配置项列表都不再显示这些键",
+        "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#24] [BR-PROD-10] 管理员修改已删除的开关会收到 20001，旧行、版本和审计都不变",
+        "test/spec/content/no-core-switch/admin.int.test.ts > [AC-F1-10kg#25] [BR-PROD-10] 从配置项接口改淘宝分享或预取设置也返回 20001，不写库",
+        "test/spec/content/no-core-switch/config.int.test.ts > [AC-F1-10kg#20] [BR-PROD-10] 旧配置不能关掉已接入平台，也不能开放未接入平台",
+        "test/spec/content/no-core-switch/registry.test.ts > [AC-F1-10kg#21] [BR-PROD-10] 后台不再登记转链、搜索和淘口令开关，客户端配置也不再读取旧键",
+        "test/spec/content/no-core-switch/registry.test.ts > [AC-F1-10kg#22] [BR-PROD-10] 淘宝分享、后台预取和每分钟预取次数都从配置登记表移除",
+        "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#17] [BR-PROD-10] 三个平台的旧搜索开关都已关闭时仍能搜到商品，首张卡也不预转链",
+        "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#18] [BR-PROD-10] 旧分享开关关闭后仍能用分享者的推广位生成淘宝链接和口令",
+        "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#19] [BR-PROD-10] 旧口令开关关闭后仍能解析淘口令，出卡时不转链",
+        "test/spec/linking/open-click-convert/cards.int.test.ts > [AC-F1-10kg#26] [BR-PRICE-12] 浏览淘宝详情只登记报价，点购买时才为这张卡转链",
+        "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#30] [BR-ATTR-05] 点击转出的链接不写回卡片，换绑定、换推广位或超过十五分钟都要重新转链",
+        "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#31] [BR-ATTR-27] 淘宝转链失败时三端都用本人的推广参数按商品编号打开，最多缓存一分钟",
+        "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#32] [BR-ATTR-27] 淘宝转链失败时 H5 和网页都返回 50301，不下发百川指令",
+        "test/spec/linking/open-click-convert/conversion.int.test.ts > [AC-F1-10kg#33] [BR-ATTR-27] 券链接和短链不安全、格式不对或过长时，iOS 只按商品编号打开",
+        "test/spec/linking/open-click-convert/entries.int.test.ts > [AC-F1-10kg#34] [BR-ATTR-27] 淘宝进店已开启时，生产环境没有验证路径就不发授权也不转链，测试环境能进店",
+        "test/spec/linking/open-click-convert/entries.int.test.ts > [AC-F1-10kg#35] [BR-PROD-10] 旧配置关闭了京东和拼多多转链，两个平台仍能生成本人的分享链接",
+        "test/spec/linking/open-click-convert/identity.int.test.ts > [AC-F1-10kg#28] [BR-ATTR-05] 淘宝自购位换了但价格没变，点击用新位转链并记入打开日志",
+        "test/spec/linking/open-click-convert/identity.int.test.ts > [AC-F1-10kg#29] [BR-ATTR-05] 淘宝换位后变价，新卡和打开日志都记实际转链的新位，旧卡保持原样",
+        "test/spec/linking/open-click-convert/installed.int.test.ts > [AC-F1-10kg#37] [BR-ATTR-27] iOS 和安卓明确没装淘宝时，自购和打开别人的分享都不给网页步骤，鸿蒙仍保留",
+        "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#14] [BR-PROD-10] 库里写着关闭转链和维护中，淘宝、京东、拼多多仍能购买",
+        "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#15] [BR-PRICE-21] 淘宝进店没开启时返回 30146，开启后旧转链开关不能阻止进店",
+        "test/spec/linking/open-click-convert/legacy.int.test.ts > [AC-F1-10kg#16] [BR-PRICE-12] 旧预取开关仍开着时，登记淘宝详情卡也只记报价，不发后台任务",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#1] [BR-ATTR-27] iOS 点击才用本人的自购位转链，优先用券链接，价格仍取详情",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#2] [BR-ATTR-27] 没有券链接时百川和网页都打开这次转出的短链",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#3] [BR-ATTR-05] 联盟超时时先用商品编号打开，一分钟后再点就重新转链",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#4] [BR-ATTR-05] 熔断时保留本人的推广参数，短暂降级后再点可用券链接",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#5] [BR-ATTR-05] 配额用完时百川按商品编号打开，恢复后再点重新转链",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#6] [BR-ATTR-27] 联盟没有给推广链接时退回百川转链，最多保留一分钟",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#7] [BR-ATTR-27] 正常购买转链后改点无返利购买，只给自购位和商品编号",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#8] [BR-ATTR-05] 别人打开分享时先用自带链接，过期后按分享者的身份和分享位转链",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#9] [BR-ATTR-27] H5 和网页转链成功后只下发网页打开步骤",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#10] [BR-ATTR-27] H5 和网页转链失败时返回 50301，不给百川指令",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#11] [BR-PRICE-13] 本人再点复用链接但仍复核价格，换人打开同一商品各用各的链接",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#12] [BR-ATTR-27] 生产环境没有验证路径时拦下淘宝购买，非生产环境点击同一链接转链一次",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#27] [BR-PRICE-21] 只有普通商品地址和口令时不能把它们当成推广链接",
+        "test/spec/linking/open-click-convert/open.int.test.ts > [AC-F1-10kg#13] [BR-ATTR-05] 未绑定和绑定失效分别提示 30101 和 30102，恢复授权后才转链",
+        "test/spec/linking/open-click-convert/sharer.int.test.ts > [AC-F1-10kg#36] [BR-ATTR-05] 分享者换绑或旧分享缺少绑定记录时，其他用户和游客都不能再用这条分享"
+      ],
+      "expected": [
+        "test/spec/content/no-core-switch/admin.int.test.ts",
+        "test/spec/content/no-core-switch/config.int.test.ts",
+        "test/spec/content/no-core-switch/registry.test.ts",
+        "test/spec/linking/open-click-convert/cards.int.test.ts",
+        "test/spec/linking/open-click-convert/conversion.int.test.ts",
+        "test/spec/linking/open-click-convert/entries.int.test.ts",
+        "test/spec/linking/open-click-convert/identity.int.test.ts",
+        "test/spec/linking/open-click-convert/installed.int.test.ts",
+        "test/spec/linking/open-click-convert/legacy.int.test.ts",
+        "test/spec/linking/open-click-convert/open.int.test.ts",
+        "test/spec/linking/open-click-convert/sharer.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "6923b9f7e88029c790d58290f8c7e561e580f2453124100e97e8bd0b4bbadeb9"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "600d328bccf79ada08daceffb6c7dbebe29b8792f283636383e6e9235666ec2b"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 4,
+      "note": "Money review through tools/agent/codex-run.sh (gpt-6.3-astra, low effort), read only. Round 1 fail, two findings, both confirmed against the planning text and fixed: a Taobao share stayed usable after its sharer rebound (BR-ATTR-05, S0), and a web page step went out on a device without the Taobao app (BR-ATTR-27, S1). Round 2 gave no usable output (a checklist line outside the diff); of its two points, the sharer's binding being read twice was confirmed and fixed (one read checks and supplies the identity), and the SDK step on a device without the app was kept on evidence: BR-ATTR-27 treats it as a failing step, and the frozen AC-B1-06f#1 and #2 assert it. Round 3 (the script's incremental baseline is round 1) accepted both answers and found one S1: plans cached before the deployment kept the removed step for up to 900 s; fixed by bumping JUMP_PLAN_SCHEME to p3. Round 4, granted by the main session (ops/approvals.yaml id 300), pass: no finding, nothing out of scope. The recorded canary (one clock mutation, not gating) was not caught by the fresh low-effort session."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests written by Codex (gpt-6.3-astra, low effort) through tools/agent/codex-run.sh, without the implementation in its worktree, and reviewed by an independent Claude subagent that took no part in the implementation, read only. Before the review the cases were run on both implementations: #12 (a premise in the brief was wrong) and #20 (a required header was missing) were corrected by Codex, and #20 then found a real defect of the implementation (a search on a platform that is not connected answered 50304 instead of 30131), fixed there. Round 1 fail: three S1, all gaps in the cases (the slot recorded after a slot change, the fallback for errors other than the governance ones, the converted link kept across identities), plus five notes; the reasons the ledger gave for six deleted files did not hold and were corrected. Codex added #28 to #35 in one extra round granted by the main session (ops/approvals.yaml id 300). Round 2 pass: the three S1 closed, no new finding inside the scope, all 90 changed and deleted files confirmed one by one. After the first money review two rules were found untested (a sharer who rebinds, a device without the Taobao app): Codex added #36 and #37, red on the old implementation like the rest (37 in all), and five existing test files whose fixtures or assertions contradicted BR-ATTR-05 or the conversion at the click were corrected, each with its reason in the ledger. Round 3, on that increment alone: pass, no finding inside the scope; all 91 changed and deleted files (69 and 22) confirmed one by one; four S2 notes outside it (the share page and password endpoint after a rebind belong to B1-06zr). One line of #36 was corrected after its first database run (the sharer's own open used a device that was never registered), before this round."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "3a0207ce9f5ec770041032f2006edde6907cd9f2",
+    "specs": "319199dc975e9bab71098f21d262227a4b1f3b54"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
