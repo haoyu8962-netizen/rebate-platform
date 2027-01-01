@@ -162,12 +162,17 @@ const CASES: readonly (readonly [name: string, page: ReactElement, start: () => 
   ['重置授权', <Binding key="binding" />, () => fireEvent.click(button(/重置授权/))],
 ];
 
-/** 关掉整个表单：【取消】，填过内容的再确认放弃。 */
+/** antd 在两个汉字的按钮里加一个空格。 */
+const DISCARD = new RegExp(`^${[...componentsTexts.discard.ok].join('\\s*')}$`);
+
+/** 关掉整个表单：【取消】；会问要不要放弃已填内容的（确认框稍后才出现）再点【放弃】。 */
 const closeForm = async (): Promise<void> => {
   fireEvent.click(button(usersTexts.relations.cancel));
-  const discard = screen.queryByRole('button', { name: componentsTexts.discard.ok });
-  if (discard !== null) fireEvent.click(discard);
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await vi.waitFor(() => {
+    const discard = screen.queryByRole('button', { name: DISCARD });
+    if (discard !== null) fireEvent.click(discard);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }, 10_000);
 };
 
 it.each(
