@@ -1023,6 +1023,26 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/poster-backgrounds",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds/:id/review",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/poster-backgrounds/:id/disable",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/pages/:page_key",
     "auth": "admin"
   },

@@ -334,6 +334,7 @@ codes:
         - commission_rule_version
         - commission_rule_trial
         - campaign
+        - poster_background
       reason:
         - base_version_changed
         - already_effective

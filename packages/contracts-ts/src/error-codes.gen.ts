@@ -309,7 +309,7 @@ export const errorCodes = {
     retry: "刷新后",
     retry_kind: "after_action",
     retry_kind_by_reason: {},
-    data: {"resource":["order","order_attribution","withdrawal","settle_batch","platform_icon","config_item","kill_switch","user_risk_state","union_binding","page","agreement","article","dict_item","claim_item","app_version","risk_rule","union_pid","admin_account","pay_order","pay_refund","appeal","recon_diff","product_pool","admin_adjustment","bad_debt_writeoff","union_receipt","settle_adjust_batch","agent_report","commission_rule_version","commission_rule_trial","campaign"],"reason":["base_version_changed","already_effective","trial_expired","trial_sample_changed"]},
+    data: {"resource":["order","order_attribution","withdrawal","settle_batch","platform_icon","config_item","kill_switch","user_risk_state","union_binding","page","agreement","article","dict_item","claim_item","app_version","risk_rule","union_pid","admin_account","pay_order","pay_refund","appeal","recon_diff","product_pool","admin_adjustment","bad_debt_writeoff","union_receipt","settle_adjust_batch","agent_report","commission_rule_version","commission_rule_trial","campaign","poster_background"],"reason":["base_version_changed","already_effective","trial_expired","trial_sample_changed"]},
     headers: [],
     sources: ["BR-FUND-09","BR-FUND-01","BR-FUND-04","BR-ATTR-20","BR-WDR-08","BR-ID-36","BR-WDR-17","BR-INV-21","BR-ID-12","BR-TEXT-13","BR-TEXT-12","BR-ID-01","BR-ATTR-02","BR-ID-34","BR-PAY-02","BR-PAY-06","BR-FUND-22","BR-FUND-24","BR-FUND-12","BR-FUND-16","BR-FUND-20","BR-ID-15","BR-CALC-22","BR-CALC-11"],
     phase: null,
