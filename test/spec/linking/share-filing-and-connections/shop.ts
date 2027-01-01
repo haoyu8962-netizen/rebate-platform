@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { storeConfig, storeSwitch } from '../convert-off-reason/kit.ts';
 import { expectRefused } from '../shares/kit.ts';
 import { PATH } from '../shop-open/http-kit.ts';
 import type { Environment } from './app.ts';
@@ -10,14 +9,25 @@ export async function shop(
   { h, run }: Environment,
   max: number,
   count: number,
-  mode: 'distinct' | 'same' | 'off' | 'replay' = 'distinct',
+  mode: 'distinct' | 'same' | 'replay' = 'distinct',
 ) {
   const t = await h.tenant();
   const { appId } = t;
   const db = h.db();
-  await storeConfig(db, appId, 'shop.entry.enabled.taobao', true);
-  await storeConfig(db, appId, 'shop.entry.source.taobao', 'dataoke');
-  if (mode === 'off') await storeSwitch(db, appId, 'taobao', false, 'maintenance');
+  await db
+    .insertInto('config_items')
+    .values(
+      [
+        ['shop.entry.enabled.taobao', true],
+        ['shop.entry.source.taobao', 'dataoke'],
+      ].map(([key, value]) => ({
+        app_id: appId,
+        key: String(key),
+        value: JSON.stringify(value),
+        updated_by: 'synthetic-b1-06zl',
+      })),
+    )
+    .execute();
   const users = [await t.user({ taobao: 'absent' })];
   while (mode !== 'same' && users.length < count) users.push(await t.user({ taobao: 'absent' }));
   const keys = Array.from({ length: count }, () => randomUUID());
@@ -31,12 +41,6 @@ export async function shop(
     await available();
     const rows = await sessions();
     expect(await h.persisted(appId)).toEqual({ links: [], materials: [] });
-    if (mode === 'off') {
-      const { data } = await expectRefused(responses[0]!, 503, 50301);
-      expect(data).toEqual({ platform: 'taobao', reason: 'maintenance' });
-      expect(rows).toEqual([]);
-      return;
-    }
     const issued = new Set<string>();
     for (const [i, response] of responses.entries()) {
       const { data } = await expectRefused(response, 422, 30101);

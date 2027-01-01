@@ -51,15 +51,6 @@ const cases: readonly { label: string; code: number; status: number; arrange: Ar
     },
   },
   {
-    label: '50301 转链开关关',
-    code: 50301,
-    status: 503,
-    arrange: async (f) => {
-      await f.bind('active');
-      f.config.set('convert.enabled.taobao', false);
-    },
-  },
-  {
     label: '30153 blocked',
     code: 30153,
     status: 422,

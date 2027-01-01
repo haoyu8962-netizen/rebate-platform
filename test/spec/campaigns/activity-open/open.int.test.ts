@@ -115,12 +115,11 @@ it('[AC-B1-38#19] 未开始和恰好结束均先于入口关闭', async () => {
     await refused(f, 30149, 422, future ? 'not_started' : 'ended');
   }
 });
-it('[AC-B1-38#20] 入口开关缺失、读取失败或非布尔真均先于转链暂停', async () => {
+it('[AC-B1-38#20] 入口开关缺失、读取失败或非布尔真时不可进入', async () => {
   for (const value of [undefined, null, false, 'true', 1, {}, 'error']) {
     const f = await fixture();
     if (value === undefined) f.config.delete(f.key);
     else f.config.set(f.key, value);
-    f.config.set('convert.enabled.taobao', false);
     const read = f.configValue.getMockImplementation()!;
     if (value === 'error')
       f.configValue.mockImplementation(async (app, key) => {
@@ -141,15 +140,6 @@ it('[AC-B1-38#21] 无会场或缺少适配器能力时入口关闭，先于授�
       'open_disabled',
       missing === 'method' ? { registry: { get: () => f.adapter } } : {},
     );
-    expect(await f.sessions()).toEqual([]);
-  }
-});
-it('[AC-B1-38#22] 转链暂停先于淘宝授权并返回平台与暂停原因', async () => {
-  for (const reason of ['not_launched', 'maintenance']) {
-    const f = await fixture();
-    f.config.set('convert.enabled.taobao', false);
-    f.config.set('convert.off_reason.taobao', reason);
-    expect(await refused(f, 50301, 503, reason)).toMatchObject({ platform: 'taobao' });
     expect(await f.sessions()).toEqual([]);
   }
 });

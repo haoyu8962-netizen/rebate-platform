@@ -50,7 +50,7 @@ it.each(failures)(
     const result = await observed(() => parseToken(f.options, TOKEN, CTX));
     expect(result.outcome).toBe('rejected');
     if (result.outcome === 'rejected') expectParsingError(result.error, expectedCode);
-    expect(f.configValue.mock.calls).toEqual([[CTX.appId, 'parse.tpwd.enabled']]);
+    expect(f.configValue).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(f.getGovernedAdapter.mock.calls).toEqual([['taobao']]);
     expect(f.resolveLink.mock.calls).toEqual([[TOKEN, CTX]]);

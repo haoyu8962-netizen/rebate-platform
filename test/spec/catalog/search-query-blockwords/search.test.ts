@@ -1,6 +1,6 @@
 // B1-04zzzza (FU-SEARCH-QUERY-BLOCKWORDS, D10-860 ⑥ / D10-1064 口径 A): the search tab refuses a
 // prohibited query word with an empty result. Order: query validation (20001) → platform (30131) →
-// search switch (50304 search_disabled) → prohibited query word → cursor → session → query PID →
+// prohibited query word → cursor → session → query PID →
 // union. A hit answers 200 with { items: [], next_cursor: null, has_more: false,
 // fallback_items: [] }: no union search, no material feed, no PID, no session, no card, no link;
 // one warn { event: 'search_query_prohibited', platform } without the query text.
@@ -117,21 +117,10 @@ it('[AC-B1-04zzzza#9] 优先级：平台不支持搜索仍是 30131，不记禁�
 });
 
 it.each(['taobao', 'jd', 'pdd'] as const)(
-  '[AC-B1-04zzzza#10] 优先级：%s 搜索开关关闭仍是 50304 search_disabled，不记禁词日志；开关打开后命中即空结果，且开关与平台能力照常先判',
+  '[AC-B1-04zzzza#10] 优先级：%s 命中即空结果，平台能力照常先判',
   async (platform) => {
     feedChannels();
     const f = setup(platform);
-    f.enabled.set(platform, false);
-    const refused = await f.attempt({ platform, q: '电子烟' });
-    expect(refused).toMatchObject({
-      kind: 'rejected',
-      error: { code: 50304, data: { platform, reason: 'search_disabled' } },
-    });
-    expect(warnsOf(f.warn, EVENT)).toEqual([]);
-
-    f.enabled.set(platform, true);
-    f.configValue.mockClear();
-    f.requirePlatform.mockClear();
     expect(await f.attempt({ platform, q: '电子烟' })).toStrictEqual({
       kind: 'returned',
       value: EMPTY,
@@ -140,7 +129,6 @@ it.each(['taobao', 'jd', 'pdd'] as const)(
       parseEnabled: false,
       searchEnabled: true,
     });
-    expect(f.configValue).toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
     expect(sideEffects(f)).toStrictEqual(NONE);
   },
 );

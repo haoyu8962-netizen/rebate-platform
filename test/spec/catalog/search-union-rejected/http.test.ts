@@ -150,29 +150,6 @@ it('[AC-B1-05z#3] CatalogError 50304 { platform } 照旧原样回且不带 cause
   await expectUnion50304(await f.request('pdd'), 'pdd');
 });
 
-it.each(PLATFORMS)(
-  '[AC-B1-05z#3] %s 开关关闭的 CatalogError 50304 照旧带 reason=search_disabled 与其文案，UnionError 不带 reason',
-  async (platform) => {
-    const f = await controllerFixture();
-    app = f.app;
-    f.search
-      .mockRejectedValueOnce(
-        new CatalogError(50304, 'search: switched off', { platform, reason: 'search_disabled' }),
-      )
-      .mockRejectedValueOnce(unionError('upstream_rejected', platform));
-    const disabled = await f.request(platform);
-    expect(disabled.statusCode).toBe(503);
-    await assertContract(disabled, false);
-    expect(disabled.json()).toEqual({
-      code: 50304,
-      msg: '该平台暂不提供搜索，可以粘贴商品链接查返利',
-      data: { platform, reason: 'search_disabled' },
-      trace_id: disabled.headers['x-trace-id'],
-    });
-    await expectUnion50304(await f.request(platform), platform);
-  },
-);
-
 it.each([
   ['Error', () => new Error('synthetic programming defect')],
   ['TypeError', () => new TypeError('synthetic cannot read properties of undefined')],

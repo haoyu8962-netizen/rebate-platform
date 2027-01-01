@@ -68,16 +68,6 @@ it.each(['', '仅有商品标题与价格，不含可解析的链接或口令'])
   },
 );
 
-it('[AC-B1-07a-TPWD-OFF] 口令开关关闭返回30132且不调用该级解析', async () => {
-  const f = fixture();
-  f.config.set('parse.tpwd.enabled', false);
-  const results = await f.run(`${TPWD} ${URL_B}`);
-  expect(results[0]).toMatchObject({ kind: 'error', error_code: 30132 });
-  expect(cards(results)).toHaveLength(1);
-  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([URL_B]);
-  expect(f.configValue).toHaveBeenCalledWith(CTX.appId, 'parse.tpwd.enabled');
-});
-
 it.each(['link_unrecognized', 'adapter_unimplemented'] as const)(
   '[AC-B1-07a-TPWD-UNAVAILABLE] 未识别或权限待核口令级 %s 返回30132',
   async (code) => {
@@ -142,15 +132,4 @@ it('[AC-B1-07a-INJECTED-TABLE] 解析流程实际使用注入的规则表而不�
   ]);
   expect(f.resolveLink).not.toHaveBeenCalled();
   expect(f.register).not.toHaveBeenCalled();
-});
-
-it('[AC-B1-07a-CONFIG] 同一服务下次请求读取更新后的口令开关', async () => {
-  const f = fixture();
-  const service = createParsing(f.options);
-  expect(cards(await service.parseInput(TPWD, CTX))).toHaveLength(1);
-  f.config.set('parse.tpwd.enabled', false);
-  expect(await service.parseInput(TPWD, CTX)).toEqual([
-    { kind: 'error', hit: { platform: 'taobao', kind: 'tpwd', raw: TPWD }, error_code: 30132 },
-  ]);
-  expect(f.register).toHaveBeenCalledTimes(1);
 });

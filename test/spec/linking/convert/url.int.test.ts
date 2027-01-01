@@ -43,10 +43,9 @@ it.each(['jd', 'pdd', 'taobao'] as const)(
       });
       expect(JSON.stringify(data.jump)).not.toContain(urls.taobao);
       expect(JSON.stringify(data.jump)).not.toContain('synthetic_foreign');
-      expect(f.convert).not.toHaveBeenCalled();
-    } else {
-      expect(f.convert).toHaveBeenCalledTimes(1);
     }
+    // F1-10kg: taobao converts at the click too; the demo source has no promotion link.
+    expect(f.convert).toHaveBeenCalledTimes(1);
   },
   60_000,
 );

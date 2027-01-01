@@ -260,10 +260,9 @@ it('[AC-B1-06f#8] A 开自己分享链接登记 self_buy，用自己的绑定但
 });
 
 it.each(['guest', 'missing', 'foreign_app'] as const)(
-  '[AC-B1-06f#9] 归属失败 %s 优先于关闭开关，不签发 state、不取价',
+  '[AC-B1-06f#9] 归属失败 %s 先判，不签发 state、不取价',
   async (kind) => {
     const f = await setup(database());
-    f.f.config.set('convert.enabled.taobao', false);
     if (kind === 'guest') f.opener(null);
     if (kind === 'foreign_app')
       f.f.current.mockResolvedValue({
@@ -515,7 +514,13 @@ it('[AC-B1-06f#20] 过 15 分钟仍是 active 时不复用旧 relation 指令，
     .where('app_id', '=', f.appId)
     .where('user_id', '=', f.a)
     .execute();
-  codeJump(await open(), f, 'share', 'rel-A-new');
+  // BR-ATTR-05 细则「分享者换绑淘宝之后的旧分享」: another user gets neither jump any more.
+  const refusal = await open();
+  expect(refusal).toMatchObject({
+    status: 422,
+    envelope: { code: 30102, data: { reason: 'sharer_auth_invalid' } },
+  });
+  expect(refusal.envelope.data).not.toHaveProperty('jump');
   // Opening one's own share changes identity/scene. The previous share cache must not escape.
   f.opener(f.a);
   codeJump(await open(), f, 'self_buy', 'rel-A-new');
@@ -550,20 +555,6 @@ it.each(['missing', 'invalid'] as const)(
       expect.objectContaining({ app_id: f.appId, platform: 'taobao' }),
       expect.any(String),
     );
-  },
-);
-
-it.each(['unbound', 'invalid', 'blocked', 'active'] as const)(
-  '[AC-B1-06f#22] convert.enabled.taobao 关闭时 %s 先返回 50301，授权与取价都不能执行',
-  async (status) => {
-    const f = await setup(database());
-    await f.bind(status);
-    f.f.config.set('convert.enabled.taobao', false);
-    const result = await compose(f)();
-    await failure(result, f, 50301, 503);
-    await noAuthState(result, f);
-    expect(f.resolve).not.toHaveBeenCalled();
-    expect(f.f.fetch).not.toHaveBeenCalled();
   },
 );
 
@@ -629,6 +620,7 @@ it('[AC-B1-06f#27] 同 app 同商品同场景同 pid 的两位分享者不能互
         ...(f.row.identity_snapshot as Record<string, unknown>),
         user_id: f.b,
         attr_code: 'demo0002',
+        relation_id: 'rel-B',
       }),
     })
     .execute();

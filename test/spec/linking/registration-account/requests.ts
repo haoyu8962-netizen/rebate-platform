@@ -26,6 +26,18 @@ export async function changedPrice(f: Fixture, link: Link) {
 export async function shareSource(f: Fixture, other = false) {
   const { owner, link } = await source(f, other);
   const first = (await f.active('share'))[0]!;
+  // 淘宝分享的快照带着生成时的 relation_id，与 POST /v1/shares 写的一样（BR-ATTR-05 细则）。
+  const bound =
+    f.platform === 'taobao'
+      ? await f.db
+          .selectFrom('union_bindings')
+          .select('relation_id')
+          .where('app_id', '=', link.app_id)
+          .where('user_id', '=', owner.uid)
+          .where('platform', '=', f.platform)
+          .where('status', '=', 'active')
+          .executeTakeFirst()
+      : undefined;
   const pid =
     other || f.platform === 'jd' || f.a.union_account_id === f.b.union_account_id
       ? first.pid
@@ -46,6 +58,7 @@ export async function shareSource(f: Fixture, other = false) {
         pid_scene: 'share',
         pid,
         agent_session_id: null,
+        ...(bound === undefined ? {} : { relation_id: bound.relation_id }),
       },
     })
     .returningAll()

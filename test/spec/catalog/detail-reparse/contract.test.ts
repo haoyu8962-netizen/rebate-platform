@@ -10,7 +10,7 @@ const root = new URL('../../../../', import.meta.url);
 
 /** 08 §13.11 row 50301, the column of its meaning, as it stands at SPEC_REF. */
 const MEANING_50301 =
-  '依赖的外部服务处于不可用状态：① 该平台转链暂停——`convert.enabled.<platform>` 关闭（运营维护、熔断触发的关闭，或平台未开放），或该平台转链依赖的站长授权已失效（BR-ID-24，按 maintenance）（`data.platform`、`data.reason` ∈ {maintenance, not_launched}，取值见 规划/04 §10.2 `convert.off_reason.<platform>`；熔断触发的关闭按 maintenance）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）。②～④ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）';
+  '依赖的外部服务处于不可用状态：① 该平台暂时不能转链——转链依赖的站长授权已失效（BR-ID-24，`data.reason=maintenance`），或所配数据源不提供转链（`data.reason=not_launched`）；没有可用推广位、或该端没有已验证的跳转路径时同码，可不带 reason；已接入的平台没有人工关闭的开关（BR-PROD-10）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）';
 const SOURCES_50301 = [
   'BR-TEXT-14',
   'BR-PRICE-13',
@@ -71,13 +71,7 @@ it('[B1-05w#65][BR-PRICE-11] getProduct 的描述写明 50401：旧缓存与商�
 it('[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变', () => {
   const entry = errorEntry(50301);
 
-  // 08 §13.11 于 2026-12-26 新增 ⑤（BR-ID-34），顶层常量已冻结，在这里更新期望。
-  const expectedMeaning = MEANING_50301.replace(
-    '编排裁定 D10-335 ③）。②～④ 不带',
-    '编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带',
-  );
-  expect(expectedMeaning).toContain('⑤ 后台账号关闭两步验证');
-  expect(scalar(entry, 'meaning')).toBe(expectedMeaning);
+  expect(scalar(entry, 'meaning')).toBe(MEANING_50301);
   expect(scalar(entry, 'sources')).toBe(`[${SOURCES_50301.join(', ')}]`);
   expect(scalar(entry, 'http')).toBe('503');
   expect(scalar(entry, 'retry')).toBe('maintenance：稍后；not_launched：否；⑤（不带 reason）：否');

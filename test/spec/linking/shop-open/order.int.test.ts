@@ -31,7 +31,6 @@ const unauthorized = [
 it('[AC-B1-06zg#10] 未登录 10001 先于开关与授权：进店全关、未绑定也只回 10001', async () => {
   const f = await setup(database());
   f.config.delete('shop.entry.enabled.taobao');
-  f.config.set('convert.enabled.taobao', false);
   f.opener(null);
   const result = await compose(f)();
   await refusal(result, f, 10001, 401);
@@ -46,13 +45,12 @@ it.each([
   ['数字 1', 1],
   ['null', null],
 ] as const)(
-  '[AC-B1-06zg#11] shop.entry.enabled.taobao %s 不是严格 true → 30146 shop_entry_disabled，先于 50301 与授权',
+  '[AC-B1-06zg#11] shop.entry.enabled.taobao %s 不是严格 true → 30146 shop_entry_disabled，先于授权',
   async (_label, value) => {
     const f = await setup(database());
     await f.bind('unbound');
     if (value === undefined) f.config.delete('shop.entry.enabled.taobao');
     else f.config.set('shop.entry.enabled.taobao', value);
-    f.config.set('convert.enabled.taobao', false);
     const result = await compose(f)();
     await refusal(result, f, 30146);
     expect(result.envelope.data).toMatchObject({ reason: 'shop_entry_disabled' });
@@ -96,33 +94,6 @@ it.each(['jd', 'pdd'] as const)(
     await refusal(result, f, 30146);
     expect(result.envelope.data).toMatchObject({ reason: 'shop_entry_disabled' });
     untouched(f);
-  },
-);
-
-// 标题沿用原文（.each 不能改名），没有配置时的期望以块内断言为准（BR-PROD-10）。
-it.each([
-  ['未配置', undefined],
-  ['false', false],
-] as const)(
-  '[AC-B1-06zg#14] convert.enabled.taobao %s → 50301（同 open），先于授权：未绑定也不签发 state',
-  async (_label, value) => {
-    const f = await setup(database());
-    await f.bind('unbound');
-    if (value === undefined) f.config.delete('convert.enabled.taobao');
-    else f.config.set('convert.enabled.taobao', value);
-    const result = await compose(f)();
-    if (value === undefined) {
-      await refusal(result, f, 30101);
-      const sessions = await f.sessions();
-      expect(sessions).toMatchObject([{ state: expect.stringMatching(/\S/) }]);
-      expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });
-      untouched(f);
-      return;
-    }
-    await refusal(result, f, 50301, 503);
-    await noAuthState(result, f);
-    untouched(f);
-    expect(f.resolve).not.toHaveBeenCalled();
   },
 );
 

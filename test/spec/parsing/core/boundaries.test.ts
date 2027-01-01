@@ -1,10 +1,13 @@
 import { expect, it } from 'vitest';
 import { createParsing } from '../../../../apps/api/src/modules/parsing/index.ts';
+import { UnionError } from '../../../../apps/api/src/modules/union/index.ts';
 import { cards, CTX, fixture, item, observed, TPWD, URL_A, URL_B, URL_C } from './kit.ts';
 
-it('[AC-B1-07a-DISABLED-LIMIT] 关闭口令解析仍按原文前三个候选截断', async () => {
+it('[AC-B1-07a-DISABLED-LIMIT] 口令认不出时仍占一个名额，按原文前三个候选截断', async () => {
   const f = fixture();
-  f.config.set('parse.tpwd.enabled', false);
+  f.resolveLink.mockRejectedValueOnce(
+    new UnionError('link_unrecognized', 'synthetic unavailable tpwd stage', 'taobao'),
+  );
   const result = await observed(() => f.run(`${TPWD} ${URL_A} ${URL_B} ${URL_C}`));
   expect(result).toMatchObject({
     outcome: 'returned',
@@ -14,7 +17,7 @@ it('[AC-B1-07a-DISABLED-LIMIT] 关闭口令解析仍按原文前三个候选截�
       { kind: 'card', card: { product_key: 'jd:i_b' } },
     ],
   });
-  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([URL_A, URL_B]);
+  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([TPWD, URL_A, URL_B]);
   expect(f.register).toHaveBeenCalledTimes(2);
 });
 

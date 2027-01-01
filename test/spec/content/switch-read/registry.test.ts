@@ -141,11 +141,10 @@ it.each(EXPECTED.map((row) => [row.sample, row] as const))(
 );
 
 it.each([
-  ['convert.enabled.jd_union', 'convert.enabled.<platform>'],
-  ['convert.enabled.pdd2', 'convert.enabled.<platform>'],
-  ['convert.enabled.0', 'convert.enabled.<platform>'],
-  ['convert.off_reason.taobao', 'convert.off_reason.<platform>'],
-  ['search.enabled.taobao', 'search.enabled.<platform>'],
+  ['credit.enabled.jd_union', 'credit.enabled.<platform>'],
+  ['credit.enabled.pdd2', 'credit.enabled.<platform>'],
+  ['credit.enabled.0', 'credit.enabled.<platform>'],
+  ['shop.entry.enabled.taobao', 'shop.entry.enabled.<platform>'],
   ['agent.tools.x1.enabled', 'agent.tools.<name>.enabled'],
   ['agent.tools.search_products.enabled', 'agent.tools.<name>.enabled'],
   ['payout.channel_enabled.wechat', 'payout.channel_enabled.<channel>'],
@@ -168,15 +167,6 @@ it.each(NOT_SWITCHES)(
     expect(switchSpecOf(key)).toBeNull();
   },
 );
-
-it('[AC-F1-10b#12] BR-PROD-10：search.enabled.<platform> 与 convert.enabled.<platform> 是两个独立登记项，同平台互不代替', () => {
-  const search = switchSpecOf('search.enabled.taobao');
-  const convert = switchSpecOf('convert.enabled.taobao');
-  expect(search?.pattern).toBe('search.enabled.<platform>');
-  expect(convert?.pattern).toBe('convert.enabled.<platform>');
-  expect(search?.defaultValue).toBeNull();
-  expect(convert?.defaultValue).toBe(false);
-});
 
 it('[AC-F1-10b#13] 04 §10.2 按通道默认：payout.channel_enabled 支付宝 on、银行卡 off、微信 off，未列通道无定值', () => {
   const spec = switchSpecOf('payout.channel_enabled.alipay');

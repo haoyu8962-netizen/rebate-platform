@@ -11,7 +11,6 @@ import {
   reprice,
   attempts,
   openLogs,
-  cacheKey,
 } from '../open-requote/kit.ts';
 import { conversionFixture, demoInput, USER_A, USER_B } from './kit.ts';
 
@@ -166,28 +165,6 @@ it('[AC-B1-06e#19] BR-PRICE-13：新价格与新 link 经 HTTP 用例边界返�
     .executeTakeFirstOrThrow();
   expect(stored.quoted_final_price_fen).toBe(2990n);
 });
-
-it.each(['jd', 'pdd'] as const)(
-  '[AC-B1-06e#20] BR-PROD-10 %s 关闭时缓存不能绕过 50301',
-  async (platform) => {
-    const { f, c, row, options } = await setup(platform);
-    await f.cache.put(cacheKey(row), {
-      fetchedAt: f.clock.now().toISOString(),
-      jump: {
-        primary: { type: 'h5', value: 'https://example.test/cached' },
-        fallbacks: [],
-        expire_at: row.expire_at.toISOString(),
-      },
-    });
-    f.config.set(`convert.enabled.${platform}`, false);
-    const service = createLinkOpen(options);
-    const result = await service.open(f.request(row.link_id));
-    expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
-    expect(result.envelope.data ?? {}).not.toHaveProperty('jump');
-    expect(c.convert).not.toHaveBeenCalled();
-    expect(await attempts(database(), row.link_id)).toEqual([]);
-  },
-);
 
 it('[AC-B1-06e#21] BR-ATTR-06：已登录缺失 attr_code，HTTP 用例返回 50301，无 reason，并告警', async () => {
   const { f, c, row, options } = await setup('jd');

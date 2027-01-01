@@ -14,7 +14,6 @@ import {
   seedItem,
   seedPool,
   send,
-  setConfig,
   setup,
   snapshot,
   stableId,
@@ -89,13 +88,6 @@ it('[AC-B1-05q#82] 缺 platform 或 q、q 超 100 字符 → 20001 指向该字�
 it('[AC-B1-05q#83] 平台没有搜索能力 → 30131（BR-PROD-10）', async () => {
   const f = await setup(h);
   await rejected(await candidates(f, { platform: 'suning' }), 30131);
-  expect(union.searchItems).not.toHaveBeenCalled();
-});
-
-it('[AC-B1-05q#84] 搜索开关关闭 → 50304 search_disabled，不问联盟', async () => {
-  const f = await setup(h);
-  await setConfig(h, f, 'search.enabled.taobao', false);
-  await rejected(await candidates(f), 50304, { platform: 'taobao', reason: 'search_disabled' });
   expect(union.searchItems).not.toHaveBeenCalled();
 });
 

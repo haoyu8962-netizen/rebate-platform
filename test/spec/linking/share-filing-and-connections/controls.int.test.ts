@@ -33,10 +33,6 @@ it('[AC-B1-06zq#16] 对照 淘宝进店并发数小于连接数时各得 30101 �
   await shop(env, 3, 2);
 }, 60_000);
 
-it('[AC-B1-06zq#17] 对照 转链关闭按配置回 50301，不签发 state', async () => {
-  await shop(env, 2, 1, 'off');
-}, 60_000);
-
 it('[AC-B1-06zq#18] 对照 进店同键重放保持 30101 和原 state', async () => {
   await shop(env, 2, 1, 'replay');
 }, 60_000);

@@ -1,68 +1,11 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { CatalogError } from '../../../../apps/api/src/modules/catalog/index.ts';
 import { GovernanceError } from '../../../../apps/api/src/modules/platform/http/index.ts';
 import { UnionError } from '../../../../apps/api/src/modules/union/index.ts';
 import { candidate, fixture, observed } from './kit.ts';
 
-it.each(['taobao', 'jd', 'pdd'] as const)(
-  '[AC-B1-05d#27] %s 搜索开关关闭返回 50304/search_disabled，不查联盟或物料',
-  async (platform) => {
-    const f = fixture();
-    f.enabled.set(platform, false);
-    await expect(f.run({ platform })).rejects.toMatchObject({
-      code: 50304,
-      data: { platform, reason: 'search_disabled' },
-    });
-    expect(f.configValue).toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
-    expect(f.search).not.toHaveBeenCalled();
-    expect(f.materialFeed).not.toHaveBeenCalled();
-    expect(f.register).not.toHaveBeenCalled();
-  },
-);
-
-it.each([
-  null,
-  { value: false, version: 1 },
-  { value: 'true', version: 1 },
-  { value: 'on', version: 1 },
-  { value: 1, version: 1 },
-  { value: 0, version: 1 },
-  { value: null, version: 1 },
-  { value: {}, version: 1 },
-  { value: [], version: 1 },
-])('[AC-B1-05d#42] 搜索配置 %j 缺失或不是布尔 true 时默认关闭', async (entry) => {
+it('[AC-B1-05d#29] 搜索出卡只登记链接和报价，不转链', async () => {
   const f = fixture();
-  const configValue = vi.fn(async () => entry);
-  f.options.config.configValue = configValue;
-  const result = await observed(() => f.run());
-  expect(result).toMatchObject({ kind: 'rejected', error: { code: 50304 } });
-  if (result.kind === 'rejected')
-    expect(result.error).toHaveProperty('data', {
-      platform: 'taobao',
-      reason: 'search_disabled',
-    });
-  expect(configValue).toHaveBeenCalledWith('synthetic-app', 'search.enabled.taobao');
-  expect(f.search).not.toHaveBeenCalled();
-  expect(f.materialFeed).not.toHaveBeenCalled();
-  expect(f.register).not.toHaveBeenCalled();
-});
-
-it('[AC-B1-05d#28] 每次请求重读开关，刚成功搜索后关闭也不能继续翻页', async () => {
-  const f = fixture();
-  f.pages.set(1, { items: [candidate('a')], hasMore: true });
-  const first = await f.run({ limit: 1 });
-  expect(first.items).toHaveLength(1);
-  f.enabled.set('taobao', false);
-  await expect(f.run({ limit: 1, cursor: first.next_cursor! })).rejects.toMatchObject({
-    code: 50304,
-    data: { platform: 'taobao', reason: 'search_disabled' },
-  });
-  expect(f.search).toHaveBeenCalledTimes(1);
-});
-
-it('[AC-B1-05d#29] 搜索开启但转链关闭时仍出卡；只登记链接和报价，不转链', async () => {
-  const f = fixture();
-  // Fixture returns false for every convert.enabled key, true for search.enabled keys.
   f.pages.set(1, { items: [candidate('a')], hasMore: false });
   const result = await f.run();
   expect(result.items).toHaveLength(1);
@@ -140,7 +83,7 @@ it.each([
   },
 );
 
-it('[AC-B1-05d#33] 平台本身没有搜索能力时保留 30131，不误报运行期开关关闭', async () => {
+it('[AC-B1-05d#33] 平台本身没有搜索能力时保留 30131', async () => {
   const f = fixture();
   f.requirePlatform.mockRejectedValue(new CatalogError(30131, 'synthetic unsupported platform'));
   await expect(f.run({ platform: 'meituan' })).rejects.toMatchObject({ code: 30131 });

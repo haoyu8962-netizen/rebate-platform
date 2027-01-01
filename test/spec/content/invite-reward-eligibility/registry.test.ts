@@ -112,11 +112,6 @@ const TAX_KEYS = [
 ];
 const POOL_KEYS = ['feed.fallback_pool_id', 'pool.max_age_sec', 'pool.refresh_interval_sec'];
 const REVERIFY_KEYS = ['withdraw.dormant_reverify_days'];
-const PROMO_LINK_KEYS = [
-  'share.taobao_enabled',
-  'convert.taobao_prefetch.enabled',
-  'convert.taobao_prefetch.rate_per_min',
-];
 const ORDER_RESCAN_KEYS = [
   'order_sync.rescan.jd.enabled',
   'order_sync.rescan.pdd.enabled',
@@ -227,7 +222,6 @@ it('[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天�
     ...TAX_KEYS,
     ...POOL_KEYS,
     ...REVERIFY_KEYS,
-    ...PROMO_LINK_KEYS,
     ...ORDER_RESCAN_KEYS,
     ...ADVANCE_ALERT_KEYS,
     ...QUOTE_KEYS,

@@ -62,7 +62,7 @@ it.each([
 
 it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新建行为版本 1，同时写一条历史与一条审计，响应即当前开关', async () => {
   const f = await setup(h);
-  const key = 'convert.off_reason.pdd';
+  const key = 'watch.enabled.pdd';
   const caller = await member(h, f, ['switch.all']);
   const token = await stepUp(f, caller);
   const before = await snapshot(h, f.appId);
@@ -71,17 +71,17 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
       f.app,
       caller,
       key,
-      { value: 'maintenance', expected_version: 0, reason: '拼多多维护' },
+      { value: true, expected_version: 0, reason: '打开拼多多找券' },
       token,
     ),
   );
   const at = f.clock.now();
   expect(row).toMatchObject({
     key,
-    value: 'maintenance',
-    default: 'not_launched',
-    value_type: 'enum',
-    options: ['not_launched', 'maintenance'],
+    value: true,
+    default: false,
+    value_type: 'boolean',
+    options: null,
     permissions: ['switch.all'],
     admin_editable: true,
     version: 1,
@@ -90,7 +90,7 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
   expect(instant(row.updated_at)).toBe(at.toISOString());
   expect(await item(h, f.appId, key)).toMatchObject({
     app_id: f.appId,
-    value: 'maintenance',
+    value: true,
     version: 1,
     updated_by: caller.account.username,
     updated_at: at,
@@ -100,10 +100,10 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
       app_id: f.appId,
       key,
       version: 1,
-      value: 'maintenance',
+      value: true,
       updated_by: caller.account.username,
       updated_by_admin_id: caller.account.id,
-      reason: '拼多多维护',
+      reason: '打开拼多多找券',
       created_at: at,
     }),
   ]);
@@ -112,12 +112,12 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
     key,
     from: 0,
     to: 1,
-    after: 'maintenance',
-    reason: '拼多多维护',
+    after: true,
+    reason: '打开拼多多找券',
   });
   const listed = (await listAll(f, f.token)).find((r) => r.key === key);
   expect(listed).toMatchObject({
-    value: 'maintenance',
+    value: true,
     version: 1,
     updated_by: caller.account.username,
   });
@@ -331,7 +331,7 @@ it.each([
   ['growth.invite_bind.enabled', 'switch.all', [false, true]],
   ['pay.enabled', 'switch.pay', [false, true]],
   ['claims.enabled', 'switch.all', [false]],
-  ['parse.tpwd.enabled', 'switch.all', [false, true]],
+  ['tlj.enabled', 'switch.all', [false, true]],
 ] as const)(
   '[AC-F1-10d#24] §9.2 #4 / BR-INV-21 %s（持 %s）每次成功改动恰打一条 warn 级 config_change_alert：带键、前后值、操作者与 trace，不含其他配置值；被拒与同值空操作不打',
   async (key, point, steps) => {
@@ -395,7 +395,7 @@ it.each([
 it.each([
   ['withdraw.enabled', true, false],
   ['growth.invite_bind.enabled', true, false],
-  ['convert.off_reason.jd', 'not_launched', 'maintenance'],
+  ['watch.enabled.jd', false, true],
 ] as const)(
   '[AC-F1-10d#25] §9.2 #5 10 秒内生效：读取方（content 的缓存读取器）先读到旧值，%s 改后推进注入时钟 10 秒内读到新值与版本，别的 app 不受影响',
   async (key, oldValue, newValue) => {

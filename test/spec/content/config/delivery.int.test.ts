@@ -124,7 +124,9 @@ it('[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完�
       platform_status: Object.fromEntries(
         PLATFORMS.map((p) => [p, ['taobao', 'jd', 'pdd'].includes(p) ? 'on' : 'not_launched']),
       ),
-      search_status: Object.fromEntries(PLATFORMS.map((p) => [p, 'off'])),
+      search_status: Object.fromEntries(
+        PLATFORMS.map((p) => [p, ['taobao', 'jd', 'pdd'].includes(p) ? 'on' : 'off']),
+      ),
     },
     texts: {},
     legal: {
@@ -273,47 +275,24 @@ it.each(malformedRequired)(
   },
 );
 
-// Rotate all representations across every platform, preventing special cases for 淘京拼.
-it('[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效', async () => {
-  const cases: { enabled?: Json; reason?: Json; expected: string }[] = [
-    { enabled: true, reason: 'maintenance', expected: 'on' },
-    { enabled: 'on', reason: 'maintenance', expected: 'on' },
-    { enabled: false, reason: 'maintenance', expected: 'maintenance' },
-    { enabled: false, expected: 'not_launched' },
-    { enabled: false, reason: 'unknown', expected: 'not_launched' },
-    { enabled: 1, reason: 'maintenance', expected: 'maintenance' },
-    { enabled: 'true', expected: 'not_launched' },
-    { expected: 'not_launched' },
-  ];
-  for (let rotation = 0; rotation < cases.length; rotation += 1) {
+it('[AC-F1-02c#5] BR-PROD-10：九个平台的购买与搜索状态只由是否接入决定，库里留下的旧开关不影响', async () => {
+  const on = (platform: string) => ['taobao', 'jd', 'pdd'].includes(platform);
+  for (const value of [undefined, false, 'off', 0, null, true] as (Json | undefined)[]) {
     const values: Values = {};
-    const expected: Record<string, string> = {};
-    PLATFORMS.forEach((platform, i) => {
-      const sample = cases[(i + rotation) % cases.length]!;
-      if (sample.enabled !== undefined) values[`convert.enabled.${platform}`] = sample.enabled;
-      if (sample.reason !== undefined) values[`convert.off_reason.${platform}`] = sample.reason;
-      expected[platform] =
-        sample.enabled === undefined && ['taobao', 'jd', 'pdd'].includes(platform)
-          ? 'on'
-          : sample.expected;
-    });
-    const id = await configured(h, values);
-    expect((await success(h.app, id)).features.platform_status).toEqual(expected);
-  }
-});
-
-it('[AC-F1-02c#6] 九个平台搜索只认 JSON true，on、1、字符串 true 及缺失都是 off', async () => {
-  const cases: (Json | undefined)[] = [true, false, 'on', 1, 'true', undefined, null];
-  for (let rotation = 0; rotation < cases.length; rotation += 1) {
-    const values: Values = {};
-    const expected: Record<string, string> = {};
-    PLATFORMS.forEach((platform, i) => {
-      const value = cases[(i + rotation) % cases.length];
-      if (value !== undefined) values[`search.enabled.${platform}`] = value;
-      expected[platform] = value === true ? 'on' : 'off';
-    });
-    const id = await configured(h, values);
-    expect((await success(h.app, id)).features.search_status).toEqual(expected);
+    if (value !== undefined) {
+      for (const platform of PLATFORMS) {
+        values[`convert.enabled.${platform}`] = value;
+        values[`convert.off_reason.${platform}`] = 'maintenance';
+        values[`search.enabled.${platform}`] = value;
+      }
+    }
+    const { features } = await success(h.app, await configured(h, values));
+    expect(features.platform_status).toEqual(
+      Object.fromEntries(PLATFORMS.map((p) => [p, on(p) ? 'on' : 'not_launched'])),
+    );
+    expect(features.search_status).toEqual(
+      Object.fromEntries(PLATFORMS.map((p) => [p, on(p) ? 'on' : 'off'])),
+    );
   }
 });
 

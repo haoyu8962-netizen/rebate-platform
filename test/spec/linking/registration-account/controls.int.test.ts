@@ -1,8 +1,7 @@
 import { acquireTestRedis, createTestDatabase } from '@couli/db/testing';
 import { expect, it, vi } from 'vitest';
 import { DemoUnionAdapter, UnionError } from '../../../../apps/api/src/modules/union/index.ts';
-import { storeConfig } from '../convert-off-reason/kit.ts';
-import { COUPON_CLICK_URL, promotion, SHARE_SWITCH } from '../promo-url/kit.ts';
+import { COUPON_CLICK_URL, promotion } from '../promo-url/kit.ts';
 import { stored } from '../register/kit.ts';
 import { environment } from '../share-filing-and-connections/app.ts';
 import { bodyOf, expectRefused, expectShared } from '../shares/kit.ts';
@@ -111,7 +110,6 @@ it.each([
       expect(a.pid).not.toBe(b.pid);
       expect(await f.active('share')).toEqual([a, b]);
     }
-    if (platform === 'taobao') await storeConfig(f.db, f.appId, SHARE_SWITCH, true);
     const { card } = await source(f);
     const convert = vi.mocked(DemoUnionAdapter.prototype.convert).mockClear();
     if (platform === 'taobao') convert.mockResolvedValueOnce(promotion());

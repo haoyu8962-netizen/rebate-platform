@@ -26,19 +26,6 @@ it.each([
 );
 
 it.each(['jd', 'pdd'] as const)(
-  '[AC-B1-06e#33] BR-PROD-10 %s：关闭搜索不关闭转链',
-  async (platform) => {
-    const f = conversionFixture(platform);
-    f.settings.set(`search.enabled.${platform}`, false);
-    const input = await demoInput(f);
-    const service = createLinkOpenConversion(f.options);
-    const result = await service.convert(input);
-    expect(result.primary.value).toBeTruthy();
-    expect(f.convert).toHaveBeenCalledTimes(1);
-  },
-);
-
-it.each(['jd', 'pdd'] as const)(
   '[AC-B1-06e#1] BR-ATTR-05/06 %s：演示适配器收到服务端身份与 attr_code，不收到用户主键',
   async (platform) => {
     const f = conversionFixture(platform);
@@ -206,16 +193,12 @@ it.each(['none', 'pending', 'retired', 'fallback', 'query'] as const)(
   },
 );
 
-it.each(['jd', 'pdd', 'taobao'] as const)(
-  '[AC-B1-06e#7] BR-PROD-10：%s 关闭或淘宝尚未接入返回 50301',
-  async (platform) => {
-    const f = conversionFixture();
-    f.settings.set(`convert.enabled.${platform}`, platform === 'taobao');
-    const service = createLinkOpenConversion(f.options);
-    await expect(service.convert(conversionInput(platform))).rejects.toMatchObject({ code: 50301 });
-    expect(f.convert).not.toHaveBeenCalled();
-  },
-);
+it('[AC-B1-06e#7] BR-PROD-10：京东、拼多多的转链服务不接淘宝，返回 50301', async () => {
+  const f = conversionFixture();
+  const service = createLinkOpenConversion(f.options);
+  await expect(service.convert(conversionInput('taobao'))).rejects.toMatchObject({ code: 50301 });
+  expect(f.convert).not.toHaveBeenCalled();
+});
 
 it.each(['timeout', 'circuit_open', 'quota_exceeded', 'failure'] as const)(
   '[AC-B1-06e#8] BR-PRICE-13：%s 转链故障为 50303，不是维护码，不重发',

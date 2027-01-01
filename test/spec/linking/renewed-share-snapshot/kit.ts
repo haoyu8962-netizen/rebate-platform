@@ -4,13 +4,13 @@ import { expect, vi } from 'vitest';
 import { DemoUnionAdapter } from '../../../../apps/api/src/modules/union/index.ts';
 import type { components } from '../../../../packages/contracts-ts/src/index.ts';
 import { opened } from '../pdd-auth-link/kit.ts';
-import { SHARE_SWITCH, type Client, type PromoHarness } from '../promo-url/kit.ts';
+import type { Client, PromoHarness } from '../promo-url/kit.ts';
 import { added, bodyOf, cardWith, expectShared, type SharePlatform } from '../shares/kit.ts';
 
 type Link = Awaited<ReturnType<PromoHarness['link']>>;
 
 export async function generateShare(h: PromoHarness, platform: SharePlatform) {
-  const tenant = await h.tenant({ [SHARE_SWITCH]: true });
+  const tenant = await h.tenant();
   const sharer = await tenant.user();
   const card = cardWith(await sharer.search(platform), true);
   const share = await expectShared(await sharer.share(bodyOf(card)));

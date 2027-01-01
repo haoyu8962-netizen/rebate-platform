@@ -86,15 +86,3 @@ it('[AC-B1-06v#13] 未释放绑定账号优先于 active pid 账号：按实际�
   expect(await f.sessions()).toEqual([]);
   await noConversion(f);
 }, 60_000);
-
-it('[AC-B1-06v#14] 转链开关关闭先拒绝，不进行授权查询或授权会话写入', async () => {
-  const f = await fixture(database(), { binding: 'absent', query: false });
-  f.config.set('convert.enabled.pdd', false);
-  const open = service(f);
-  await response(await outcome(() => open.open(f.request())), 50301, 503);
-  expect(f.query).not.toHaveBeenCalled();
-  expect(f.fetch).not.toHaveBeenCalled();
-  expect(await f.sessions()).toEqual([]);
-  expect(await f.bindings()).toEqual([]);
-  await noConversion(f);
-}, 60_000);

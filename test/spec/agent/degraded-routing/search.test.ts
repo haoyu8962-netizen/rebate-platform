@@ -161,9 +161,8 @@ it('[AC-B3-05n#97] 无结果不放宽价格、不追问，仍用 degraded.empty'
   expect(out.events.some((e) => e.kind === 'suggestions')).toBe(false);
 });
 
-it('[AC-B3-05n#98] 默认平台只含已开启的平台', async () => {
+it('[AC-B3-05n#98] 默认平台是全部已接入平台', async () => {
   const h = kit();
-  h.settings.set('search.enabled.pdd', false);
-  searched(h, await h.run('纸巾'), '纸巾', ['taobao', 'jd']);
-  expect(searchArgs(h)['platforms']).toEqual(['taobao', 'jd']);
+  searched(h, await h.run('纸巾'), '纸巾', ['taobao', 'jd', 'pdd']);
+  expect(searchArgs(h)['platforms']).toEqual(['taobao', 'jd', 'pdd']);
 });

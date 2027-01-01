@@ -49,7 +49,7 @@ it('[AC-B1-14b-002][02 §14 登记范围] 经公共出口取得的登记表：�
       ownerModule: 'parsing',
       failureModes: ['permission_missing'],
       degrade: { action: 'guide_title_search', errorCode: 30132 },
-      switches: ['parse.tpwd.enabled'],
+      switches: [],
     },
     {
       dependency: 'model.qwen',

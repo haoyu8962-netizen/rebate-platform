@@ -54,7 +54,12 @@ for (const scene of ['detail', 'share'] as const) {
       expect(result).toMatchObject({ envelope: { code: 50301 } });
       expect(result).not.toHaveProperty('envelope.data.jump');
     }
-    expect(f.convert).not.toHaveBeenCalled();
+    // BR-ATTR-27「点击时转链」: only the open let through converts, with A's slot and A's relation.
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(f.convert.mock.calls[0]?.[1].claims).toMatchObject({
+      promotionSlot: slots.a[selected].pid,
+      relationId: 'rel-A',
+    });
     expect(f.resolveLink).not.toHaveBeenCalled();
     expect(JSON.stringify([success, wrongAccount, missing])).not.toContain(f.canary);
   }, 30_000);

@@ -153,35 +153,28 @@ it('[AC-B3-03j#2][BR-AI-04][BR-AI-14] URL 优先进入确定性解析；演示�
   }
 }, 120_000);
 
-it.each([false, true])(
-  '[AC-B3-03j#3][BR-AI-04] TokenParser 接 parsing.parseToken：开关 %s；开时调用演示 resolveLink，关时不调用，均如实 30132',
-  async (enabled) => {
-    const f = await fixture(pg.db);
-    await setConfig(pg.db, APP, 'parse.tpwd.enabled', enabled);
-    const r = f.mount(f.build());
-    try {
-      const sessionId = await openSession(r, f.caller);
-      const frames = framesOf((await send(r, f.caller, sessionId, message(TOKEN))).chunks);
-      expect(f.resolveLink).toHaveBeenCalledTimes(enabled ? 1 : 0);
-      if (enabled)
-        expect(f.resolveLink).toHaveBeenCalledWith(
-          TOKEN,
-          expect.objectContaining({ appId: APP, purpose: 'online' }),
-        );
-      expect(
-        frames
-          .filter((frame) => frame.event === 'card')
-          .map((frame) => (frame.data['data'] as Row)['text_key']),
-      ).toEqual(['error.30132']);
-      expect(f.searchProducts).not.toHaveBeenCalled();
-      expect(f.convert).not.toHaveBeenCalled();
-      expect(frames.at(-1)?.data['finish_reason']).toBe('stop');
-    } finally {
-      await r.runtime.close();
-    }
-  },
-  120_000,
-);
+it('[AC-B3-03j#3][BR-AI-04] TokenParser 接 parsing.parseToken：调用演示 resolveLink，如实 30132', async () => {
+  const f = await fixture(pg.db);
+  const r = f.mount(f.build());
+  try {
+    const sessionId = await openSession(r, f.caller);
+    const frames = framesOf((await send(r, f.caller, sessionId, message(TOKEN))).chunks);
+    expect(f.resolveLink).toHaveBeenCalledExactlyOnceWith(
+      TOKEN,
+      expect.objectContaining({ appId: APP, purpose: 'online' }),
+    );
+    expect(
+      frames
+        .filter((frame) => frame.event === 'card')
+        .map((frame) => (frame.data['data'] as Row)['text_key']),
+    ).toEqual(['error.30132']);
+    expect(f.searchProducts).not.toHaveBeenCalled();
+    expect(f.convert).not.toHaveBeenCalled();
+    expect(frames.at(-1)?.data['finish_reason']).toBe('stop');
+  } finally {
+    await r.runtime.close();
+  }
+}, 120_000);
 
 it.each([
   [true, true],

@@ -71,14 +71,6 @@ it('[AC-B1-06i#10] 复核依赖失败 → 50303，不能把刚登记的价格当
   expect(f.f.fetch).toHaveBeenCalled();
 }, 60_000);
 
-it('[AC-B1-06i#11] 平台转链开关关闭 → 50301，同 open 拒绝并记录 convert 失败', async () => {
-  const f = await fixture(database());
-  f.f.config.set('convert.enabled.jd', false);
-  const convert = service(f);
-  await failure(await convert.convert(f.request()), f, 50301, 503);
-  expect(f.f.fetch).not.toHaveBeenCalled();
-}, 60_000);
-
 it('[AC-B1-06i#12] 游客 → 10001，不登记、不解析、不转链', async () => {
   const f = await fixture(database());
   f.opener(null);

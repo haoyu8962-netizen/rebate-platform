@@ -30,7 +30,7 @@ it.each(OPS_ITEMS)(
   },
 );
 
-it('[AC-F1-02zzzj#2] 六项按约定顺序紧跟 search.default_word、在 Agent 组第一项之前，注册表共 197 项', () => {
+it('[AC-F1-02zzzj#2] 六项按约定顺序紧跟 search.default_word、在 Agent 组第一项之前，注册表共 194 项', () => {
   const keys = configRegistry().map((entry) => entry.key);
   const at = keys.indexOf('search.default_word');
   expect(at).toBeGreaterThanOrEqual(0);
@@ -44,7 +44,7 @@ it('[AC-F1-02zzzj#2] 六项按约定顺序紧跟 search.default_word、在 Agent
     'clipboard.enabled.pdd',
     'agent.member_daily_quota',
   ]);
-  expect(keys).toHaveLength(197);
+  expect(keys).toHaveLength(194);
 });
 
 it('[AC-F1-02zzzj#3] 剪贴板与 features 相关的键只登记三个 clipboard.enabled.*：没有 clipboard.auto_read.<端>，也没有 features.flags 整块', () => {

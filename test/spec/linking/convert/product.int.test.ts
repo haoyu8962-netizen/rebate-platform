@@ -28,7 +28,13 @@ it.each(['jd', 'pdd', 'taobao'] as const)(
     expect(f.f.fetch).toHaveBeenCalled();
     expect(data).toMatchObject({ requote_failed: false, availability: 'ok' });
     if (platform === 'taobao') {
-      expect(f.convert).not.toHaveBeenCalled();
+      // F1-10kg: converted at the click as the others; the demo source has no promotion link.
+      expect(f.convert).toHaveBeenCalledTimes(1);
+      expect(f.convert.mock.calls[0]![1].claims).toMatchObject({
+        appId: f.appId,
+        promotionSlot: 'mm_101_201_301',
+        relationId: 'rel-A',
+      });
       expect(data.jump.primary).toMatchObject({
         type: 'sdk',
         sdk: { provider: 'baichuan', open_by: 'code', item_id: f.ref.rawItemId },

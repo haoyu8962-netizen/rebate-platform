@@ -44,8 +44,6 @@ export async function production(db: Kysely<DB>, routes: readonly string[] = ['W
   const f = await fixture(db, caller);
   for (const [key, value] of [
     ['agent.page_guide.routes', routes],
-    ['search.enabled.jd', false],
-    ['search.enabled.pdd', false],
     ['parse.enabled.taobao', true],
     ['tech_fee_bp', { taobao: 0, jd: 0, pdd: 0 }],
     ['rebate.taobao.compare_rate_ratio_bp', 5000],
@@ -71,7 +69,13 @@ export async function production(db: Kysely<DB>, routes: readonly string[] = ['W
   vi.spyOn(mountTexts, 'agentText').mockImplementation((key) => `合成文案:${key}`);
   const originalAssembly = businessAssembly.createAgentStreamAssembly;
   vi.spyOn(businessAssembly, 'createAgentStreamAssembly').mockImplementation((deps) =>
-    originalAssembly({ ...deps, texts: f.deps.texts, scheduler: f.time.scheduler }),
+    originalAssembly({
+      ...deps,
+      texts: f.deps.texts,
+      scheduler: f.time.scheduler,
+      // These cases follow one platform's products; the connected platforms have no switch.
+      ports: { ...deps.ports, search: { ...deps.ports.search, platforms: ['taobao'] } },
+    }),
   );
   const originalBody = core.createAgentRunBody;
   const bodies: Parameters<typeof core.createAgentRunBody>[0][] = [];

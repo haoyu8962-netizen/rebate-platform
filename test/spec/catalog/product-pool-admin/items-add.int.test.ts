@@ -331,16 +331,6 @@ it.each(refusals)(
   },
 );
 
-it('[AC-B1-05q#32] 口令解析开关关闭 → 30132，不问联盟', async () => {
-  const f = await setup(h);
-  const pool = await seedPool(h, f);
-  await setConfig(h, f, 'parse.tpwd.enabled', false);
-  const before = await snapshot(h, f.appId);
-  await rejected(await addLink(f, pool, '￥AbCdEf12￥'), 30132);
-  expect(union.resolveLink).not.toHaveBeenCalled();
-  expect(await snapshot(h, f.appId)).toEqual(before);
-});
-
 async function forgedRefs(f: Setup) {
   const other = await otherApp(h, f);
   const foreign = await pick(other, product(f, stableId()));

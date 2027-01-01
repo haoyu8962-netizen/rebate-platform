@@ -8,17 +8,6 @@ import {
 import { EXPECTED, NOT_SWITCHES, staticFields } from './oracle.ts';
 
 const BOOLEAN_INVALID: readonly unknown[] = ['true', 'false', 'on', 1, 0, null, {}, [], [true]];
-const ENUM_INVALID: readonly unknown[] = [
-  'MAINTENANCE',
-  ' maintenance',
-  'paused',
-  '',
-  true,
-  1,
-  null,
-  {},
-  ['maintenance'],
-];
 
 /** Further concrete keys that show per-placeholder defaults (04 §10.2). */
 const CONCRETE: readonly string[] = [
@@ -26,9 +15,8 @@ const CONCRETE: readonly string[] = [
   'payout.channel_enabled.bank_card',
   'payout.channel_enabled.wechat',
   'payout.channel_enabled.unionpay',
-  'convert.enabled.pdd',
-  'convert.off_reason.taobao',
-  'search.enabled.taobao',
+  'credit.enabled.pdd',
+  'shop.entry.enabled.taobao',
   'agent.tools.search_products.enabled',
   'pay.channel_enabled.alipay',
   'watch.enabled.jd',
@@ -73,12 +61,6 @@ it.each(['agent.whitelist_only', 'agent.model_route'])(
 it.each(EXPECTED.filter((row) => row.adminEditable).map((row) => [row.sample, row] as const))(
   '[AC-F1-10d#30] §9.2 #2 值按登记类型校验：%s 接受类型正确的值，其余以 value 拒绝',
   (key, row) => {
-    if (row.valueType.kind === 'enum') {
-      for (const value of row.valueType.values)
-        expect(killSwitchChangeRefusal(key, value)).toBe(null);
-      for (const value of ENUM_INVALID) expect(killSwitchChangeRefusal(key, value)).toBe('value');
-      return;
-    }
     expect(row.valueType.kind).toBe('boolean');
     expect(killSwitchChangeRefusal(key, false)).toBe(null);
     expect(killSwitchChangeRefusal(key, true)).toBe(

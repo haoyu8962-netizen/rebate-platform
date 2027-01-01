@@ -156,25 +156,6 @@ it('[AC-B1-05j#6] HTTP 游标往返传入会话页码，并从后页剔除已下
   expect(f.search.mock.calls.map(([request]) => request.pageNo)).toEqual([1, 2]);
 });
 
-it.each(['taobao', 'jd', 'pdd'] as const)(
-  '[AC-B1-05j#7] HTTP %s 开关关闭返回 503/50304 与精确 data',
-  async (name) => {
-    const f = await httpFixture();
-    app = f.app;
-    f.enabled.set(name, false);
-    const response = await f.request({ platform: name });
-    expect(response.statusCode).toBe(503);
-    await assertContract(response, false);
-    expect(response.json<{ code: number; data: unknown }>()).toMatchObject({ code: 50304 });
-    expect(response.json<{ data: unknown }>().data).toEqual({
-      platform: name,
-      reason: 'search_disabled',
-    });
-    expect(f.search).not.toHaveBeenCalled();
-    expect(f.materialFeed).not.toHaveBeenCalled();
-  },
-);
-
 it('[AC-B1-05j#8] HTTP 耗尽重试的网络故障为 50304，内部错误不泄漏到响应', async () => {
   const f = await httpFixture();
   app = f.app;

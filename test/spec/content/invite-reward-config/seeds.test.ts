@@ -131,11 +131,6 @@ const AGENT_TRACE_KEYS = AGENT_TRACE_SEEDS.map((row) => row.key);
 const MINOR_SEEDS = [{ key: 'minor.min_realname_age', value: 14 }];
 const MINOR_KEYS = MINOR_SEEDS.map((row) => row.key);
 const DEVICE_UNSEEDED_KEY = 'device.invalid_hashes';
-const PROMO_LINK_KEYS = [
-  'share.taobao_enabled',
-  'convert.taobao_prefetch.enabled',
-  'convert.taobao_prefetch.rate_per_min',
-];
 const ORDER_RESCAN_KEYS = [
   'order_sync.rescan.jd.enabled',
   'order_sync.rescan.pdd.enabled',
@@ -207,7 +202,7 @@ it('[AC-F1-02zn#6] BR-INV-24 种子为 1000/0/0/0/24，开关缺行默认 off；
   expect(rows.some((row) => row.key === 'feed.fallback_pool_id')).toBe(false);
   expect(rows.some((row) => row.key === ADVANCE_ALERT_KEY)).toBe(false);
   expect(sql).not.toContain(ADVANCE_ALERT_KEY);
-  for (const key of [...PROMO_LINK_KEYS, ...ORDER_RESCAN_KEYS]) {
+  for (const key of ORDER_RESCAN_KEYS) {
     expect(
       rows.some((row) => row.key === key),
       key,

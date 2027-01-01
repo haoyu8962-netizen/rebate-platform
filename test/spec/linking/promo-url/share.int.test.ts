@@ -1,17 +1,16 @@
 // B1-06zd rule tests: a Taobao share through POST /v1/shares (D10-510; BR-ATTR-10, BR-ATTR-13 ②,
-// BR-ATTR-27 淘宝行 as amended by 编排补充 2026-11-01): with share.taobao_enabled on, the share link is
+// BR-ATTR-27 淘宝行 as amended by 编排补充 2026-11-01): the share link is
 // converted in the request with the sharer's relation_id on the share slot; share_url and tpwd go
 // to share_materials, our promotion link to links.promo_url at the injected clock. The 大淘客 price
 // is never written to the quote snapshot (BR-PRICE-12), and an open of the share link serves that
-// promotion link without calling the union. Off, the frozen 50301 not_launched stands.
+// promotion link without calling the union.
 import { acquireTestRedis, createTestDatabase } from '@couli/db/testing';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { added, bodyOf, expectRefused, expectShared, pageData } from '../shares/kit.ts';
+import { added, bodyOf, expectShared, pageData } from '../shares/kit.ts';
 import {
   COUPON_CLICK_URL,
   NOW,
-  SHARE_SWITCH,
   SHORT_URL,
   TPWD,
   cardOf,
@@ -21,34 +20,9 @@ import {
 } from './kit.ts';
 
 const h = promoHarness({ createTestDatabase, acquireTestRedis });
-const ON = { [SHARE_SWITCH]: true };
 
-it.each([
-  { label: '未配置', settings: {} },
-  { label: '配置为 false', settings: { [SHARE_SWITCH]: false } },
-])(
-  '[AC-B1-06zd#1] share.taobao_enabled $label：淘宝分享维持 50301 not_launched，不调转链、不落库；开关打开的 App 才生成',
-  async ({ settings }) => {
-    const off = await h.tenant(settings);
-    const sharer = await off.user();
-    const card = cardOf(await sharer.search('taobao'));
-    const before = await h.persisted(off.appId);
-    const body = await expectRefused(await sharer.share(bodyOf(card)), 503, 50301);
-    expect(body.data).toMatchObject({ reason: 'not_launched', platform: 'taobao' });
-    expect(h.conversions()).toEqual([]);
-    expect(await h.persisted(off.appId)).toEqual(before);
-
-    const on = await h.tenant(ON);
-    const other = await on.user();
-    const shared = await other.share(bodyOf(cardOf(await other.search('taobao'))));
-    await expectShared(shared);
-    expect(h.conversions()).toHaveLength(1);
-  },
-  120_000,
-);
-
-it('[AC-B1-06zd#2] 开关打开：以分享者 relation_id 与 share 推广位同步转链，share_url = short_url、tpwd 写 share_materials、promo_url = coupon_click_url、时间取注入时钟', async () => {
-  const t = await h.tenant(ON);
+it('[AC-B1-06zd#2] 以分享者 relation_id 与 share 推广位同步转链，share_url = short_url、tpwd 写 share_materials、promo_url = coupon_click_url、时间取注入时钟', async () => {
+  const t = await h.tenant();
   const sharer = await t.user();
   const card = cardOf(await sharer.search('taobao'));
   const before = await h.persisted(t.appId);
@@ -95,7 +69,7 @@ it('[AC-B1-06zd#2] 开关打开：以分享者 relation_id 与 share 推广位�
 }, 120_000);
 
 it('[AC-B1-06zd#3] BR-PRICE-12：转链同次返回的价格不写 links 报价快照', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   const sharer = await t.user();
   const card = cardOf(await sharer.search('taobao'));
   const before = await h.persisted(t.appId);
@@ -126,7 +100,7 @@ it.each([
 ])(
   '[AC-B1-06zd#4] $label：share_url 取 short_url 否则 coupon_click_url，promo_url 取 coupon_click_url 否则 short_url（没有 tpwd 不生成，见 share-failures）',
   async ({ result, shareUrl, promoUrl }) => {
-    const t = await h.tenant(ON);
+    const t = await h.tenant();
     const sharer = await t.user();
     const card = cardOf(await sharer.search('taobao'));
     h.answer(() => result);
@@ -142,7 +116,7 @@ it.each([
 );
 
 it('[AC-B1-06zd#5] 不跨用户：两位分享者同一商品各转一次，各带自己的 relation_id，promo_url 各是自己的', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   h.answer((parameters) =>
     promotion({
       short: `${SHORT_URL}&r=${String(parameters['channelId'])}`,
@@ -163,7 +137,7 @@ it('[AC-B1-06zd#5] 不跨用户：两位分享者同一商品各转一次，各�
 }, 120_000);
 
 it('[AC-B1-06zd#6] 同一 Idempotency-Key 重放原答复：只转链一次、只登记一条 link', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   const sharer = await t.user();
   const card = cardOf(await sharer.search('taobao'));
   const before = await h.persisted(t.appId);
@@ -179,7 +153,7 @@ it('[AC-B1-06zd#6] 同一 Idempotency-Key 重放原答复：只转链一次、�
 }, 120_000);
 
 it('[AC-B1-06zd#7] 打开流程不调联盟：别的用户打开分享 link，按 promo_url 走 openByUrl，转链次数不变', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   const sharer = await t.user();
   const data = await expectShared(
     await sharer.share(bodyOf(cardOf(await sharer.search('taobao')))),

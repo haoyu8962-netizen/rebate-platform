@@ -1,0 +1,150 @@
+id: F1-10kg
+repo: rebate-platform
+title: '核心功能不设开关：转链、搜索、淘宝口令解析、淘宝分享常开，淘宝改为点击时转链，删掉对应开关与后台预取'
+type: impl
+# 负责人 2027-01-01：「转链功能是最核心的功能 不能关闭 也不应该关闭 管理后台出现这种关闭的选择就是一个错误的设计……把相关代码 移除掉」（批准第 324 条；规划 docs/changes/20270101-核心功能不设开关.md）。
+# 删 7 个键：convert.enabled.<p>、convert.off_reason.<p>、search.enabled.<p>、parse.tpwd.enabled、share.taobao_enabled、convert.taobao_prefetch.enabled、convert.taobao_prefetch.rate_per_min；库里留下的旧行不再读取。
+# 淘宝打开：点击时用本次推广位与 relation_id 转链（BR-PRICE-12、BR-ATTR-27），成功 openByUrl，失败退回 openByCode 且只缓存 1 分钟；商品详情的后台预取整套删除。
+# 淘宝分享不再有开关挡着，打开旧分享时核对分享者有没有换绑（BR-ATTR-05 细则，负责人 2026-12-23 确认），对不上答 30102；分享网页与取口令的同一核对仍归 B1-06zr，要在登记淘宝分享推广位之前完成。
+# 明确没装淘宝的安卓、iOS 不下发网页一步（BR-ATTR-27 未安装列；网页下单能否归属待 CAP-TB-11 实测）。
+# 不在本单：进店、商品详情、提醒、入账、提现、打款等其余开关；「紧急开关」整页另开一单；生产的已验证跳转路径不变；不碰任何环境的配置行。
+# 严格档：新规则测试由看不到实现的 Codex 写，独立评审。
+refs: [BR-PROD-10, BR-PRICE-12, BR-PRICE-13, BR-PRICE-21, BR-ATTR-05, BR-ATTR-27]
+refs_hash:
+  BR-PROD-10: 6a19c9761b5a
+  BR-PRICE-12: 6aa98fc3ce46
+  BR-PRICE-13: c5024d0b8629
+  BR-PRICE-21: 60f5495ef99d
+  BR-ATTR-05: 0b12564eb05a
+  BR-ATTR-27: 2181b4d15b2d
+deps: [B1-06zz]
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/linking/**'
+  - 'apps/api/src/modules/content/domain/{client-config,client-config.test,config-registry,config-registry.test,kill-switch,switch-registry,switch-registry.test}.ts'
+  - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
+  - 'apps/api/src/modules/catalog/{catalog-worker.module,catalog-worker.module.test,detail,index,ports,search}.ts'
+  - 'apps/api/src/modules/catalog/http/public/search.controller.ts'
+  - 'apps/api/src/modules/catalog/worker/pool-refresh.ts'
+  - 'apps/api/src/modules/parsing/application/parsing.ts'
+  - 'apps/api/src/modules/parsing/ports.ts'
+  - 'apps/api/src/modules/agent/tools/search/{index,pipeline}.ts'
+  - 'apps/api/src/modules/agent/stream/mount/{production,tool-status}.ts'
+  - 'apps/api/src/modules/platform/resilience/index.ts'
+  - 'apps/api/src/modules/platform/validation/route-schemas.gen.ts'
+  - 'apps/admin/src/pages/config-center/model.test.ts'
+  - 'apps/admin/src/texts/config-center-names.ts'
+  - 'contracts/{error-codes,openapi}.yaml' # 只改说明文字
+  - 'contracts/enums/platform.yaml' # 只改说明文字
+  - 'packages/contracts-ts/src/{enums,error-codes,openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/platform/validation/signing-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'infra/drills/switches/**' # 整个删除
+test_paths:
+  - 'test/spec/linking/open-click-convert/**' # 新目录
+  - 'test/spec/content/no-core-switch/**' # 新目录
+impl: claude
+tester: codex
+# 冻结用例的改删（负责人 2027-01-01 要求把相关代码移除）。先列整个删除的文件，再列修改的文件；每个文件后面写明原因。
+protected_paths:
+  - 'test/spec/content/convert-default-on/defaults.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/drills/switches/cli-and-record.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/fixture.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/http-contract.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/lifecycle.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/scope-and-target.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/linking/convert-default-on/convert.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/entries.int.test.ts' # 删除：测转链开关没配置时的默认值，键已删；其中「生产没有已验证路径时进店 50301」仍成立，已在 open-click-convert 重写
+  - 'test/spec/linking/convert-default-on/independent.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/open.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/shares.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/switch-reader.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-off-reason/convert.int.test.ts' # 删除：只测关掉转链后返回的原因，键已删
+  - 'test/spec/linking/convert-off-reason/kit.ts' # 删除：只测关掉转链后返回的原因，键已删
+  - 'test/spec/linking/convert-off-reason/shares.int.test.ts' # 删除：只测关掉转链后返回的原因，键已删
+  - 'test/spec/linking/promo-url/agent-kit.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/agent.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/enqueue.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/job-kit.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/job.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/rules.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/worker-wiring.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/admin/step-up-tiers/none-config.int.test.ts' # 修改：转链开关一行去掉，其余开关照旧
+  - 'test/spec/agent/degraded-routing/search.test.ts' # 修改：默认平台由「开着的」改为「已接入的」
+  - 'test/spec/agent/foreign-db-handoff/production.test.ts' # 修改：搜索平台不再读配置
+  - 'test/spec/agent/stream-assembly/assembly.int.test.ts' # 修改：口令解析开关两行并为一行（常开）
+  - 'test/spec/agent/stream-assembly/production-regressions.int.test.ts' # 修改：口令解析开关两行并为一行（常开）
+  - 'test/spec/agent/stream-assembly/regression-kit.ts' # 修改：原来靠关掉京东、拼多多搜索只留淘宝，改为装配时只给淘宝
+  - 'test/spec/agent/tools-search-params/params.test.ts' # 修改：夹具由开关改为给定平台
+  - 'test/spec/agent/tools-search/keyword.test.ts' # 修改：平台列表不再读开关
+  - 'test/spec/agent/tools-search/search.test.ts' # 修改：平台列表不再读开关
+  - 'test/spec/campaigns/activity-open/open.int.test.ts' # 修改：删「转链暂停」一条；#20 只去掉转链开关一行，活动入口开关照旧
+  - 'test/spec/catalog/detail-reparse/contract.test.ts' # 修改：50301 含义换成 08 §13.11 的新文字
+  - 'test/spec/catalog/product-pool-admin/candidates.int.test.ts' # 修改：删「搜索开关关闭」一条
+  - 'test/spec/catalog/product-pool-admin/items-add.int.test.ts' # 修改：删「口令解析开关关闭」一条
+  - 'test/spec/catalog/search-query-blockwords/search.test.ts' # 修改：先判的条件由搜索开关改为平台能力
+  - 'test/spec/catalog/search-route/http.test.ts' # 修改：删「搜索开关关闭」一条
+  - 'test/spec/catalog/search-union-rejected/http.test.ts' # 修改：删「搜索开关关闭」一条，其余联盟报错用例不变
+  - 'test/spec/catalog/search/availability.test.ts' # 修改：删三条搜索开关用例；出卡不转链、没有搜索能力返回 30131 保留
+  - 'test/spec/content/config-items/kit.ts' # 修改：预取每分钟上限一键从清单去掉
+  - 'test/spec/content/config-items/read.int.test.ts' # 修改：预取每分钟上限一键从清单去掉
+  - 'test/spec/content/config-items/registry.test.ts' # 修改：预取每分钟上限一键从清单去掉，删它自己的一条
+  - 'test/spec/content/config-ops-items/registry.test.ts' # 修改：配置项总数 197 减为 194（少淘宝分享、预取和预取每分钟上限三项）
+  - 'test/spec/content/config-settle/registry.test.ts' # 修改：配置项总清单少一键
+  - 'test/spec/content/config-settle/writes.int.test.ts' # 修改：配置项总清单少一键
+  - 'test/spec/content/config/delivery.int.test.ts' # 修改：平台购买与搜索状态只由是否接入决定；#6（搜索开关取值）并入 #5
+  - 'test/spec/content/invite-reward-config/registry.test.ts' # 修改：配置项总清单少一键
+  - 'test/spec/content/invite-reward-config/seeds.test.ts' # 修改：开关清单少被删的键
+  - 'test/spec/content/invite-reward-eligibility/registry.test.ts' # 修改：配置项总清单少一键
+  - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 修改：开关清单 35 个减为 26 个，示例键换成仍在的键
+  - 'test/spec/content/kill-switches/cas.int.test.ts' # 修改：示例键换成仍在的键，断言不变
+  - 'test/spec/content/kill-switches/list.int.test.ts' # 修改：示例键换成仍在的键，断言不变
+  - 'test/spec/content/kill-switches/rules.test.ts' # 修改：示例键换成仍在的键；没有开关再用枚举值，枚举一行去掉
+  - 'test/spec/content/kill-switches/update.int.test.ts' # 修改：示例键换成仍在的键；被删的键加入「未登记」
+  - 'test/spec/content/switch-read/cache.test.ts' # 修改：示例键换成仍在的键，断言不变
+  - 'test/spec/content/switch-read/kit.ts' # 修改：开关清单去掉被删的键，并加入「不是开关」清单
+  - 'test/spec/content/switch-read/registry.test.ts' # 修改：示例键换成仍在的键，删搜索与转链两键互不代替一条
+  - 'test/spec/linking/convert-off-reason/open.int.test.ts' # 修改：由「关掉就拒绝」改为「留下的旧开关行不影响转链」
+  - 'test/spec/linking/convert-off-reason/shop-open.int.test.ts' # 修改：由「关掉就拒绝」改为「留下的旧开关行不影响进店」
+  - 'test/spec/linking/convert/failures.int.test.ts' # 修改：删「转链开关关闭」一条
+  - 'test/spec/linking/convert/product.int.test.ts' # 修改：淘宝由「不转链」改为点击时转链一次，打开指令断言不变
+  - 'test/spec/linking/convert/url.int.test.ts' # 修改：淘宝由「不转链」改为点击时转链一次，打开指令断言不变
+  - 'test/spec/linking/open-jdpdd/conversion.test.ts' # 修改：删「关闭搜索不关闭转链」一条，#7 只留淘宝未接入
+  - 'test/spec/linking/open-jdpdd/open.int.test.ts' # 修改：删「开关关闭时缓存不能绕过」一条
+  - 'test/spec/linking/open-jdpdd/review-r1.int.test.ts' # 修改：删「开关关闭时缓存不能绕过」一条及只供它用的函数
+  - 'test/spec/linking/open-pdd-auth/failures.int.test.ts' # 修改：删「转链开关关闭先拒绝」一条
+  - 'test/spec/linking/open-taobao/kit.ts' # 修改：去掉「淘宝打开不转链」的断言与开关夹具；分享夹具补上生成时的 relation_id 与推广位所属账号，与真实生成的分享一致（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认），缺这两项的分享现在会被拒）
+  - 'test/spec/linking/open-taobao/open.int.test.ts' # 修改：删「转链开关关闭」一条；#9 去掉开关一步；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102、#27 第二位分享者的快照补上自己的 relation_id（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认））
+  - 'test/spec/linking/promo-url/kit.ts' # 修改：去掉后台预取用的夹具
+  - 'test/spec/linking/promo-url/share-failures.int.test.ts' # 修改：共用夹具变化，断言不变
+  - 'test/spec/linking/promo-url/share.int.test.ts' # 修改：删「淘宝分享开关」一条，其余断言不变
+  - 'test/spec/linking/registration-account/controls.int.test.ts' # 修改：不再写开关夹具
+  - 'test/spec/linking/registration-account/requests.ts' # 修改：淘宝分享夹具的快照补上分享者当时的 relation_id，断言不变（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认））
+  - 'test/spec/linking/renewed-share-snapshot/controls.int.test.ts' # 修改：#7 原断言「快照没有 relation_id 的分享仍能打开并续期」，改为 30102 且不新增 link（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认）：没有留下 relation_id 的按不同处理）
+  - 'test/spec/linking/renewed-share-snapshot/kit.ts' # 修改：不再写开关夹具
+  - 'test/spec/linking/share-filing-and-connections/controls.int.test.ts' # 修改：删「转链关闭」一条
+  - 'test/spec/linking/share-filing-and-connections/shop.ts' # 修改：去掉转链关闭的分支
+  - 'test/spec/linking/share-images/failures.int.test.ts' # 修改：「未开通」改由数据源返回 adapter_unimplemented 触发，断言不变
+  - 'test/spec/linking/shares/taobao.int.test.ts' # 修改：「未开通」改由数据源返回 adapter_unimplemented 触发，断言不变
+  - 'test/spec/linking/shop-open/order.int.test.ts' # 修改：删「转链开关」一条；进店自己的开关照旧
+  - 'test/spec/linking/shop-open/refusal.int.test.ts' # 修改：去掉转链开关一行
+  - 'test/spec/linking/shop-open/reuse.int.test.ts' # 修改：去掉转链开关一行，进店自己的开关照旧
+  - 'test/spec/parsing/core/boundaries.test.ts' # 修改：占名额的例子由「开关关着」改为「口令认不出」
+  - 'test/spec/parsing/core/input.test.ts' # 修改：删两条口令解析开关用例
+  - 'test/spec/parsing/token/config.test.ts' # 修改：删三条口令解析开关用例
+  - 'test/spec/parsing/token/official-failures.test.ts' # 修改：不再写开关夹具，断言不变
+  - 'test/spec/parsing/token/port.test.ts' # 修改：不再写开关夹具，断言不变
+  - 'test/spec/platform/resilience-wiring/public-export.test.ts' # 修改：口令解析一行的开关清单改为空
+  - 'test/spec/platform/resilience/kit.ts' # 修改：口令解析一行的开关清单改为空
+  - 'test/spec/platform/resilience/registry.test.ts' # 修改：口令解析一行没有开关
+  - 'test/spec/union/pids-by-account/taobao.int.test.ts' # 修改：#5 原断言「淘宝打开不转链」，改为放行的那次恰好转链一次、用 A 账号的推广位与 relation_id（BR-PRICE-12、BR-ATTR-27「点击时转链」）
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+  - 'test/spec/content/**'
+  - 'test/spec/catalog/**'
+  - 'test/spec/parsing/**'
+  - 'test/spec/campaigns/**'
+  - 'test/spec/agent/**'
+status: todo

@@ -4,15 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createCatalog } from '../../../../apps/api/src/modules/catalog/index.ts';
 import * as parsing from '../../../../apps/api/src/modules/parsing/index.ts';
 import { DemoUnionAdapter } from '../../../../apps/api/src/modules/union/index.ts';
-import {
-  framesOf,
-  message,
-  openSession,
-  send,
-  setConfig,
-  usePgEach,
-  type Row,
-} from '../stream-mount/kit.ts';
+import { framesOf, message, openSession, send, usePgEach, type Row } from '../stream-mount/kit.ts';
 import { APP, TOKEN, output, request } from './kit.ts';
 import { callTool, production } from './regression-kit.ts';
 
@@ -169,48 +161,41 @@ it('[AC-B3-03j#17][BR-AI-04] 生产 readProduct 在搜索后重新取数，两�
   }
 }, 120_000);
 
-it.each([false, true])(
-  '[AC-B3-03j#18][BR-AI-04][BR-AI-14] 生产 TokenParser 调 parsing.parseToken，开关=%s；只在开时尝试演示 resolveLink',
-  async (enabled) => {
-    const parseToken = vi.spyOn(parsing, 'parseToken');
-    const resolve = vi.spyOn(DemoUnionAdapter.prototype, 'resolveLink');
-    const searchItems = vi.spyOn(DemoUnionAdapter.prototype, 'searchItems');
-    const convert = vi.spyOn(DemoUnionAdapter.prototype, 'convert');
-    const r = await production(pg.db);
-    try {
-      await setConfig(pg.db, APP, 'parse.tpwd.enabled', enabled);
-      const sessionId = await openSession(r, r.caller);
-      const frames = framesOf((await send(r, r.caller, sessionId, message(TOKEN))).chunks);
-      expect(parseToken).toHaveBeenCalledTimes(1);
-      expect(parseToken).toHaveBeenCalledWith(
-        expect.any(Object),
-        TOKEN,
-        expect.objectContaining({ appId: APP, purpose: 'online' }),
-      );
-      expect(resolve).toHaveBeenCalledTimes(enabled ? 1 : 0);
-      if (enabled)
-        expect(resolve).toHaveBeenCalledWith(
-          TOKEN,
-          expect.objectContaining({ appId: APP, purpose: 'online' }),
-        );
-      expect(
-        frames
-          .filter((frame) => frame.event === 'card')
-          .map((frame) => ({
-            type: frame.data['type'],
-            text_key: (frame.data['data'] as Row)['text_key'],
-          })),
-      ).toEqual([{ type: 'notice', text_key: 'error.30132' }]);
-      expect(frames.at(-1)?.data['finish_reason']).toBe('stop');
-      expect(searchItems).not.toHaveBeenCalled();
-      expect(convert).not.toHaveBeenCalled();
-      expect(await pg.db.selectFrom('links').select('link_id').execute()).toEqual([]);
-    } finally {
-      await r.app.close();
-    }
-  },
-  120_000,
-);
+it('[AC-B3-03j#18][BR-AI-04][BR-AI-14] 生产 TokenParser 调 parsing.parseToken，尝试演示 resolveLink', async () => {
+  const parseToken = vi.spyOn(parsing, 'parseToken');
+  const resolve = vi.spyOn(DemoUnionAdapter.prototype, 'resolveLink');
+  const searchItems = vi.spyOn(DemoUnionAdapter.prototype, 'searchItems');
+  const convert = vi.spyOn(DemoUnionAdapter.prototype, 'convert');
+  const r = await production(pg.db);
+  try {
+    const sessionId = await openSession(r, r.caller);
+    const frames = framesOf((await send(r, r.caller, sessionId, message(TOKEN))).chunks);
+    expect(parseToken).toHaveBeenCalledTimes(1);
+    expect(parseToken).toHaveBeenCalledWith(
+      expect.any(Object),
+      TOKEN,
+      expect.objectContaining({ appId: APP, purpose: 'online' }),
+    );
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(
+      TOKEN,
+      expect.objectContaining({ appId: APP, purpose: 'online' }),
+    );
+    expect(
+      frames
+        .filter((frame) => frame.event === 'card')
+        .map((frame) => ({
+          type: frame.data['type'],
+          text_key: (frame.data['data'] as Row)['text_key'],
+        })),
+    ).toEqual([{ type: 'notice', text_key: 'error.30132' }]);
+    expect(frames.at(-1)?.data['finish_reason']).toBe('stop');
+    expect(searchItems).not.toHaveBeenCalled();
+    expect(convert).not.toHaveBeenCalled();
+    expect(await pg.db.selectFrom('links').select('link_id').execute()).toEqual([]);
+  } finally {
+    await r.app.close();
+  }
+}, 120_000);
 
 it.each([['Wallet'], ['WithdrawRecords']])(
   '[AC-B3-03j#19][BR-AI-01][BR-AI-02] 生产 routes.configured 读取 agent.page_guide.routes=%s，并与契约取交集',

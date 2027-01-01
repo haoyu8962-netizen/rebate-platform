@@ -117,10 +117,7 @@ it.each([
   },
 );
 
-it.each([
-  { key: 'shop.entry.enabled.taobao', value: false, code: 30146, status: 422 },
-  { key: 'convert.enabled.taobao', value: false, code: 50301, status: 503 },
-] as const)(
+it.each([{ key: 'shop.entry.enabled.taobao', value: false, code: 30146, status: 422 }] as const)(
   '[AC-B1-06zg#37] 期内已有跳转后 $key 关闭：回 $code，不下发旧跳转',
   async ({ key, value, code, status }) => {
     const f = await setup(database());
