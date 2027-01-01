@@ -16,7 +16,7 @@ type: impl
 refs: [BR-ID-36, BR-TEXT-25]
 refs_hash:
   BR-ID-36: e97239be2244
-  BR-TEXT-25: 2be53da48011
+  BR-TEXT-25: b3db6c73f707
 deps: [B1-03zp]
 paths:
   - 'db/migrations/*_risk-rules-scene-withdraw.sql' # 新增，号取落地时下一个空号

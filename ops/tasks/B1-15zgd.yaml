@@ -11,7 +11,7 @@ type: impl
 # 严格档：规则测试由没有看过实现的独立 Claude 写。
 refs: [BR-INV-18]
 refs_hash:
-  BR-INV-18: 43f04e4d0951
+  BR-INV-18: fa6eef6cf7ee
 deps: [B1-15zg, F1-05ec]
 paths:
   - 'apps/admin/src/pages/share-materials/**'

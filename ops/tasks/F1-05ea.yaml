@@ -13,7 +13,7 @@ type: impl
 refs: [BR-INV-20, BR-AI-06]
 refs_hash:
   BR-INV-20: 08a5228ddc05
-  BR-AI-06: fd5776dff672
+  BR-AI-06: 93722d3c85e4
 deps: [F1-02t]
 paths:
   - 'contracts/texts.default.json'
