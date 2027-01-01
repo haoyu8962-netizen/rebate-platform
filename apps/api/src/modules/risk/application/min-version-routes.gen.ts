@@ -2065,46 +2065,6 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
-    "operationId": "adminListPosterBackgrounds",
-    "method": "GET",
-    "path": "/admin/v1/poster-backgrounds",
-    "gate": null,
-    "sessionScopes": [
-      "full"
-    ],
-    "idempotent": false
-  },
-  {
-    "operationId": "adminUploadPosterBackground",
-    "method": "POST",
-    "path": "/admin/v1/poster-backgrounds",
-    "gate": null,
-    "sessionScopes": [
-      "full"
-    ],
-    "idempotent": false
-  },
-  {
-    "operationId": "adminReviewPosterBackground",
-    "method": "POST",
-    "path": "/admin/v1/poster-backgrounds/:id/review",
-    "gate": null,
-    "sessionScopes": [
-      "full"
-    ],
-    "idempotent": false
-  },
-  {
-    "operationId": "adminDisablePosterBackground",
-    "method": "POST",
-    "path": "/admin/v1/poster-backgrounds/:id/disable",
-    "gate": null,
-    "sessionScopes": [
-      "full"
-    ],
-    "idempotent": false
-  },
-  {
     "operationId": "adminGetPageConfig",
     "method": "GET",
     "path": "/admin/v1/pages/:page_key",

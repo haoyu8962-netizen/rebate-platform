@@ -5955,44 +5955,6 @@ CREATE TABLE app.pool_items (
 
 
 --
--- Name: poster_backgrounds; Type: TABLE; Schema: app; Owner: -
---
-
-CREATE TABLE app.poster_backgrounds (
-    id uuid NOT NULL,
-    app_id text NOT NULL,
-    version integer NOT NULL,
-    sha256 text NOT NULL,
-    format text NOT NULL,
-    bytes integer NOT NULL,
-    width integer NOT NULL,
-    height integer NOT NULL,
-    uploaded_by text NOT NULL,
-    uploaded_by_admin_id uuid NOT NULL,
-    review_result text,
-    reviewed_by text,
-    reviewed_by_admin_id uuid,
-    reviewed_at timestamp with time zone,
-    review_note text,
-    disabled_by text,
-    disabled_by_admin_id uuid,
-    disabled_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT poster_backgrounds_bytes_check CHECK ((bytes > 0)),
-    CONSTRAINT poster_backgrounds_disable_approved_check CHECK (((disabled_at IS NULL) OR (NOT (review_result IS DISTINCT FROM 'approved'::text)))),
-    CONSTRAINT poster_backgrounds_disable_check CHECK ((num_nonnulls(disabled_by, disabled_by_admin_id, disabled_at) = ANY (ARRAY[0, 3]))),
-    CONSTRAINT poster_backgrounds_format_check CHECK ((format = ANY (ARRAY['png'::text, 'jpg'::text]))),
-    CONSTRAINT poster_backgrounds_reject_note_check CHECK (((review_result IS DISTINCT FROM 'rejected'::text) OR (review_note IS NOT NULL))),
-    CONSTRAINT poster_backgrounds_review_check CHECK ((num_nonnulls(review_result, reviewed_by, reviewed_by_admin_id, reviewed_at) = ANY (ARRAY[0, 4]))),
-    CONSTRAINT poster_backgrounds_review_result_check CHECK ((review_result = ANY (ARRAY['approved'::text, 'rejected'::text]))),
-    CONSTRAINT poster_backgrounds_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT poster_backgrounds_size_check CHECK (((width = 1080) AND (height = 1920))),
-    CONSTRAINT poster_backgrounds_version_check CHECK ((version >= 1))
-);
-
-
---
 -- Name: price_snapshot; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -9202,22 +9164,6 @@ ALTER TABLE ONLY app.pool_items
 
 
 --
--- Name: poster_backgrounds poster_backgrounds_app_id_version_key; Type: CONSTRAINT; Schema: app; Owner: -
---
-
-ALTER TABLE ONLY app.poster_backgrounds
-    ADD CONSTRAINT poster_backgrounds_app_id_version_key UNIQUE (app_id, version);
-
-
---
--- Name: poster_backgrounds poster_backgrounds_pkey; Type: CONSTRAINT; Schema: app; Owner: -
---
-
-ALTER TABLE ONLY app.poster_backgrounds
-    ADD CONSTRAINT poster_backgrounds_pkey PRIMARY KEY (id);
-
-
---
 -- Name: price_snapshot price_snapshot_pkey; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -11175,13 +11121,6 @@ CREATE INDEX personal_data_copies_user_idx ON app.personal_data_copies USING btr
 --
 
 CREATE INDEX pool_items_read_idx ON app.pool_items USING btree (app_id, pool_id, sort, product_key);
-
-
---
--- Name: poster_backgrounds_active_key; Type: INDEX; Schema: app; Owner: -
---
-
-CREATE UNIQUE INDEX poster_backgrounds_active_key ON app.poster_backgrounds USING btree (app_id) WHERE ((review_result = 'approved'::text) AND (disabled_at IS NULL));
 
 
 --
@@ -13343,30 +13282,6 @@ ALTER TABLE ONLY app.pool_items
 
 ALTER TABLE ONLY app.pool_items
     ADD CONSTRAINT pool_items_pool_fkey FOREIGN KEY (app_id, pool_id) REFERENCES app.product_pools(app_id, pool_id);
-
-
---
--- Name: poster_backgrounds poster_backgrounds_disabled_by_admin_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
---
-
-ALTER TABLE ONLY app.poster_backgrounds
-    ADD CONSTRAINT poster_backgrounds_disabled_by_admin_id_fkey FOREIGN KEY (disabled_by_admin_id) REFERENCES app.admin_users(id);
-
-
---
--- Name: poster_backgrounds poster_backgrounds_reviewed_by_admin_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
---
-
-ALTER TABLE ONLY app.poster_backgrounds
-    ADD CONSTRAINT poster_backgrounds_reviewed_by_admin_id_fkey FOREIGN KEY (reviewed_by_admin_id) REFERENCES app.admin_users(id);
-
-
---
--- Name: poster_backgrounds poster_backgrounds_uploaded_by_admin_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
---
-
-ALTER TABLE ONLY app.poster_backgrounds
-    ADD CONSTRAINT poster_backgrounds_uploaded_by_admin_id_fkey FOREIGN KEY (uploaded_by_admin_id) REFERENCES app.admin_users(id);
 
 
 --
@@ -17959,14 +17874,6 @@ GRANT UPDATE(updated_at) ON TABLE app.platforms TO couli_app;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.pool_items TO couli_app;
 GRANT SELECT ON TABLE app.pool_items TO couli_readonly;
-
-
---
--- Name: TABLE poster_backgrounds; Type: ACL; Schema: app; Owner: -
---
-
-GRANT SELECT,INSERT,UPDATE ON TABLE app.poster_backgrounds TO couli_app;
-GRANT SELECT ON TABLE app.poster_backgrounds TO couli_readonly;
 
 
 --

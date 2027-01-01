@@ -1756,29 +1756,6 @@ export interface PoolItems {
   updated_at: Generated<Timestamp>;
 }
 
-export interface PosterBackgrounds {
-  app_id: string;
-  bytes: number;
-  created_at: Generated<Timestamp>;
-  disabled_at: Timestamp | null;
-  disabled_by: string | null;
-  disabled_by_admin_id: string | null;
-  format: string;
-  height: number;
-  id: string;
-  review_note: string | null;
-  review_result: string | null;
-  reviewed_at: Timestamp | null;
-  reviewed_by: string | null;
-  reviewed_by_admin_id: string | null;
-  sha256: string;
-  updated_at: Generated<Timestamp>;
-  uploaded_by: string;
-  uploaded_by_admin_id: string;
-  version: number;
-  width: number;
-}
-
 export interface PriceSnapshot {
   app_id: string;
   coupon_fen: ColumnType<bigint, bigint, bigint>;
@@ -2672,7 +2649,6 @@ export interface DB {
   platform_icons: PlatformIcons;
   platforms: Platforms;
   pool_items: PoolItems;
-  poster_backgrounds: PosterBackgrounds;
   price_snapshot: PriceSnapshot;
   processed_events: ProcessedEvents;
   product_feedbacks: ProductFeedbacks;

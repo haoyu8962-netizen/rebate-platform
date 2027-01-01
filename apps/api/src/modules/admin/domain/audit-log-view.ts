@@ -543,14 +543,6 @@ const RULES: readonly ActionRule[] = Object.freeze([
   // content (application/image-asset-uploader.ts): an operations picture stored under its digest, no
   // table of its own; target the bare sha256; both purposes are guarded by content.page.
   ...rules(['image_asset_upload'], 'image_asset', null, fixed('content.page')),
-  // content (application/poster-background-admin.ts): background pictures of the invite poster, target
-  // `poster_background:<id>`; content.poster.
-  ...rules(
-    ['poster_background_upload', 'poster_background_review', 'poster_background_disable'],
-    'poster_background',
-    'poster_background:',
-    fixed('content.poster'),
-  ),
   // catalog (campaigns/admin.ts): the console's marketing campaigns, target `campaign:<id>`.
   ...rules(['campaign_create', 'campaign_update'], 'campaign', 'campaign:', fixed('content.page')),
   // content (application/platform-icon-writer.ts): platform icon versions and transitions, target

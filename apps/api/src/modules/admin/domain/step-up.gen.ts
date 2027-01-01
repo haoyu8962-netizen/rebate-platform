@@ -778,26 +778,6 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "GET",
-      "path": "/admin/v1/poster-backgrounds",
-      "operation_id": "adminListPosterBackgrounds"
-    },
-    {
-      "method": "POST",
-      "path": "/admin/v1/poster-backgrounds",
-      "operation_id": "adminUploadPosterBackground"
-    },
-    {
-      "method": "POST",
-      "path": "/admin/v1/poster-backgrounds/:id/review",
-      "operation_id": "adminReviewPosterBackground"
-    },
-    {
-      "method": "POST",
-      "path": "/admin/v1/poster-backgrounds/:id/disable",
-      "operation_id": "adminDisablePosterBackground"
-    },
-    {
-      "method": "GET",
       "path": "/admin/v1/pages/:page_key",
       "operation_id": "adminGetPageConfig"
     },
