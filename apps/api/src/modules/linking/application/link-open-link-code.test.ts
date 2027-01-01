@@ -180,7 +180,6 @@ function fixture(codes: readonly string[], script: Script = {}) {
   });
   handles.push(db);
   const settings = new Map<string, unknown>([
-    ['convert.enabled.jd', true],
     ['attr.click_code.jd', 'clickCode' in script ? script.clickCode : true],
   ]);
   const config = {

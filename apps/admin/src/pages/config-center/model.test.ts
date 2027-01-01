@@ -197,7 +197,7 @@ it('names are distinct, and a grouped key names its platform, client or year', (
   expect(nameOf('calendar.cn_holidays.2027')).toBe('法定放假日（2027）');
   // An own entry wins over the group; a key without a basis has no name.
   expect(nameOf('order_sync.rescan.taobao.enabled')).toBe('淘宝订单天档回扫');
-  expect(nameOf('share.taobao_enabled')).toBeNull();
+  expect(nameOf('example.unnamed_key')).toBeNull();
 });
 
 it('an empty list reads 空列表, and units come only from what the key itself states', () => {

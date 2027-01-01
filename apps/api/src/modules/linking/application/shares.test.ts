@@ -205,12 +205,7 @@ interface Logged {
   readonly values: Record<string, unknown>;
 }
 
-function fixture(overrides: {
-  caller?: Caller;
-  birthDate?: string | null;
-  switchOn?: boolean;
-  offReason?: string;
-}) {
+function fixture(overrides: { caller?: Caller; birthDate?: string | null }) {
   const logged: Logged[] = [];
   const db = {
     insertInto: (table: string) => ({
@@ -224,23 +219,13 @@ function fixture(overrides: {
   };
   const executed: unknown[] = [];
   const caller = overrides.caller ?? { appId: APP, userId: USER, deviceId: DEVICE };
-  const switchOn = overrides.switchOn !== false;
   const options = {
     db,
     clock: new FixedClock(NOW),
     appEnv: 'test',
     logger: { warn: () => undefined },
     callerContext: { current: () => Promise.resolve(caller) },
-    config: {
-      configValue: (_app: string, key: string) =>
-        Promise.resolve(
-          key.startsWith('convert.off_reason.')
-            ? overrides.offReason === undefined
-              ? null
-              : { value: overrides.offReason, version: 1 }
-            : { value: switchOn, version: 1 },
-        ),
-    },
+    config: { configValue: () => Promise.resolve(null) },
     pids: { getActivePid: unreachable },
     registry: { get: unreachable },
     idempotency: {
@@ -303,20 +288,6 @@ describe('shares use case: early answers (B1-15w)', () => {
         }),
       },
     ]);
-  });
-
-  it('[AC-B1-15w] the platform conversion switched off is 50301 with convert.off_reason (B1-06zl)', async () => {
-    const { service } = fixture({ switchOn: false, offReason: 'maintenance' });
-    const result = await service.create(INPUT);
-    expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
-    expect(result.envelope.data).toStrictEqual({ platform: 'jd', reason: 'maintenance' });
-  });
-
-  it('[AC-B1-06zl] switched off with no convert.off_reason: 50301 data { platform, reason=not_launched }', async () => {
-    const { service } = fixture({ switchOn: false });
-    const result = await service.create(INPUT);
-    expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
-    expect(result.envelope.data).toStrictEqual({ platform: 'jd', reason: 'not_launched' });
   });
 });
 
@@ -453,10 +424,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       appEnv: 'test',
       logger: { warn },
       callerContext: { current: async () => ({ appId: APP, userId: USER, deviceId: DEVICE }) },
-      config: {
-        configValue: async (_app: string, key: string) =>
-          key.startsWith('convert.enabled.') ? { value: true, version: 1 } : null,
-      },
+      config: { configValue: async () => null },
       pids: { getActivePid },
       attrCodes: { attrCode: async () => 'abcd1234' },
       registry: { get: () => ({ queryPddAuthority, getItem, convert }) },

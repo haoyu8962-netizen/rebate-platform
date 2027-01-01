@@ -150,9 +150,8 @@ export type ProductDetailData = components['schemas']['ProductResponse']['data']
 
 const JD_MODE = 'product_key.jd.mode';
 /**
- * BR-PROD-10 细则「按平台的搜索开关」: search.enabled.<platform> governs keyword search only;
- * a product detail is unaffected. Like parsing, a registered platform with a union adapter counts
- * as able to resolve (checked before any union call), so the detail never depends on the switch.
+ * Like parsing, a registered platform with a union adapter counts as able to resolve (checked
+ * before any union call).
  */
 const DETAIL_CAPABILITIES: ProductCapabilities = Object.freeze({
   parseEnabled: true,

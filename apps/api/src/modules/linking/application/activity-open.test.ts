@@ -50,9 +50,7 @@ async function enter(convertActivity: Convert) {
     attrCodes: { attrCode: async () => 'synth001' },
     config: {
       configValue: async (_appId: string, key: string) =>
-        key === 'convert.enabled.jd' ||
-        key === 'campaign.open.enabled.jd' ||
-        key === 'attr.click_code.jd'
+        key === 'campaign.open.enabled.jd' || key === 'attr.click_code.jd'
           ? { value: true, version: 1 }
           : null,
     },

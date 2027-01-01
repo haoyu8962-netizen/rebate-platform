@@ -21571,7 +21571,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "properties": {
         "key": {
           "type": "string",
-          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"
@@ -21690,7 +21690,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
             "properties": {
               "key": {
                 "type": "string",
-                "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+                "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
                 "minLength": 1,
                 "maxLength": 128,
                 "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"
@@ -21740,7 +21740,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "properties": {
         "key": {
           "type": "string",
-          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"
@@ -21776,7 +21776,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "properties": {
         "key": {
           "type": "string",
-          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"
@@ -21837,7 +21837,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "properties": {
         "key": {
           "type": "string",
-          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"
@@ -21893,7 +21893,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "properties": {
         "key": {
           "type": "string",
-          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`convert.enabled.taobao`); the server's registry decides which keys\nexist.\n",
+          "description": "A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per\nplatform or channel (`credit.enabled.taobao`); the server's registry decides which keys\nexist.\n",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)*$"

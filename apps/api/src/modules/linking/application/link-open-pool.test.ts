@@ -193,12 +193,12 @@ function fixture(
   const config = {
     configValue: async (appId: string, key: string) => {
       void appId;
-      // A pool fault: every setting but the convert switch rejects at once.
-      if (faults.settingsFail === true && key !== 'convert.enabled.jd') {
+      // A pool fault: every setting but the admission's rejects at once.
+      if (faults.settingsFail === true && key !== 'synthetic.admission') {
         throw new Error('synthetic settings connection failure');
       }
       await poolRead();
-      return key === 'convert.enabled.jd' ? { value: true, version: 1 } : null;
+      return key === 'synthetic.admission' ? { value: true, version: 1 } : null;
     },
   };
   const pids: Pick<UnionPidService, 'getActivePid'> = {
@@ -257,7 +257,7 @@ function fixture(
     prices: { fetch: price },
     conversion: {
       admit: async () => {
-        await conversionConfig.configValue(APP, 'convert.enabled.jd');
+        await conversionConfig.configValue(APP, 'synthetic.admission');
       },
       convert: async () => ({
         primary: { type: 'h5', value: 'https://example.test/synthetic-jump' },
@@ -265,7 +265,7 @@ function fixture(
         expire_at: '2031-05-06T07:15:00.000Z',
       }),
       prepare: async (plan) => {
-        await conversionConfig.configValue(plan.appId, 'convert.enabled.jd');
+        await conversionConfig.configValue(plan.appId, 'synthetic.admission');
       },
     },
     cache: { get: async () => null, put: async () => undefined },

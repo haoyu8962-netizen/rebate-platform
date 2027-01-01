@@ -217,7 +217,6 @@ it('[AC-B1-04zzzzn] 进店把站长授权检查用的那个账号传给签发（
   const settings: Record<string, unknown> = {
     'shop.entry.enabled.taobao': true,
     'shop.entry.source.taobao': 'synthetic-source',
-    'convert.enabled.taobao': true,
   };
   const f = fakeIdempotency();
   const options = {
@@ -333,7 +332,6 @@ describe('shop entry sdk_app_key (B1-04zzzzr)', () => {
     const settings: Record<string, unknown> = {
       'shop.entry.enabled.taobao': true,
       'shop.entry.source.taobao': 'synthetic-source',
-      'convert.enabled.taobao': true,
     };
     const authApps: UnionAuthAppsPort = {
       ...demo,
@@ -462,7 +460,6 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
   const SETTINGS: Readonly<Record<string, unknown>> = {
     'shop.entry.enabled.taobao': true,
     'shop.entry.source.taobao': 'synthetic-source',
-    'convert.enabled.taobao': true,
   };
   type Phase = 'standard' | 'prepare' | 'transaction';
 
@@ -529,7 +526,6 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
     issued.issue.mockImplementation(
       async ({ config, pids }: Pick<ShopOpenOptions, 'config' | 'pids'>) => {
         await config.configValue(APP, `union.taobao.auth_methods.${client}`);
-        await config.configValue(APP, 'convert.off_reason.taobao');
         await pids.getActivePid(SLOT);
         return { kind: 'refused', code: 30101, data: { state: 'synthetic-state' } };
       },
@@ -546,7 +542,6 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
       expect(f.during('prepare').sort()).toEqual(
         [
           ...Object.keys(SETTINGS),
-          'convert.off_reason.taobao',
           'union.taobao.auth_methods.android',
           'union.taobao.auth_methods.harmony',
           'union.taobao.auth_methods.ios',
@@ -567,7 +562,7 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
       await expect(f.open()).rejects.toBe(error);
       // The transaction was entered: the preparation itself did not throw.
       expect(f.phase()).toBe('transaction');
-      expect(f.during('prepare')).toHaveLength(8);
+      expect(f.during('prepare')).toHaveLength(6);
       expect(f.during('transaction')).toEqual([]);
     },
   );
@@ -584,7 +579,7 @@ describe('shop entry reads before the transaction (B1-06zq)', () => {
 });
 
 // B1-06zz (BR-PROD-10, BR-PRICE-21, BR-ATTR-27 ③): prod hands out only verified jump paths, judged
-// right after the conversion switch and before anything is authorized, read or converted.
+// before anything is authorized, read or converted.
 describe('shop entry jump-path admission (B1-06zz)', () => {
   type Environment = NonNullable<ShopOpenOptions['environment']>;
   // Only Taobao is entered; its admission never reads the apps.
@@ -597,7 +592,7 @@ describe('shop entry jump-path admission (B1-06zz)', () => {
     verifiedPaths,
   });
 
-  /** An unbound caller's entry with no conversion switch row unless `settings` stores one. */
+  /** An unbound caller's entry. */
   async function enter(
     patch: Pick<ShopOpenOptions, 'appEnv' | 'environment'>,
     settings: Readonly<Record<string, unknown>> = {},
@@ -699,15 +694,5 @@ describe('shop entry jump-path admission (B1-06zz)', () => {
     const { out } = await enter(patch);
     expect(out.envelope).toMatchObject({ code: 30101, data: { state: 'synthetic-state' } });
     expect(issued.issue).toHaveBeenCalledTimes(1);
-  });
-
-  it('[AC-B1-06zz] in prod a stored false is judged first and keeps { platform, reason }', async () => {
-    const entry = await enter(
-      { appEnv: 'prod', environment: environment('prod') },
-      { 'convert.enabled.taobao': false, 'convert.off_reason.taobao': 'maintenance' },
-    );
-    expect(entry.out).toMatchObject({ status: 503, envelope: { code: 50301 } });
-    expect(entry.out.envelope.data).toStrictEqual({ platform: 'taobao', reason: 'maintenance' });
-    expectStopped(entry);
   });
 });

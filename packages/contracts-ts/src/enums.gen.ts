@@ -1968,7 +1968,7 @@ export const route_entry = [
 export type RouteEntry = (typeof route_entry)[number];
 
 /**
- * /v1/config.features.search_status 的值，由 search.enabled.<platform> 派生
+ * /v1/config.features.search_status 的值：已接入的平台为 on，其余为 off（BR-PROD-10，没有开关）
  * Source: 规划/04 §2.5、§10.1；BR-PROD-10 (contracts/enums/platform.yaml).
  */
 export const platform_search_status = [

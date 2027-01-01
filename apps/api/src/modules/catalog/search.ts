@@ -12,6 +12,7 @@ import {
   DemoUnionError,
   UnionError,
   isPriceAnomaly,
+  isRegisteredPlatform,
   type Platform,
   type UnionItem,
   type UnionPidService,
@@ -389,31 +390,27 @@ function sortPage(issued: Issued[], sort: SortCode): Issued[] {
  * failures expose code and data for the HTTP envelope. Missing query PID defaults to 50304
  * plus an alert, as the task's replaceable policy pending owner confirmation specifies.
  *
- * Order: query validation (20001) → platform capability (30131) → search switch (50304
- * search_disabled, re-read every request) → prohibited query word (B1-04zzzza: an empty page,
- * only when the queryBlockwords port is installed) → cursor (20001) → session → query PID →
- * upstream page, at most one refill page → per-candidate filtering through the single card entry → same-page
- * dedupe → page sort → slice → session write → fallback feed on an empty first page.
+ * Order: query validation (20001) → platform capability and connection (30131) → prohibited query
+ * word (B1-04zzzza: an empty page, only when the queryBlockwords port is installed) → cursor
+ * (20001) → session → query PID → upstream page, at most one refill page → per-candidate
+ * filtering through the single card entry → same-page dedupe → page sort → slice → session write →
+ * fallback feed on an empty first page.
  */
 export async function searchProducts(
   query: SearchProductsQuery,
   options: SearchProductsOptions,
 ): Promise<SearchProductsData> {
-  const { config, catalog, cursors } = options;
+  const { catalog, cursors } = options;
   const normalized = normalizeQuery(query);
   const { platform } = normalized;
 
   const viewer = await options.viewerContext.current();
   const { appId } = viewer;
   await catalog.requirePlatform(platform, { parseEnabled: false, searchEnabled: true });
-
-  // BR-PROD-10 细则: only a boolean true opens search; anything else is off.
-  const switchEntry = await config.configValue(appId, `search.enabled.${platform}`);
-  if (switchEntry?.value !== true) {
-    throw new CatalogError(50304, 'search: platform search switch is off', {
-      platform,
-      reason: 'search_disabled',
-    });
+  // BR-PROD-10: a platform that is not connected answers 30131, before its missing query slot could
+  // be told as an outage (50304).
+  if (!isRegisteredPlatform(platform)) {
+    throw new CatalogError(30131, 'search: platform is not connected');
   }
 
   // B1-04zzzza (D10-1064 口径 A): a prohibited query word answers an empty page before the cursor,

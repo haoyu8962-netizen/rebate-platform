@@ -9,7 +9,7 @@ export type KillSwitchValueType = 'boolean' | 'enum' | 'object';
 
 /** Registry facts of one concrete switch key, as the admin list shows them. */
 export interface KillSwitchDescriptor {
-  /** The concrete key, e.g. `convert.enabled.taobao` (never the pattern text). */
+  /** The concrete key, e.g. `credit.enabled.taobao` (never the pattern text). */
   readonly key: string;
   /** The pattern's default, or its per-placeholder override (defaultOverrides). */
   readonly default: SwitchDefault;

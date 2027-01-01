@@ -39,7 +39,7 @@ enums:
       deeplink: 客户端从外部直接拿到的 route（通用链接、自定义 scheme、启动参数里直接带来的任何 route）
   platform_search_status:
     source: 规划/04 §2.5、§10.1；BR-PROD-10
-    description: /v1/config.features.search_status 的值，由 search.enabled.<platform> 派生
+    description: /v1/config.features.search_status 的值：已接入的平台为 on，其余为 off（BR-PROD-10，没有开关）
     values:
       'on': 可搜索
       'off': 搜索关闭

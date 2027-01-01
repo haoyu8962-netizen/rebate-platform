@@ -22,7 +22,6 @@ const MESSAGES = Object.freeze({
   20001: '填写内容有误，请检查',
   30131: '暂不支持这个链接或平台',
   50304: '搜索暂不可用，请稍后再试',
-  search_disabled: '该平台暂不提供搜索，可以粘贴商品链接查返利',
 });
 
 /** Statuses of contracts/error-codes.yaml for the codes searchProducts can fail with. */
@@ -63,14 +62,13 @@ function errorResponse(
   if (!(error instanceof CatalogError)) return undefined;
   const status = STATUS[error.code];
   if (status === undefined) return undefined;
-  let msg: string = MESSAGES[error.code as 20001 | 30131 | 50304];
+  const msg: string = MESSAGES[error.code as 20001 | 30131 | 50304];
   let data: Record<string, unknown> | undefined;
   if (error.code === 20001) {
     data = { fields: fieldsOf(error.message) };
   } else if (error.code === 50304) {
-    // data.platform, plus data.reason=search_disabled for the switch; never the cause.
+    // data.platform; never the cause.
     data = { ...error.data };
-    if (error.data?.['reason'] === 'search_disabled') msg = MESSAGES.search_disabled;
   }
   return new HttpException(
     { code: error.code, msg, ...(data === undefined ? {} : { data }), trace_id: traceId },
