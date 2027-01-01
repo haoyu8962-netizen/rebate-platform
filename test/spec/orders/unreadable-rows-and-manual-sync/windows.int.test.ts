@@ -172,15 +172,24 @@ it.each(['taobao', 'pdd'] as const)(
         expect(raw).toBeTypeOf('string');
         return Date.parse(String(raw).replace(' ', 'T') + '+08:00');
       };
-      return [time('startTime'), time('endTime')];
+      return [time('startTime'), time('endTime'), params.get('orderScene')] as const;
     });
-    expect(spans).toHaveLength(2);
+    expect(spans).toHaveLength(platform === 'taobao' ? 4 : 2);
     const start = spans[0]![0]!;
     expect(start).toBeGreaterThan(earliest);
     expect(start).toBeGreaterThanOrEqual(earliestAtRun);
     expect(start).toBeLessThan(earliest + cap);
     expect(spans[0]![1]).toBe(earliest + cap);
-    expect(spans.slice(1)).toEqual([[earliest + cap, end]]);
+    if (platform === 'taobao') {
+      expect(spans).toEqual([
+        [start, earliest + cap, '2'],
+        [start, earliest + cap, '1'],
+        [earliest + cap, end, '2'],
+        [earliest + cap, end, '1'],
+      ]);
+    } else {
+      expect(spans.slice(1)).toEqual([[earliest + cap, end]]);
+    }
     const rows = await s.rows();
     expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);
     const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');

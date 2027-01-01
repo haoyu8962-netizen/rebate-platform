@@ -355,7 +355,7 @@ it('[AC-B2-09c#3] 提现单列表的筛选：status、review_mode（未判定的
   });
 });
 
-it('[AC-B2-09c#4] display_status 按 BR-WDR-08 细则由 status + review_mode + hold_reason 推导：PENDING_REVIEW 与 APPROVED（hold_reason 不是 payer_side_after_transfer）为 pending_review，APPROVED + payer_side_after_transfer 为 pending_handle，REJECTED 为 rejected，PAID_MANUAL 为 paid_manual，PAID_API 判 auto 为 paid_auto_system、其余为 paid_auto_review，PAYING（含 needs_manual）为 paying，FAILED 为 failed；display_status 筛选恰好返回推导为该值的单，可与 status 组合', async () => {
+it('[AC-B2-09c#4] display_status 按 BR-WDR-08 细则推导，判自动且受阻原因可由系统重试的 APPROVED 为 waiting_auto_payout、其余 APPROVED 为 pending_review 或 pending_handle；display_status 筛选恰好返回推导为该值的单，可与 status 组合', async () => {
   const f = fixture(s);
   const HOLDS = [
     'payout_disabled',
@@ -372,7 +372,7 @@ it('[AC-B2-09c#4] display_status 按 BR-WDR-08 细则由 status + review_mode + 
     [{ status: 'APPROVED', review_mode: 'manual' }, 'pending_review'],
     ...HOLDS.map((hold): [WithdrawalSeed, string] => [
       { status: 'APPROVED', review_mode: 'auto', hold_reason: hold },
-      'pending_review',
+      hold === 'member_blocked' || hold === 'single_cap' ? 'pending_review' : 'waiting_auto_payout',
     ]),
     [
       { status: 'APPROVED', review_mode: 'auto', hold_reason: 'payer_side_after_transfer' },
@@ -431,6 +431,7 @@ it('[AC-B2-09c#4] display_status 按 BR-WDR-08 细则由 status + review_mode + 
       );
     for (const display of [
       'pending_review',
+      'waiting_auto_payout',
       'pending_handle',
       'rejected',
       'paid_manual',

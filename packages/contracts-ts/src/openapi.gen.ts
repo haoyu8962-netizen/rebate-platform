@@ -23322,15 +23322,16 @@ export interface components {
          * @description contracts/enums/admin.yaml admin_withdrawal_display_status: the console's display status
          *     of a withdrawal, derived by the server from status + review_mode + hold_reason as the
          *     BR-WDR-08 细则 table (花卷云「会员提现管理」mapping); not stored and not a withdrawal status.
-         *     pending_review = PENDING_REVIEW, or APPROVED with hold_reason other than
-         *     payer_side_after_transfer; pending_handle = APPROVED with hold_reason
-         *     payer_side_after_transfer; rejected = REJECTED; paid_manual = PAID_MANUAL;
+         *     waiting_auto_payout = APPROVED with review_mode auto whose recorded reasons (hold_reason,
+         *     auto_decision.execute_blocked) are all retried by the system (BR-WDR-30);
+         *     pending_handle = APPROVED with hold_reason payer_side_after_transfer; pending_review =
+         *     PENDING_REVIEW, or any other APPROVED; rejected = REJECTED; paid_manual = PAID_MANUAL;
          *     paid_auto_system = PAID_API with review_mode auto; paid_auto_review = PAID_API otherwise;
          *     paying = PAYING (needs_manual included); failed = FAILED. Chinese names from BR-TEXT-25
          *     admin_dict.
          * @enum {string}
          */
-        AdminWithdrawalDisplayStatus: "pending_review" | "pending_handle" | "rejected" | "paid_manual" | "paid_auto_system" | "paid_auto_review" | "paying" | "failed";
+        AdminWithdrawalDisplayStatus: "pending_review" | "waiting_auto_payout" | "pending_handle" | "rejected" | "paid_manual" | "paid_auto_system" | "paid_auto_review" | "paying" | "failed";
         /**
          * @description contracts/enums/fund.yaml withdrawal_hold_reason (withdrawals.hold_reason, BR-WDR-13, BR-WDR-17).
          * @enum {string}

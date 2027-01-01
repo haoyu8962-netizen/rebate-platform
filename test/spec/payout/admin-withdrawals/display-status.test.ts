@@ -47,32 +47,74 @@ function expected(
   return 'failed';
 }
 
-it('[AC-B2-09c#16] display_status 推导覆盖 status × review_mode × hold_reason × needs_manual 的全部组合：只有 APPROVED 看 hold_reason（payer_side_after_transfer 为 pending_handle，其余与 null 为 pending_review），只有 PAID_API 看 review_mode（auto 为 paid_auto_system，manual 与 null 为 paid_auto_review），needs_manual 不改变结果；八个取值都会出现', () => {
+it('[AC-B2-09c#16] display_status 推导覆盖 status × review_mode × hold_reason × execute_blocked × needs_manual 的全部组合：APPROVED 判自动且受阻原因全部可由系统重试为 waiting_auto_payout，payer_side_after_transfer 为 pending_handle，其余为 pending_review；只有 PAID_API 看 review_mode；needs_manual 不改变结果；九个取值都会出现', () => {
   // [status, review_mode, hold_reason, needs_manual, display_status]
   const examples = [
     ['PENDING_REVIEW', null, null, false, 'pending_review'],
-    ['APPROVED', 'auto', 'queue_paused', false, 'pending_review'],
+    ['APPROVED', 'auto', 'queue_paused', false, 'waiting_auto_payout'],
     ['APPROVED', 'manual', 'payer_side_after_transfer', false, 'pending_handle'],
     ['PAID_API', 'auto', null, false, 'paid_auto_system'],
     ['PAID_API', null, null, false, 'paid_auto_review'],
     ['PAYING', 'auto', null, true, 'paying'],
   ] as const;
   for (const [status, mode, hold, needsManual, display] of examples) {
-    const row = { status, review_mode: mode, hold_reason: hold, needs_manual: needsManual };
+    const row = {
+      status,
+      review_mode: mode,
+      hold_reason: hold,
+      needs_manual: needsManual,
+      blocked_reason: null,
+      hold_at: null,
+      execute_blocked: null,
+    };
     expect(adminWithdrawalDisplayStatus(row), JSON.stringify(row)).toBe(display);
   }
 
   const wrong: string[] = [];
   const seen = new Set<string>();
+  const switches = ['payout_disabled', 'queue_paused', 'channel_disabled'];
+  const retryHolds = [...switches, 'daily_cap'];
+  const retryable = [
+    ...switches,
+    'watermark_stale',
+    'watermark_below_forecast',
+    'watermark_usable_exceeded',
+  ];
+  const reasons = [
+    null,
+    ...retryable,
+    'member_blocked',
+    'has_transfer_attempt',
+    'not_approved',
+    'auto_disabled',
+    'blacklist_hit',
+    'unknown',
+  ];
   for (const status of STATUSES) {
     for (const mode of MODES) {
       for (const hold of HOLDS) {
-        for (const needsManual of [false, true]) {
-          const row = { status, review_mode: mode, hold_reason: hold, needs_manual: needsManual };
-          const got = adminWithdrawalDisplayStatus(row);
-          const want = expected(status, mode, hold);
-          seen.add(got);
-          if (got !== want) wrong.push(`${JSON.stringify(row)} → ${got}, want ${want}`);
+        for (const reason of reasons) {
+          const waiting =
+            status === 'APPROVED' &&
+            mode === 'auto' &&
+            (hold !== null || reason !== null) &&
+            (hold === null || retryHolds.includes(hold)) &&
+            (reason === null || retryable.includes(reason));
+          const want = waiting ? 'waiting_auto_payout' : expected(status, mode, hold);
+          for (const needsManual of [false, true]) {
+            const row = {
+              status,
+              review_mode: mode,
+              hold_reason: hold,
+              needs_manual: needsManual,
+              blocked_reason: null,
+              hold_at: null,
+              execute_blocked: reason,
+            };
+            const got = adminWithdrawalDisplayStatus(row);
+            seen.add(got);
+            if (got !== want) wrong.push(`${JSON.stringify(row)} → ${got}, want ${want}`);
+          }
         }
       }
     }
@@ -87,5 +129,6 @@ it('[AC-B2-09c#16] display_status 推导覆盖 status × review_mode × hold_rea
     'pending_handle',
     'pending_review',
     'rejected',
+    'waiting_auto_payout',
   ]);
 });

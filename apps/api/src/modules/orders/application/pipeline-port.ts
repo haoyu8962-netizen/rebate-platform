@@ -55,7 +55,7 @@ import {
   type CommissionSnapshotPlan,
   type PlanCommissionSnapshotInput,
 } from '../domain/commission-snapshot.ts';
-import { orderContentHash } from '../domain/content-hash.ts';
+import { orderContentHash, repeatsStoredContent } from '../domain/content-hash.ts';
 import { planImportState } from '../domain/import-state.ts';
 import {
   isAwaitingPaymentDrop,
@@ -317,7 +317,7 @@ export function createOrderPipeline(
   async function existing(
     trx: Transaction<DB>,
     key: OrderKeyRow,
-    order: UnionOrder,
+    received: UnionOrder,
     ctx: OrderPipelineContext,
     platform: RegisteredPlatform,
   ): Promise<OrderPipelineResult> {
@@ -337,6 +337,18 @@ export function createOrderPipeline(
       log?.info({ platform, app_id: ctx.app_id, outcome: 'stale' }, 'stale archived order dropped');
       return { kind: 'stale', order_id: current.order_id };
     }
+    // B1-04zzzzt: a scene 1 row says nothing of the relation id the order has from scene 2: it is
+    // judged, and written, with the stored one.
+    const order: UnionOrder =
+      received.relation_unreported === true && current.relation_id !== null
+        ? {
+            ...received,
+            attr_params: {
+              ...(received.attr_params ?? NO_PARAMS),
+              relation_id: current.relation_id,
+            },
+          }
+        : received;
     const ordering = deps.mtimeOrdering?.(platform) ?? false;
     if (ordering) {
       const incomingMtime = order.modified_at ?? null;
@@ -350,7 +362,7 @@ export function createOrderPipeline(
         return { kind: 'stale', order_id: current.order_id };
       }
     }
-    if (orderContentHash(order) === current.content_hash) {
+    if (repeatsStoredContent(order, current.platform_modified_at, current.content_hash)) {
       await followArchive(trx, current, order, ctx);
       await writeOrderDisplay(trx, current, orderDisplayPatch(current, order));
       return { kind: 'unchanged', order_id: current.order_id };

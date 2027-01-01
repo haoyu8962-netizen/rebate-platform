@@ -98,7 +98,11 @@ function inviterRows(data: Record<string, unknown> | undefined): readonly unknow
 /** publisher.info.get: the one common-scene relation_id of the answer (distinct ids counted). */
 export function queriedRelationId(body: string): QueriedRelationId {
   const ids = new Set<string>();
-  for (const row of inviterRows(dataOf(body, TAOBAO_PUBLISHER_GET_ENVELOPE))) {
+  const data = dataOf(body, TAOBAO_PUBLISHER_GET_ENVELOPE);
+  // B1-04zzzzt: more than one record in all (the page may show only one of them) is a list of
+  // channels, not the one filing asked for.
+  if (Number(data?.['total_count'] ?? 0) > 1) return { kind: 'ambiguous' };
+  for (const row of inviterRows(data)) {
     if (!isRecord(row)) continue;
     const app = row['relation_app'];
     if (app !== undefined && app !== null && app !== TAOBAO_PUBLISHER_RELATION_APP) continue;

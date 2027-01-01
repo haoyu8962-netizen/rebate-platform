@@ -17,6 +17,8 @@ import {
   openTaobaoCredentials,
   type AppConfig,
   type Clock,
+  FIELD_CRYPTO,
+  type FieldCrypto,
   type RootLogger,
   kmsAccessOf,
 } from '../platform/index.ts';
@@ -57,8 +59,10 @@ import type {
   TaobaoPunishWarning,
   TaobaoRefundWarning,
   TaobaoSearchSlotReader,
+  TaobaoSiteSessionReader,
   TaobaoSearchWarning,
 } from './infra/taobao/taobao-adapter.ts';
+import { createTaobaoSiteSession } from './application/taobao-site-session.ts';
 import {
   createTaobaoSearchCounter,
   taobaoSearchCounterToken,
@@ -303,6 +307,10 @@ const TAOBAO_PUBLISHER_CODES: ReadonlySet<string> = new Set([
   'user_oauth_redirect_uri_missing',
   'relation_id_missing',
   'relation_id_ambiguous',
+  // B1-04zzzzt: a duplicate filing's id not confirmed as the union account's own.
+  'site_session_missing',
+  'relation_owner_check_failed',
+  'relation_owner_unconfirmed',
 ]);
 /** B1-04j: the TOP code of an API permission refusal (response.ts). */
 const TAOBAO_PERMISSION_CODE = '11';
@@ -544,6 +552,17 @@ function taobaoOwnOrders(source: QueryPidSource, read: UnionTaobaoOwnOrders): Ta
 /** Filled by the UNION_QUERY_PID_SOURCE provider; `db` stays undefined without a database. */
 interface QueryPidSource {
   db: Kysely<Database> | undefined;
+  /** B1-04zzzzt: opens the stored site authorization; undefined without field encryption. */
+  crypto?: FieldCrypto | undefined;
+}
+
+/** B1-04zzzzt: the live Taobao adapter's site session, null without a database or field encryption. */
+function taobaoSiteSession(source: QueryPidSource, clock: Clock): TaobaoSiteSessionReader {
+  return async (input) => {
+    const { db, crypto } = source;
+    if (db === undefined || crypto === undefined) return null;
+    return createTaobaoSiteSession({ db, crypto, clock })(input);
+  };
 }
 
 /** Filled by the UNION_TAOBAO_PRICE_CONFIG provider; `reader` stays undefined without a database. */
@@ -890,6 +909,7 @@ async function startUnionRegistry(
         userOAuth === undefined
           ? credentials
           : async () => ({ ...(await credentials()), userOAuth }),
+      siteSession: taobaoSiteSession(source, clock),
       transport: archivedTransport(createUnionHttpTransport(), source, clock, logger),
       warn: (warning: TaobaoWarning) => logTaobaoWarning(logger, warning),
       // B1-04zzzzg: detail / official search price warnings, their own event (not `warn`).
@@ -1030,9 +1050,13 @@ export class UnionModule {
         { provide: taobaoSearchCounterToken(), useValue: searchCounter },
         {
           provide: UNION_QUERY_PID_SOURCE,
-          inject: [{ token: DB, optional: true }],
-          useFactory: (db?: Kysely<Database>) => {
+          inject: [
+            { token: DB, optional: true },
+            { token: FIELD_CRYPTO, optional: true },
+          ],
+          useFactory: (db?: Kysely<Database>, crypto?: FieldCrypto) => {
             source.db = db ?? undefined;
+            source.crypto = crypto ?? undefined;
             return source;
           },
         },

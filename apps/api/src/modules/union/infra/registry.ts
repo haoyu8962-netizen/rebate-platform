@@ -66,6 +66,7 @@ import {
   type TaobaoPunishWarning,
   type TaobaoRefundWarning,
   type TaobaoSearchSlotReader,
+  type TaobaoSiteSessionReader,
   type TaobaoSearchSource,
   type TaobaoSearchWarning,
   type TaobaoWarning,
@@ -88,6 +89,8 @@ export interface TaobaoLiveOptions {
   /** Hands out the credentials already read at startup; never reads a file or the environment. */
   readonly credentials: () => Promise<TaobaoCredentials>;
   readonly transport: UnionTransport;
+  /** B1-04zzzzt: handed to TaobaoUnionAdapter as `siteSession`. */
+  readonly siteSession?: TaobaoSiteSessionReader;
   readonly warn?: (event: TaobaoWarning) => void;
   /** B1-04zzzzg: handed to TaobaoUnionAdapter as `priceWarn` (detail / official search prices). */
   readonly priceWarn?: (event: TaobaoPriceWarningEvent) => void;
@@ -274,6 +277,7 @@ export function createUnionRegistry(options?: UnionRegistryOptions): UnionRegist
           transport: live.transport,
           clock: options.clock,
           endpoint,
+          ...(live.siteSession === undefined ? {} : { siteSession: live.siteSession }),
           ...(live.warn === undefined ? {} : { warn: live.warn }),
           // B1-04zzzzg: the price warning hook as it is.
           ...(live.priceWarn === undefined ? {} : { priceWarn: live.priceWarn }),
