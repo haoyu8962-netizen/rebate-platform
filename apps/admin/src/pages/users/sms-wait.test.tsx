@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The three sudo writes of the users pages, with both methods on and with SMS alone (BR-ID-34): a code
-// already sent can still be typed after the verification was cancelled and asked for again within
-// the 60 seconds, and no second code is asked for meanwhile.
+// already sent can still be typed after the verification, or the whole form, was cancelled and asked
+// for again within the 60 seconds, and no second code is asked for meanwhile.
 import { Refine } from '@refinedev/core';
 import { cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StepUpPhoneContext, StepUpTotpUnboundContext } from '../../components/step-up/index.ts';
 import { createAccessControl } from '../../providers/access-control/index.ts';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { UsersExportEntries } from './ExportUsers.tsx';
@@ -144,39 +145,41 @@ const confirm = (): void => {
   fireEvent.click(primary!);
 };
 
-const CASES: readonly (readonly [name: string, open: () => void])[] = [
+const CASES: readonly (readonly [name: string, page: ReactElement, start: () => void])[] = [
   [
     '导出完整手机号',
+    <UsersExportEntries key="export" risk="all" riskText="全部" canReveal />,
     () => {
-      mount(<UsersExportEntries risk="all" riskText="全部" canReveal />);
       fireEvent.click(button(usersTexts.export.action));
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox'));
     },
   ],
   [
     '解冻',
-    () => {
-      mount(<Risk />);
-      fireEvent.click(button(usersTexts.riskState.actions.unfreeze));
-    },
+    <Risk key="risk" />,
+    () => fireEvent.click(button(usersTexts.riskState.actions.unfreeze)),
   ],
-  [
-    '重置授权',
-    () => {
-      mount(<Binding />);
-      fireEvent.click(button(/重置授权/));
-    },
-  ],
+  ['重置授权', <Binding key="binding" />, () => fireEvent.click(button(/重置授权/))],
 ];
 
+/** 关掉整个表单：【取消】，填过内容的再确认放弃。 */
+const closeForm = async (): Promise<void> => {
+  fireEvent.click(button(usersTexts.relations.cancel));
+  const discard = screen.queryByRole('button', { name: componentsTexts.discard.ok });
+  if (discard !== null) fireEvent.click(discard);
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+};
+
 it.each(
-  CASES.flatMap(([name, open]) => [
-    [name, '两种都开', open] as const,
-    [name, '只有短信', open] as const,
-  ]),
+  CASES.flatMap(([name, page, start]) =>
+    (['两种都开', '只有短信'] as const).flatMap((account) => [
+      [name, account, '取消验证', page, start] as const,
+      [name, account, '取消验证并关掉整个表单', page, start] as const,
+    ]),
+  ),
 )(
-  '%s（%s）：发过短信后取消验证，马上再提交，不再发码，收到的那条仍可填写并提交',
-  async (_name, account, open) => {
+  '%s（%s）：发过短信后%s，马上再提交，不再发码，收到的那条仍可填写并提交',
+  async (_name, account, left, page, start) => {
     smsOnly = account === '只有短信';
     const askSms = async () => {
       if (!smsOnly)
@@ -186,14 +189,22 @@ it.each(
         expect(document.body.textContent).toContain(`${stepUpTexts.smsSentTo}${MASKED}`),
       );
     };
-    open();
-    fill();
-    confirm();
+    const submitForm = () => {
+      start();
+      fill();
+      confirm();
+    };
+    mount(page);
+    submitForm();
     await askSms();
     fireEvent.click(button(stepUpTexts.cancel));
     expect(screen.queryByText(MASKED)).toBeNull();
 
-    confirm();
+    if (left === '取消验证') confirm();
+    else {
+      await closeForm();
+      submitForm();
+    }
     await askSms();
     expect(to(`${STEP_UP}/sms-codes`)).toHaveLength(1);
 

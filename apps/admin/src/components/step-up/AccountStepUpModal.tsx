@@ -9,6 +9,7 @@ export interface AccountStepUpModalProps extends Omit<
   | 'tier'
   | 'onSubmit'
   | 'smsOption'
+  | 'memory'
   | 'maskedPhone'
   | 'onResend'
   | 'sendOnOpen'

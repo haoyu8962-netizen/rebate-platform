@@ -25,6 +25,26 @@ export interface StepUpSmsOption {
   readonly only?: boolean;
 }
 
+/** Times are ms on the dialog's clock; 0 when nothing has to be waited for. */
+export interface StepUpWait {
+  /** 60 seconds after a code went out. */
+  readonly resendAt: number;
+  /** The Retry-After of a 42901: no code can be asked for before. */
+  readonly throttleAt: number;
+  /** A code has gone out. */
+  readonly sent: boolean;
+  /** The Retry-After of a refused check: both methods are checked by the same request. */
+  readonly unlockAt: number;
+}
+
+export interface StepUpMemory {
+  get(): StepUpWait;
+  update(next: (wait: StepUpWait) => StepUpWait): void;
+  subscribe(listener: () => void): () => void;
+  /** Asks for a code; while an earlier request is not answered yet, waits for that one instead. */
+  sendOnce(send: () => Promise<StepUpResult>): Promise<StepUpResult>;
+}
+
 export interface StepUpModalProps {
   open: boolean;
   tier: StepUpTier;
@@ -50,6 +70,8 @@ export interface StepUpModalProps {
   alternative?: StepUpAlternative;
   /** Dynamic-code tier: SMS offered as well, switched inside this dialog. Not with `alternative`. */
   smsOption?: StepUpSmsOption;
+  /** Kept for the account beyond this dialog and the form around it (useAccountStepUp). */
+  memory?: StepUpMemory;
   onClose(): void;
   /** An empty token: the server waives step-up for this account, no code was asked. */
   onVerified(token: string): void;

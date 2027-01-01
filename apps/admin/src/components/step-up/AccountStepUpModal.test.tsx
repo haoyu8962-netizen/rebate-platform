@@ -7,7 +7,8 @@ import { AdminApiError } from '../../providers/data/index.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { AccountStepUpModal } from './AccountStepUpModal.tsx';
 import type { StepUpResult, StepUpTier } from './types.ts';
-import { StepUpPhoneContext, StepUpTotpUnboundContext, StepUpWaiverContext } from './waiver.ts';
+import { StepUpPhoneContext } from './StepUpPhoneContext.tsx';
+import { StepUpTotpUnboundContext, StepUpWaiverContext } from './waiver.ts';
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -216,6 +217,82 @@ it.each<readonly [string, Account]>([
   expect(custom).toHaveBeenCalledTimes(1);
   expect(title(stepUpTexts.sms.title)).not.toBeNull();
   expect(document.body.textContent).toContain(`${stepUpTexts.smsSentTo}${MASKED}`);
+  expect(countdown(60)).not.toBeNull();
+});
+
+/** 整个业务表单关掉（连同弹窗一起卸载）再打开；登录没有变。 */
+const remount = async (view: ReturnType<typeof render>, account: Account, wait = 0) => {
+  view.rerender(as(account, <></>));
+  await tick(wait);
+  view.rerender(as(account, modal()));
+  if (account === BOTH) await press(stepUpTexts.useSms);
+  await tick(0);
+};
+
+it.each<readonly [string, Account]>([
+  ['只有短信', SMS_ONLY],
+  ['两种都开', BOTH],
+])('%s：整个表单关掉再打开，发码与验码的等待都接着算，不再请求发码', async (_, account) => {
+  const view = render(as(account, modal()));
+  if (account === BOTH) await press(stepUpTexts.useSms);
+  await tick(0);
+  expect(countdown(60)).not.toBeNull();
+  await remount(view, account, 20_000);
+  expect(custom).toHaveBeenCalledTimes(1);
+  expect(countdown(40)).not.toBeNull();
+  expect(document.body.textContent).toContain(`${stepUpTexts.smsSentTo}${MASKED}`);
+
+  onSubmit.mockResolvedValueOnce({ ok: false, code: 42901, retryAfterSeconds: 90 });
+  await enter('111111');
+  await remount(view, account, 10_000);
+  expect(screen.queryByText(stepUpTexts.errors.frequent)).not.toBeNull();
+  expect(countdown(80)).not.toBeNull();
+  await enter('222222');
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(custom).toHaveBeenCalledTimes(1);
+
+  await remount(view, account, 80_000);
+  expect(custom).toHaveBeenCalledTimes(2);
+  await enter('333333');
+  expect(onSubmit).toHaveBeenCalledTimes(2);
+});
+
+it.each<readonly [string, Account]>([
+  ['只有短信', SMS_ONLY],
+  ['两种都开', BOTH],
+])('%s：发码被限频后整个表单关掉再打开，等满剩余的 Retry-After', async (_, account) => {
+  custom.mockRejectedValue(refusal(42901, 60));
+  const view = render(as(account, modal()));
+  if (account === BOTH) await press(stepUpTexts.useSms);
+  await tick(0);
+  await remount(view, account, 10_000);
+  expect(custom).toHaveBeenCalledTimes(1);
+  expect(countdown(50)).not.toBeNull();
+  expect(screen.queryByText(stepUpTexts.errors.frequent)).not.toBeNull();
+});
+
+it('只有短信：发码还没有回答就把整个表单关掉再打开，不再请求一次', async () => {
+  let answer: (value: unknown) => void = () => {};
+  custom.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const view = render(as(SMS_ONLY, modal()));
+  await tick(0);
+  await remount(view, SMS_ONLY);
+  await act(async () => answer({ data: {} }));
+  expect(custom).toHaveBeenCalledTimes(1);
+  expect(countdown(60)).not.toBeNull();
+});
+
+it('只有短信：退出登录后不再记得，重新登录打开就发码', async () => {
+  const view = render(as(SMS_ONLY, modal()));
+  await tick(0);
+  view.rerender(<></>);
+  view.rerender(as(SMS_ONLY, modal()));
+  await tick(0);
+  expect(custom).toHaveBeenCalledTimes(2);
   expect(countdown(60)).not.toBeNull();
 });
 

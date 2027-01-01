@@ -5,15 +5,16 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import { Alert, Button, Flex, Modal, Typography } from 'antd';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 import { OTP_LENGTH, OtpInput } from '../otp-input/index.ts';
-import type { StepUpModalProps, StepUpResult } from './types.ts';
+import { createStepUpMemory } from './memory.ts';
+import type { StepUpMemory, StepUpModalProps, StepUpResult, StepUpWait } from './types.ts';
 import { useStepUpWaived } from './waiver.ts';
 import './step-up.css';
 
@@ -272,22 +273,11 @@ function StepUpFrame(props: StepUpFrameProps): ReactElement {
  * caller goes on with an empty token, which sends no X-Step-Up-Token.
  */
 export function StepUpModal(props: StepUpModalProps): ReactElement | null {
-  // Kept over closing and opening again: the server's limit on sending does not start afresh.
-  const [smsWait, setSmsWait] = useState<SmsWait>({ resendAt: 0, throttleAt: 0, sent: false });
-  const sendingRef = useRef<Promise<StepUpResult>>(undefined);
-  // Likewise the Retry-After of a refused check: both methods are checked by the same request.
-  const [unlockAt, setUnlockAt] = useState(0);
+  // Kept over closing and opening again: the server's limits do not start afresh.
+  const [own] = useState(createStepUpMemory);
+  const memory = props.memory ?? own;
   if (!props.open) return null;
-  return (
-    <StepUpOpening
-      {...props}
-      smsWait={smsWait}
-      onSmsWait={setSmsWait}
-      sendingRef={sendingRef}
-      unlockAt={unlockAt}
-      onLock={(until) => setUnlockAt((current) => Math.max(current, until))}
-    />
-  );
+  return <StepUpOpening {...props} memory={memory} />;
 }
 
 function StepUpOpening(props: OpeningProps): ReactElement {
@@ -306,35 +296,14 @@ function StepUpOpening(props: OpeningProps): ReactElement {
   );
 }
 
-/**
- * When SMS may be asked for again (ms on the dialog's clock), kept for `smsOption`: 60 seconds after
- * a code went out, or the Retry-After of a 42901.
- */
-interface SmsWait {
-  readonly resendAt: number;
-  readonly throttleAt: number;
-  /** A code has gone out from this page. */
-  readonly sent: boolean;
+interface OpeningProps extends StepUpModalProps {
+  readonly memory: StepUpMemory;
 }
 
-/** No code can be submitted before `unlockAt` (ms on the dialog's clock); only ever extended. */
-interface SubmitLock {
-  readonly unlockAt: number;
-  onLock(until: number): void;
+interface DialogProps extends OpeningProps {
+  /** What the SMS dialog starts with, instead of a code sent just now. */
+  readonly smsStart?: StepUpWait;
 }
-
-interface OpeningProps extends StepUpModalProps, SubmitLock {
-  readonly smsWait: SmsWait;
-  onSmsWait(next: (wait: SmsWait) => SmsWait): void;
-  /** A code asked for and not answered yet: an opening meanwhile waits for it, asks for no other. */
-  readonly sendingRef: RefObject<Promise<StepUpResult> | undefined>;
-}
-
-type DialogProps = StepUpModalProps &
-  SubmitLock & {
-    /** What the SMS dialog starts with, instead of a code sent just now. */
-    readonly smsStart?: SmsWait;
-  };
 
 /**
  * The dialog of the method used in this opening (`smsOption`). As the second method, SMS is shown
@@ -344,7 +313,7 @@ type DialogProps = StepUpModalProps &
  * the countdown, and a code already received can be typed.
  */
 function useSmsOption(props: OpeningProps): DialogProps {
-  const { smsOption, smsWait, onSmsWait, sendingRef } = props;
+  const { smsOption, memory } = props;
   const clock = props.clock ?? monotonicNow;
   const [chosen, setChosen] = useState(false);
   if (smsOption === undefined) return props;
@@ -353,32 +322,28 @@ function useSmsOption(props: OpeningProps): DialogProps {
     if (result.ok || result.code !== ERROR_TOO_FREQUENT) return;
     const seconds = retryAfter(result.retryAfterSeconds, RETRY_AFTER_DEFAULT_SECONDS);
     const until = clock() + seconds * 1000;
-    onSmsWait((wait) => ({ ...wait, throttleAt: Math.max(wait.throttleAt, until) }));
+    memory.update((wait) => ({ ...wait, throttleAt: Math.max(wait.throttleAt, until) }));
   };
   const sendNow = async (): Promise<StepUpResult> => {
-    try {
-      const result = await smsOption.onSend();
-      const resendAt = clock() + RESEND_INTERVAL_SECONDS * 1000;
-      if (result.ok) onSmsWait((wait) => ({ ...wait, sent: true, resendAt }));
-      limited(result);
-      return result;
-    } finally {
-      sendingRef.current = undefined;
-    }
+    const result = await smsOption.onSend();
+    const resendAt = clock() + RESEND_INTERVAL_SECONDS * 1000;
+    if (result.ok) memory.update((wait) => ({ ...wait, sent: true, resendAt }));
+    limited(result);
+    return result;
   };
-  const send = (): Promise<StepUpResult> => (sendingRef.current ??= sendNow());
+  const send = (): Promise<StepUpResult> => memory.sendOnce(sendNow);
   // The same rules as in the dialog: a 42901 holds sending back too, an expired code lifts the 60
   // seconds, unless a newer code went out meanwhile.
   const submit = async (code: string): Promise<StepUpResult> => {
-    const { resendAt } = smsWait;
+    const { resendAt } = memory.get();
     const result = await smsOption.onSubmit(code);
     limited(result);
     if (!result.ok && result.code === ERROR_EXPIRED)
-      onSmsWait((wait) => (wait.resendAt === resendAt ? { ...wait, resendAt: 0 } : wait));
+      memory.update((wait) => (wait.resendAt === resendAt ? { ...wait, resendAt: 0 } : wait));
     return result;
   };
   const sms = {
-    smsStart: smsWait,
+    smsStart: memory.get(),
     tier: 'sms',
     maskedPhone: smsOption.maskedPhone,
     onSubmit: submit,
@@ -402,7 +367,8 @@ function useSmsOption(props: OpeningProps): DialogProps {
     alternative: {
       label: stepUpTexts.useSms,
       onSelect: async () => {
-        if (Math.max(smsWait.resendAt, smsWait.throttleAt) <= clock()) {
+        const { resendAt, throttleAt } = memory.get();
+        if (Math.max(resendAt, throttleAt) <= clock()) {
           const result = await send();
           if (!result.ok && result.code !== ERROR_TOO_FREQUENT) return result;
         }
@@ -464,9 +430,10 @@ function StepUpConfirm(props: StepUpModalProps): ReactElement {
 }
 
 function StepUpDialog(props: DialogProps): ReactElement {
-  const { tier, operation, details, applicationRoot, smsStart, unlockAt, onLock } = props;
+  const { tier, operation, details, applicationRoot, smsStart, memory } = props;
   const { maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
   const { alternative, sendOnOpen = false } = props;
+  const { unlockAt } = useSyncExternalStore(memory.subscribe, memory.get);
   const clock = props.clock ?? monotonicNow;
   const copy = stepUpTexts[tier];
   const inputRef = useRef<HTMLInputElement>(null);
@@ -524,7 +491,8 @@ function StepUpDialog(props: DialogProps): ReactElement {
   function lockSubmit(seconds: number): void {
     const start = clock();
     setNow(start);
-    onLock(start + seconds * 1000);
+    const until = start + seconds * 1000;
+    memory.update((wait) => ({ ...wait, unlockAt: Math.max(wait.unlockAt, until) }));
   }
 
   function dismiss(): void {

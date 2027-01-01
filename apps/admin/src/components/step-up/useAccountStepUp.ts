@@ -5,6 +5,7 @@
 // and nothing about SMS. The page still verifies and writes; it is told the tier to verify with.
 import { useDataProvider } from '@refinedev/core';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { useStepUpMemory } from './memory.ts';
 import type { StepUpModalProps, StepUpResult, StepUpTier } from './types.ts';
 import { useStepUpPhone, useStepUpSmsOnly } from './waiver.ts';
 
@@ -14,12 +15,16 @@ const SMS_CODES_URL = '/admin/v1/auth/step-up/sms-codes';
 export type SubmitStepUp = (code: string, tier: StepUpTier) => Promise<StepUpResult>;
 
 /** What these props decide; the page gives the rest. */
-export type AccountStepUpProps = Pick<StepUpModalProps, 'tier' | 'onSubmit' | 'smsOption'>;
+export type AccountStepUpProps = Pick<
+  StepUpModalProps,
+  'tier' | 'onSubmit' | 'smsOption' | 'memory'
+>;
 
 export function useAccountStepUp(submit: SubmitStepUp): AccountStepUpProps {
   const getProvider = useDataProvider();
   const phone = useStepUpPhone();
   const smsOnly = useStepUpSmsOnly();
+  const memory = useStepUpMemory();
 
   const sendCode = async (): Promise<StepUpResult> => {
     const custom = getProvider().custom;
@@ -37,6 +42,7 @@ export function useAccountStepUp(submit: SubmitStepUp): AccountStepUpProps {
   return {
     tier: 'totp',
     onSubmit: (code) => submit(code, 'totp'),
+    ...(memory === undefined ? {} : { memory }),
     ...(phone === null
       ? {}
       : {
