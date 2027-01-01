@@ -13,16 +13,10 @@ import { Alert, Button, Flex, Modal, Typography } from 'antd';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 import { OTP_LENGTH, OtpInput } from '../otp-input/index.ts';
-import { createStepUpMemory } from './memory.ts';
-import type { StepUpMemory, StepUpModalProps, StepUpResult, StepUpWait } from './types.ts';
+import { createStepUpMemory, RESEND_INTERVAL_SECONDS, throttled } from './memory.ts';
+import type { StepUpMemory, StepUpModalProps, StepUpResult } from './types.ts';
 import { useStepUpWaived } from './waiver.ts';
 import './step-up.css';
-
-/** Seconds before an SMS code may be requested again (design-hifi sample-data「验证码重发 60 秒」). */
-export const RESEND_INTERVAL_SECONDS = 60;
-
-/** Submit lock after 42901 when the response carries no usable Retry-After (08 §13.11). */
-export const RETRY_AFTER_DEFAULT_SECONDS = 5;
 
 const ERROR_INCORRECT = 20002;
 /** SMS tier: the code expired or was replaced; dynamic-code tier: a same-step replay (BR-ID-34). */
@@ -97,13 +91,6 @@ function secondsLeft(deadline: number, now: number): number {
 function untilNextSecond(deadline: number, now: number): number | undefined {
   if (deadline <= now) return undefined;
   return (deadline - now) % 1000 || 1000;
-}
-
-/** Whole seconds from a Retry-After value; missing or unusable values fall back to `fallback`. */
-function retryAfter(seconds: number | undefined, fallback: number): number {
-  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0
-    ? Math.ceil(seconds)
-    : fallback;
 }
 
 /** The antd Modal is portalled straight into `body`, so its root is the layer `isolate` keeps. */
@@ -300,11 +287,6 @@ interface OpeningProps extends StepUpModalProps {
   readonly memory: StepUpMemory;
 }
 
-interface DialogProps extends OpeningProps {
-  /** What the SMS dialog starts with, instead of a code sent just now. */
-  readonly smsStart?: StepUpWait;
-}
-
 /**
  * The dialog of the method used in this opening (`smsOption`). As the second method, SMS is shown
  * once a code is on its way; when none can be sent the dynamic code stays, with the reason. As the
@@ -312,42 +294,17 @@ interface DialogProps extends OpeningProps {
  * after a 42901) nothing is sent again, in this opening or the next: SMS is shown with the rest of
  * the countdown, and a code already received can be typed.
  */
-function useSmsOption(props: OpeningProps): DialogProps {
+function useSmsOption(props: OpeningProps): OpeningProps {
   const { smsOption, memory } = props;
   const clock = props.clock ?? monotonicNow;
   const [chosen, setChosen] = useState(false);
   if (smsOption === undefined) return props;
 
-  const limited = (result: StepUpResult): void => {
-    if (result.ok || result.code !== ERROR_TOO_FREQUENT) return;
-    const seconds = retryAfter(result.retryAfterSeconds, RETRY_AFTER_DEFAULT_SECONDS);
-    const until = clock() + seconds * 1000;
-    memory.update((wait) => ({ ...wait, throttleAt: Math.max(wait.throttleAt, until) }));
-  };
-  const sendNow = async (): Promise<StepUpResult> => {
-    const result = await smsOption.onSend();
-    const resendAt = clock() + RESEND_INTERVAL_SECONDS * 1000;
-    if (result.ok) memory.update((wait) => ({ ...wait, sent: true, resendAt }));
-    limited(result);
-    return result;
-  };
-  const send = (): Promise<StepUpResult> => memory.sendOnce(sendNow);
-  // The same rules as in the dialog: a 42901 holds sending back too, an expired code lifts the 60
-  // seconds, unless a newer code went out meanwhile.
-  const submit = async (code: string): Promise<StepUpResult> => {
-    const { resendAt } = memory.get();
-    const result = await smsOption.onSubmit(code);
-    limited(result);
-    if (!result.ok && result.code === ERROR_EXPIRED)
-      memory.update((wait) => (wait.resendAt === resendAt ? { ...wait, resendAt: 0 } : wait));
-    return result;
-  };
   const sms = {
-    smsStart: memory.get(),
     tier: 'sms',
     maskedPhone: smsOption.maskedPhone,
-    onSubmit: submit,
-    onResend: send,
+    onSubmit: smsOption.onSubmit,
+    onResend: smsOption.onSend,
   } as const;
   if (smsOption.only === true) return { ...props, ...sms, sendOnOpen: true };
   if (chosen)
@@ -367,11 +324,8 @@ function useSmsOption(props: OpeningProps): DialogProps {
     alternative: {
       label: stepUpTexts.useSms,
       onSelect: async () => {
-        const { resendAt, throttleAt } = memory.get();
-        if (Math.max(resendAt, throttleAt) <= clock()) {
-          const result = await send();
-          if (!result.ok && result.code !== ERROR_TOO_FREQUENT) return result;
-        }
+        const result = await memory.send(smsOption.onSend, clock);
+        if (result?.ok === false && result.code !== ERROR_TOO_FREQUENT) return result;
         setChosen(true);
         return { ok: true };
       },
@@ -429,71 +383,47 @@ function StepUpConfirm(props: StepUpModalProps): ReactElement {
   );
 }
 
-function StepUpDialog(props: DialogProps): ReactElement {
-  const { tier, operation, details, applicationRoot, smsStart, memory } = props;
+function StepUpDialog(props: OpeningProps): ReactElement {
+  const { tier, operation, details, applicationRoot, smsOption, memory } = props;
   const { maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
   const { alternative, sendOnOpen = false } = props;
-  const { unlockAt } = useSyncExternalStore(memory.subscribe, memory.get);
   const clock = props.clock ?? monotonicNow;
+  const lock = useSyncExternalStore(memory.subscribe, memory.get);
+  // Codes sent for the account (`smsOption`) are on its record. A caller that sends them itself
+  // gets one for this dialog alone: the code it opened with, and what is sent from here.
+  const [opening] = useState(() => {
+    if (tier !== 'sms' || sendOnOpen) return createStepUpMemory();
+    const at = props.smsSentAt ?? clock();
+    return createStepUpMemory({ sends: 1, resendAt: at + RESEND_INTERVAL_SECONDS * 1000 });
+  });
+  const codes = smsOption === undefined ? opening : memory;
+  const wait = useSyncExternalStore(codes.subscribe, codes.get);
+  const { resendAt, throttleAt } = wait;
+  const { unlockAt } = lock;
   const copy = stepUpTexts[tier];
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   // Bumped on every opening and closing; results of requests started under an older
   // generation are dropped (no onVerified, no state change).
   const generationRef = useRef(0);
-  // Bumped on every successful resend. An SMS 20003 from a submission made under an older send round
-  // refers to a code that has already been replaced, so it must not expire the new one.
-  const sendRoundRef = useRef(0);
   /** A code has been checked since the input was last enabled. */
   const checkedRef = useRef(false);
   /** That check failed in a way that asks for a new code. */
   const retypeRef = useRef(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | undefined>(() =>
-    Math.max(smsStart?.throttleAt ?? 0, unlockAt) > clock()
-      ? stepUpTexts.errors.frequent
-      : undefined,
+    Math.max(throttleAt, unlockAt) > clock() ? stepUpTexts.errors.frequent : undefined,
   );
   const [invalid, setInvalid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
-  /** A code has gone out to the phone. */
-  const [sent, setSent] = useState(smsStart?.sent ?? !sendOnOpen);
   const [switching, setSwitching] = useState(false);
   // Countdowns are kept as deadlines on a monotonic clock (ms) and recomputed on every tick, so
   // a throttled or sleeping machine does not stretch them and a wall-clock jump cannot cut them.
-  const [now, setNow] = useState(clock);
-  // Resend interval after a successful send (60 s): an SMS 20003 lifts it, 42901 replaces it.
-  const [resendAt, setResendAt] = useState(() => {
-    if (smsStart !== undefined) return smsStart.resendAt;
-    return tier === 'sms' && !sendOnOpen
-      ? (props.smsSentAt ?? now) + RESEND_INTERVAL_SECONDS * 1000
-      : 0;
-  });
-  // Server throttle from 42901 (Retry-After). Only ever extended: no later response shortens it.
-  const [throttleAt, setThrottleAt] = useState(smsStart?.throttleAt ?? 0);
+  const [ticked, setTicked] = useState(clock);
+  const now = Math.max(ticked, wait.at, lock.at);
   const countdown = secondsLeft(Math.max(resendAt, throttleAt), now);
   const submitLock = secondsLeft(unlockAt, now);
-
-  function startInterval(seconds: number): void {
-    const start = clock();
-    setNow(start);
-    setResendAt(seconds > 0 ? start + seconds * 1000 : 0);
-  }
-
-  function throttleResend(seconds: number): void {
-    const start = clock();
-    setNow(start);
-    setResendAt(0);
-    setThrottleAt((current) => Math.max(current, start + seconds * 1000));
-  }
-
-  function lockSubmit(seconds: number): void {
-    const start = clock();
-    setNow(start);
-    const until = start + seconds * 1000;
-    memory.update((wait) => ({ ...wait, unlockAt: Math.max(wait.unlockAt, until) }));
-  }
 
   function dismiss(): void {
     generationRef.current += 1;
@@ -517,7 +447,7 @@ function StepUpDialog(props: DialogProps): ReactElement {
       untilNextSecond(unlockAt, now),
     ].filter((delay): delay is number => delay !== undefined);
     if (delays.length === 0) return;
-    const timer = setTimeout(() => setNow(clock()), Math.min(...delays));
+    const timer = setTimeout(() => setTicked(clock()), Math.min(...delays));
     return () => clearTimeout(timer);
   }, [resendAt, throttleAt, unlockAt, now, clock]);
 
@@ -544,7 +474,7 @@ function StepUpDialog(props: DialogProps): ReactElement {
     setInvalid(false);
   }
 
-  function applyFailure(result: Extract<StepUpResult, { ok: false }>, sendRound: number): void {
+  function applyFailure(result: Extract<StepUpResult, { ok: false }>, replaced = false): void {
     // 13 §13.11: on the dynamic-code tier 20003 is only ever a same-step replay (totp_used), so the
     // reason is not needed; like a wrong code the cells are emptied, focused and marked, and the
     // next code is typed by hand (no resend, no automatic retry, BR-ID-34 「同码重放」).
@@ -558,32 +488,41 @@ function StepUpDialog(props: DialogProps): ReactElement {
       return;
     }
     if (result.code === ERROR_EXPIRED && tier === 'sms') {
-      // A newer code was sent while this one was being checked: the expiry concerns the old
-      // code only, so keep the new countdown and show the generic failure instead.
-      if (sendRound !== sendRoundRef.current) {
-        setError(stepUpTexts.errors.generic);
-        return;
-      }
-      setError(stepUpTexts.errors.expired);
-      // Lift the 60-second interval only; an active 42901 throttle stays in force.
-      startInterval(0);
+      // A newer code was sent while this one was being checked: the expiry concerns the old one.
+      setError(replaced ? stepUpTexts.errors.generic : stepUpTexts.errors.expired);
       return;
     }
     if (result.code === ERROR_TOO_FREQUENT) {
-      // 08 §13.11: wait Retry-After seconds, 5 when it is missing (SMS resends included; the
-      // 60-second interval applies only after a successful send).
-      const seconds = retryAfter(result.retryAfterSeconds, RETRY_AFTER_DEFAULT_SECONDS);
       setError(stepUpTexts.errors.frequent);
-      if (tier === 'sms') throttleResend(seconds);
       return;
     }
     setError(stepUpTexts.errors.generic);
   }
 
+  /** What a refused check says about the waits: on record even when this dialog is gone by now. */
+  function recordRefusal(result: StepUpResult, replaced: boolean): void {
+    const at = clock();
+    const pause = throttled(result);
+    if (pause !== undefined) {
+      memory.update((current) => ({ at, unlockAt: Math.max(current.unlockAt, at + pause) }));
+      // 08 §13.11: sending waits as well. For a caller that sends the codes itself the Retry-After
+      // takes the place of the 60 seconds; on the account's record both have to pass.
+      if (tier === 'sms')
+        codes.update((current) => ({
+          at,
+          throttleAt: Math.max(current.throttleAt, at + pause),
+          ...(smsOption === undefined ? { resendAt: 0 } : {}),
+        }));
+    } else if (!result.ok && result.code === ERROR_EXPIRED && tier === 'sms' && !replaced) {
+      // Lift the 60-second interval only; an active 42901 throttle stays in force.
+      codes.update(() => ({ at, resendAt: 0 }));
+    }
+  }
+
   async function submit(): Promise<void> {
     if (!canSubmit || busyRef.current) return;
     const generation = generationRef.current;
-    const sendRound = sendRoundRef.current;
+    const { sends } = codes.get();
     busyRef.current = true;
     setSubmitting(true);
     setError(undefined);
@@ -593,15 +532,14 @@ function StepUpDialog(props: DialogProps): ReactElement {
     } catch {
       result = { ok: false, code: 0 };
     }
-    // The server's wait holds for the next opening too, so also when this one is gone by now.
-    if (!result.ok && result.code === ERROR_TOO_FREQUENT)
-      lockSubmit(retryAfter(result.retryAfterSeconds, RETRY_AFTER_DEFAULT_SECONDS));
+    const replaced = codes.get().sends !== sends;
+    recordRefusal(result, replaced);
     // Cancelled, closed or unmounted meanwhile: drop the stale result.
     if (generation !== generationRef.current) return;
     busyRef.current = false;
     setSubmitting(false);
     if (!result.ok) {
-      applyFailure(result, sendRound);
+      applyFailure(result, replaced);
       return;
     }
     const token = result.stepUpToken;
@@ -610,23 +548,20 @@ function StepUpDialog(props: DialogProps): ReactElement {
   }
 
   async function resend(): Promise<void> {
-    if (onResend === undefined || countdown > 0 || resending) return;
+    if (onResend === undefined || resending) return;
+    const asked = codes.send(onResend, clock);
+    if (asked === undefined) {
+      // Still waiting, perhaps since the moment before (an earlier dialog's request was answered).
+      if (codes.get().throttleAt > clock()) setError(stepUpTexts.errors.frequent);
+      return;
+    }
     const generation = generationRef.current;
     setResending(true);
     setError(undefined);
-    let result: StepUpResult;
-    try {
-      result = await onResend();
-    } catch {
-      result = { ok: false, code: 0 };
-    }
+    const result = await asked;
     if (generation !== generationRef.current) return;
     setResending(false);
-    if (result.ok) {
-      sendRoundRef.current += 1;
-      setSent(true);
-      startInterval(RESEND_INTERVAL_SECONDS);
-    } else applyFailure(result, sendRoundRef.current);
+    if (!result.ok) applyFailure(result);
   }
 
   const sendFirst = useEffectEvent(() => void resend());
@@ -697,7 +632,7 @@ function StepUpDialog(props: DialogProps): ReactElement {
         {tier === 'sms' ? (
           <Flex align="center" justify="space-between" gap="small" className="step-up-sent">
             <Typography.Text>
-              {sent ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}
+              {wait.sends > 0 ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}
               <Typography.Text strong className="step-up-phone">
                 {maskedPhone}
               </Typography.Text>

@@ -31,18 +31,27 @@ export interface StepUpWait {
   readonly resendAt: number;
   /** The Retry-After of a 42901: no code can be asked for before. */
   readonly throttleAt: number;
-  /** A code has gone out. */
-  readonly sent: boolean;
+  /** Codes that have gone out. */
+  readonly sends: number;
   /** The Retry-After of a refused check: both methods are checked by the same request. */
   readonly unlockAt: number;
+  /** When this was last changed: a countdown is never counted from an earlier moment. */
+  readonly at: number;
 }
 
 export interface StepUpMemory {
   get(): StepUpWait;
-  update(next: (wait: StepUpWait) => StepUpWait): void;
+  /** Changes what `next` returns; the rest stays. */
+  update(next: (wait: StepUpWait) => Partial<StepUpWait>): void;
   subscribe(listener: () => void): () => void;
-  /** Asks for a code; while an earlier request is not answered yet, waits for that one instead. */
-  sendOnce(send: () => Promise<StepUpResult>): Promise<StepUpResult>;
+  /**
+   * The one way to ask for a code. An earlier request without an answer yet is waited for instead;
+   * within the wait after a code or a 42901 nothing is asked and the result is undefined.
+   */
+  send(
+    request: () => Promise<StepUpResult>,
+    clock: () => number,
+  ): Promise<StepUpResult> | undefined;
 }
 
 export interface StepUpModalProps {

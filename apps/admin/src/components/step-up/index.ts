@@ -12,7 +12,8 @@ export {
   type AccountStepUpProps,
   type SubmitStepUp,
 } from './useAccountStepUp.ts';
-export { RESEND_INTERVAL_SECONDS, StepUpModal } from './StepUpModal.tsx';
+export { RESEND_INTERVAL_SECONDS } from './memory.ts';
+export { StepUpModal } from './StepUpModal.tsx';
 export {
   StepUpTotpUnboundContext,
   StepUpWaiverContext,

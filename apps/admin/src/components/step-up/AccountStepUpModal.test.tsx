@@ -286,6 +286,59 @@ it('只有短信：发码还没有回答就把整个表单关掉再打开，不�
   expect(countdown(60)).not.toBeNull();
 });
 
+it.each<readonly [string, string, Account, boolean]>([
+  ['只有短信', '发出了', SMS_ONLY, true],
+  ['只有短信', '被限频', SMS_ONLY, false],
+  ['两种都开', '发出了', BOTH, true],
+  ['两种都开', '被限频', BOTH, false],
+])(
+  '%s：表单关掉又打开，上一次发码（%s）恰好在新弹窗请求发码之前回答，不再请求一次',
+  async (_, __, account, ok) => {
+    let settle!: () => void;
+    custom.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settle = () => (ok ? resolve({ data: {} }) : reject(refusal(42901, 17)));
+      }),
+    );
+    const view = render(as(account, modal()));
+    if (account === BOTH) await press(stepUpTexts.useSms);
+    await tick(0);
+    view.rerender(as(account, <></>));
+    view.rerender(as(account, modal()));
+    // 新弹窗已经打开，自己的发码请求还排在后面（定时器没有走）。
+    await act(async () => settle());
+    if (account === BOTH) await press(stepUpTexts.useSms);
+    await tick(0);
+    expect(custom).toHaveBeenCalledTimes(1);
+    expect(countdown(ok ? 60 : 17)).not.toBeNull();
+    expect(document.body.textContent).toContain(
+      `${ok ? stepUpTexts.smsSentTo : stepUpTexts.smsSendTo}${MASKED}`,
+    );
+    expect(screen.queryByText(stepUpTexts.errors.frequent) === null).toBe(ok);
+
+    // 等满之后才能再发。
+    for (let second = 0; second < (ok ? 60 : 17); second += 1) await tick(1000);
+    await press(stepUpTexts.resend);
+    expect(custom).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each<readonly [string, Account]>([
+  ['只有短信', SMS_ONLY],
+  ['两种都开', BOTH],
+])('%s：验码被限频的时间比重发间隔短，仍等满 60 秒才能再发', async (_, account) => {
+  onSubmit.mockResolvedValueOnce({ ok: false, code: 42901, retryAfterSeconds: 5 });
+  render(as(account, modal()));
+  if (account === BOTH) await press(stepUpTexts.useSms);
+  await tick(0);
+  await enter('111111');
+  for (let second = 0; second < 5; second += 1) await tick(1000);
+  expect(countdown(55)).not.toBeNull();
+  await enter('222222');
+  expect(onSubmit).toHaveBeenCalledTimes(2);
+  expect(custom).toHaveBeenCalledTimes(1);
+});
+
 it('只有短信：退出登录后不再记得，重新登录打开就发码', async () => {
   const view = render(as(SMS_ONLY, modal()));
   await tick(0);
