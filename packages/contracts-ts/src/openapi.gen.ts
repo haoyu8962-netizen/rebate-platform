@@ -6979,10 +6979,15 @@ export interface paths {
          *     (BR-INV-18). The same picture uploaded again is a new version with the same `url`.
          *     Rejections are 20001 with `data.fields=[file]` and an admin-only `data.reason`: `too_large`;
          *     `format` (not PNG or JPEG, a PNG with an alpha channel or a tRNS chunk, a file cut short (no end
-         *     marker), or a file that cannot be parsed); or `dimensions` (not exactly 1080 × 1920 px, or a JPEG
-         *     whose EXIF orientation (5–8) swaps width and height). A request body above the global limit
-         *     stays 413 with `data.fields=[body]`. Written to the audit log in the same transaction (action
-         *     poster_background_upload).
+         *     marker), or a file whose structure does not parse); or `dimensions` (not exactly 1080 × 1920 px,
+         *     or a JPEG whose EXIF orientation (5–8) swaps width and height). The structure checked is, for a
+         *     PNG, the chunk lengths and CRCs, the header fields and image data that inflates to the size the
+         *     header declares; for a JPEG, a baseline, extended or progressive Huffman frame and the segment
+         *     lengths, frame header, table segment layout and scan header up to the first scan. The upload
+         *     decodes no pixels: table values, the scan data and whatever else only decoding would show to be
+         *     broken are not checked here, and the picture is looked at in review before it is used. A request
+         *     body above the global limit stays 413 with `data.fields=[body]`. Written to the audit log in the
+         *     same transaction (action poster_background_upload).
          */
         post: operations["adminUploadPosterBackground"];
         delete?: never;
