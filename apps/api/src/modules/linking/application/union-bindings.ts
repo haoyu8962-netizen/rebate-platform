@@ -724,7 +724,9 @@ export function createUnionBindings(options: UnionBindingsOptions): UnionBinding
     // user, platform and account whose outcome is unknown is not evidence (the id may still be
     // another account's): the answer is the same refusal, warned once as
     // duplicate_after_unknown_attempt with that attempt's id (no credential or Taobao identity).
-    if (exchanged.fromDuplicateLookup === true) {
+    // B1-04zzzzt (BR-ATTR-05): an id the union account's own authorization found among its channels is
+    // that account's; no history is needed. A binding of another user is still refused below (30151).
+    if (exchanged.fromDuplicateLookup === true && exchanged.accountVerified !== true) {
       const history = await trx
         .selectFrom('union_bindings')
         .select('id')

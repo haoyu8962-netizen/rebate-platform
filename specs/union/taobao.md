@@ -8,11 +8,12 @@
 
 ## 请求
 
-- 业务参数：`queryType`、`startTime`、`endTime`、`pageSize` 100、`orderScene` 1；续页另带 `positionIndex` 与 `jumpType` 1。
+- 业务参数：`queryType`、`startTime`、`endTime`、`pageSize` 100、`orderScene`；续页另带 `positionIndex` 与 `jumpType` 1。
 - `queryType` 由 `OrderQueryOpt.timeBasis` 定：update 4（缺省）、pay 2、settle 3、create 1；其他值 `invalid_dto`。
+- `orderScene` 由 `OrderQueryOpt.orderScene` 定，缺省 1，其他值 `invalid_dto`。订单同步对同一窗口先按 2（渠道订单）、再按 1（所有订单）各取完一遍（`UnionAdapter.orderScenes`，B1-04zzzzt）。2026-12-31 实测同一批订单：1 的行都没有 `relation_id`，2 的行才有；没有渠道号的单只在 1 里。
 - 时间窗按毫秒原值判 from < to，不合格 `invalid_dto`；再换成北京时间「YYYY-MM-DD HH:MM:SS」，from 向下、to 向上取整到秒，与注入时钟无关。窗口超过 3 小时按 3 小时顺序切窗。
 - 每窗首页不带 `positionIndex`；`has_next` 为 true 时续页原样带上一页的 `position_index`。`has_next` 为 true 而 `position_index` 缺失、空串或与本次所带相同 → `upstream_unavailable`。
-- 一次 `listOrders` 取一个上游页，每页单独经配额治理（`listOrdersMetering = 'per_request'`）。`nextCursor` 是不透明串（`tbo1.` 开头），带查询口径、整个窗口、当前窗起点与位点；游标的口径或窗口与本次调用不符 → `invalid_dto`。
+- 一次 `listOrders` 取一个上游页，每页单独经配额治理（`listOrdersMetering = 'per_request'`）。`nextCursor` 是不透明串（`tbo1.` / `tbo2.` 开头，数字是场景），带查询口径、场景、整个窗口、当前窗起点与位点；游标的口径、场景或窗口与本次调用不符 → `invalid_dto`。
 - 口径、窗口、游标的校验都在读推广位、取凭据、发请求之前。
 - 订单源（大淘客）或推广位读取端口没有注入 → `adapter_unimplemented`。
 - 外层 code 分类沿用大淘客底座（`infra/dataoke/response.ts`）。外层键名、成功码与错误码待大淘客录制核对（源码 TODO）。
@@ -40,7 +41,8 @@
 | `parent_order_id` | `trade_parent_id` | JSON 整数转十进制串，非空字符串原样 |
 | `item_id` | `item_id` | 非空字符串原样 |
 | `promotion_slot` | `adzone_id` | 十进制串；是过滤推广位用的那个值 |
-| `attr_params.relation_id` | `relation_id` | 同 `parent_order_id` 的读法；只有部分订单有 |
+| `attr_params.relation_id` | `relation_id` | 同 `parent_order_id` 的读法；只有 `orderScene` 2 的行有 |
+| `relation_unreported` | 无 | 平台不给这个字段，由取数场景得出：按 `orderScene` 1 取的行且没有 `relation_id` 时为 true，表示这一路不报渠道号；流水线不拿它清空已有的 `relation_id`，不进 content_hash |
 | `attr_params.custom_parameters` | 无 | 恒为 null |
 | `attr_params.sub_union_id` | 无 | 恒为 null |
 | `raw_status` | `tk_status` | 整数的字符串形式；不映射订单状态，状态见 `specs/order-status-map/taobao.csv` |

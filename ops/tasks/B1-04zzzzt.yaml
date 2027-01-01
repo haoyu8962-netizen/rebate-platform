@@ -1,0 +1,85 @@
+id: B1-04zzzzt
+repo: rebate-platform
+title: 淘宝订单按 order_scene 分两路取数，认得出渠道用户；同一联盟账号下已备案过的淘宝账号，经本账号授权核对渠道号后可以绑定
+type: impl
+# 负责人 2026-12-31 对话选「两处都修：修订单查询和老用户授权，补测试开 PR，不合并」。
+# 起因：
+#   ① 订单查询恒带 orderScene=1。2026-12-31 用大淘客 get-order-details 只读实测：同一批订单，1 的行都没有 relation_id，2 的行带 relation_id；少数没有渠道号的单只在 1 里出现。
+#      只查 1，淘宝订单全部认不出用户（BR-ATTR-07）；只查 2，会漏掉没有渠道号的单。官方文档：1 所有订单、2 渠道订单、3 会员订单，缺省 1。
+#   ② 备案接口回「重复绑定渠道」时，现行口径只认本库同一（应用、用户、联盟账号）的历史绑定。同一联盟账号在别处备案过的淘宝账号本库没有历史，一律 50001。
+#      当时拒绝的理由是「看不出编号属于哪个联盟账号」（approvals 169 / 175）。官方文档：relation_id 在同一合作方（联盟账号）下唯一；publisher.info.get 可按 relation_id 查已生成的渠道。
+# 做法：
+#   ① UnionAdapter 加可选声明 orderScenes?: readonly OrderScene[]（OrderScene = 1 | 2）；OrderQueryOpt 加 orderScene?: OrderScene。真实淘宝适配器声明 [2, 1]，治理包装与大淘客告警包装原样透出；其他适配器不声明。
+#      fetchWindow 按声明的顺序逐路从首页取到末页，每次 listOrders 都带该路 orderScene，各路游标互不相通；不声明的适配器请求与以前逐字相同（不带 orderScene 键）。任一路失败即整窗失败，水位照旧不推进。
+#      适配器：orderScene 缺省仍是 1（冻结用例不变）；非 1 / 2 → invalid_dto；游标带场景，拿到另一路用 → invalid_dto；这两样都在读推广位、取凭据、发请求之前判。
+#      显式 orderScene=1 且该行没有 relation_id 时，UnionOrder 带 relation_unreported: true（这一路不报渠道号，不等于没有）；缺省调用与 orderScene=2 的行都不带这个键。它不进 content_hash。
+#      流水线（已有订单、库内 relation_id 非空、来单带 relation_unreported）：先用库内 relation_id 补上，再照 BR-ATTR-01「乱序」段原样判断：
+#      attr.mtime_ordering 开时按来单自己的时间，更早 → stale，没有时间 → 计 order_sync_no_mtime；内容变了照常更新（同一时刻、没有时间、排序关着而更早的都算），包括失效。
+#      收敛（只对淘宝，已有订单且库内有 platform_modified_at）：来单按时间分三级：当前（不早于库内时间）、无时间、落后（早于库内时间）。写库时按自己的级别存 content_hash；判断重复时，同内容且库内存的是同级或更高级的，算重复；库内存的是更低级的，照常处理一次。当前级按来单自己的时间算和比，更晚的时间首次到仍更新一次。
+#      所以同一批报文不管先后，都到过之后再怎么交替都是 unchanged、零写入；低一级的不会冒充高一级的，后者即使内容相同也不会漏处理（BR-CALC-27：落后的报文不推补贴版本，当前的与无时间的照常判定）。
+#      这只影响 hash；排序、补贴版本、付款时点等仍用来单自己的时间。
+#      更新时不清空 relation_id、不改 user_id、不发 order.attr_param_changed。库内 relation_id 为空的、首次入库的，照旧处理（进未归因，之后 orderScene=2 的行带来 relation_id 再归属）。
+#      content_hash 把 special_id 按空计：只有 orderScene=2 给它，订单没有任何一列用它；special_id 为空的行 hash 不变。
+#      手动同步的 fetched 计数：同一次任务里另一路已计过的子单，不再因 relation_unreported 的行重复计。
+#   ② BindReq 不变；BindResult 与 UnionBindingExchangeResult（kind: 'bound'）各加可选 accountVerified?: true，只与 fromDuplicateLookup: true 同时出现。
+#      淘宝适配器加可选端口 siteSession?: (input: { appId: string; unionAccountId: string }) => Promise<string | null>（TaobaoAdapterOptions 与 TaobaoLiveOptions 同名）。
+#      重复备案拿到编号后（save 自带的或 publisher.info.get 查回的），请求带 unionAccountId 且端口给出会话时，再用该会话调一次 publisher.info.get：info_type=1、relation_app=common、relation_id=该编号；
+#      答复里 common 场景去重后恰好是这一个编号 → accountVerified: true。答空、别的编号、多个编号、网关拒绝、传输失败、端口抛错或给 null → 不带 accountVerified，仍返回原结果，不抛错；平铺告警只带 method 与固定 code。
+#      绑定用例：fromDuplicateLookup 且 accountVerified → 不再要求历史绑定，照普通绑定走（归属冲突照旧 30151、封禁照旧）；没有 accountVerified → 现行口径不变（历史绑定才接受，否则 50001 与原告警）。
+#      核对（取会话加请求）单独限时 1 秒，用适配器的 scheduler 计时；到时中止请求，按没核对上处理，不等上游答复，不拖垮整次备案。
+#      用用户授权查回时，答复 total_count 大于 1 → 按多个编号处理（relation_id_ambiguous）：说明查到的不是这个用户自己的一条。
+#      端口实现 readTaobaoSiteSession（apps/api/src/modules/union/application/taobao-site-session.ts）：createTaobaoSiteSession({ db, crypto, clock }) 返回上述端口；
+#      取 union_credentials 当前一条（is_current、同 app_id、同 union_account_id，账号须是本 App 的 taobao 账号且 auth_status 不是 expired），expires_at 为空或晚于现在；用上下文 union_credentials.access 解密。没有合格的 → null。
+#      union.module.ts 装配真实淘宝适配器时传入该端口，数据库与 FIELD_CRYPTO 经 UNION_QUERY_PID_SOURCE 的 useFactory(db, crypto) 注入；缺任一样照常启动，端口给 null。
+#      会话只用于这一次请求：不落库、不进日志、不进错误文本、不归档。
+# 不在本单：维权单与违规单的场景（不用于归属）；把推广位设成渠道专属（联盟后台人工操作）；取邀请码；切换真实接口。
+# 没有实测的：重复备案的真实答复形状、用本账号授权按 relation_id 查的真实答复（测试环境淘宝授权已失效）；按官方文档实现，切换前要用一个已备案过的淘宝账号实测。
+refs: [BR-ATTR-01, BR-ATTR-05, BR-ID-17, BR-ID-19]
+refs_hash:
+  BR-ATTR-01: 9090b69e6f4f
+  BR-ATTR-05: a09a610dfef9
+  BR-ID-17: 992220f01b49
+  BR-ID-19: c723317bb2fe
+deps: []
+paths:
+  - 'apps/api/src/modules/union/domain/types.ts'
+  - 'apps/api/src/modules/union/index.ts'
+  - 'apps/api/src/modules/union/union.module.ts'
+  - 'apps/api/src/modules/union/application/{governed-adapter,governed-adapter.test,taobao-site-session,taobao-site-session.test}.ts'
+  - 'apps/api/src/modules/union/infra/registry.ts'
+  - 'apps/api/src/modules/union/infra/taobao/{orders,orders.test,publisher,publisher.test,taobao-adapter,taobao-adapter.test}.ts'
+  - 'apps/api/src/modules/orders/application/{fetch-window,fetch-window.test,pipeline-port,pipeline-port.test,sync-ports}.ts'
+  - 'apps/api/src/modules/orders/domain/{content-hash,content-hash.test,update-plan,update-plan.test}.ts'
+  - 'apps/api/src/modules/orders/domain/platform-rules/hash-time.ts'
+  - 'apps/api/src/modules/orders/jobs/{order-rescan,order-rescan.test,manual-sync,manual-sync.test}.ts'
+  - 'apps/api/src/modules/linking/application/{union-bindings,union-binding-exchanger}.ts'
+  - 'specs/union/taobao.md'
+test_paths:
+  - 'test/spec/orders/taobao-order-scenes/**'
+  - 'test/spec/linking/taobao-duplicate-verified/**'
+  - 'test/spec/orders/taobao-sync/schedule.test.ts'
+  - 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
+# 下面三条的预期变化由负责人 2026-12-31 在对话里确认（「同意改这两条」：自动同步一条、手动同步一条，后者含 taobao 与 pdd 两行）。
+modify_existing:
+  - file: 'test/spec/orders/taobao-sync/schedule.test.ts'
+    test: '[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经真实淘宝适配器取单、交归因流水线、推进水位'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '同一时间窗按 orderScenes 先 2 后 1 各取一遍：请求数由 1 改 2，并断言场景依次为 2、1；流水线收到的行相应为两次。水位仍只推进一次，其余断言不变。'
+  - file: 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
+    test: '[AC-B1-08zzm#10] taobao 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '同一时间窗按 orderScenes 先 2 后 1 各取一遍：两个窗共 4 次请求，每窗两次且起止相同，场景依次为 2、1；收进起点、保留终点和余窗的断言不变。'
+  - file: 'test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts'
+    test: '[AC-B1-08zzm#10] pdd 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整'
+    reason: rule_change
+    br: [BR-ATTR-01]
+    note: '与 taobao 同一个 it.each 测试体，只因测试体改动而列出；拼多多的预期不变，仍是每窗一次、共 2 次请求。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/orders/taobao-order-scenes/**'
+  - 'test/spec/linking/taobao-duplicate-verified/**'
+status: done

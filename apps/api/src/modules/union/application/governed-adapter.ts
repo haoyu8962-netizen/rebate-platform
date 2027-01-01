@@ -221,6 +221,7 @@ export function governAdapter(
         };
 
   const orderSources = adapter.orderSources;
+  const orderScenes = adapter.orderScenes;
 
   /** UnionIdentity is built only by linking on the server (BR-ATTR-05, BR-AI-03). */
   const assertIdentity = (identity: UnionIdentity, ctx: CallCtx, operation: string): void => {
@@ -290,6 +291,8 @@ export function governAdapter(
     ...(rightsSources === undefined ? {} : { rightsSources }),
     // B1-04zzb (D10-741 ③): the adapter's configured order source, read once here.
     ...(orderSources === undefined ? {} : { orderSources }),
+    // B1-04zzzzt: the order scenes a window is fetched with.
+    ...(orderScenes === undefined ? {} : { orderScenes }),
     // B1-04z: `opt` goes through as given (and is left out when the caller left it out).
     ...(listRefunds === undefined
       ? {}

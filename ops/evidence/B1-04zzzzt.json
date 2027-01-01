@@ -1,0 +1,229 @@
+{
+  "task": "B1-04zzzzt",
+  "spec_ref": "a5fc6b1c5df20f69bee3ad3e53951b6c9e6ebece",
+  "spec_commit": "0808c9b2249848a5eb9a7eeb70f32569b6d3da5f",
+  "risk_note": "订单归属与用户授权：淘宝订单每个时间窗按场景 2、1 各查一遍，全量那一路不清空渠道号；重复备案由联盟账号自己的授权核对后接受。没有部署，没有切换真实接口。重复备案与归属核对的真实返回还没有实测。",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "0808c9b2249848a5eb9a7eeb70f32569b6d3da5f",
+      "tree": "fbd2a83152ec5a8db3671b6c84547bf61911fe6a",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-31T17:00:53Z",
+      "finished_at": "2026-12-31T17:02:45Z",
+      "red_tests": [
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#15] 重复备案由 save 给出编号，站长授权核对唯一编号后无历史也可绑定",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#15] 重复备案由 get 给出编号，站长授权核对唯一编号后无历史也可绑定",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到空列表时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到其他编号时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到多个编号时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到非通用场景时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到网关拒绝时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到超时时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到无会话时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到端口抛错时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#17] 已核对也不能抢占他人的渠道或绕过停用",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#18] 用户查询只有一行但 total_count 大于一，历史相符也不接受",
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#20] 普通备案不用站长会话，核对通过的重复备案也不能换掉已有绑定",
+        "test/spec/linking/taobao-duplicate-verified/check-limit.test.ts > [AC-B1-04zzzzt#22] 取站长会话和核对请求共用一秒，挂起到点中止并保留重复结果，及时答复仍核对成功",
+        "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#12] 仅解密本应用本账号的当前访问令牌，旧凭据和其他账号不能代用",
+        "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#13] 临近过期账号仍可用，凭据到期当刻和之后均取不到会话",
+        "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#14] 可用的当前凭据也不能绕过账号已失效或平台不符",
+        "test/spec/linking/taobao-duplicate-verified/wiring.int.test.ts > [AC-B1-04zzzzt#21] 淘宝 live 用注入的数据库和字段加密服务读取站长会话，缺任一项也能启动并返回空",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#1] 淘宝、治理和大淘客告警三层都声明先渠道后全量，翻页保留场景和付款时间口径",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#2] 缺省仍查 1，只有显式 1 缺渠道号才标记未报告，收集坏行时也一样",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 0 在读推广位、凭据和发请求前拒绝",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 3 在读推广位、凭据和发请求前拒绝",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 -1 在读推广位、凭据和发请求前拒绝",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 \"2\" 在读推广位、凭据和发请求前拒绝",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 null 在读推广位、凭据和发请求前拒绝",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#4] 场景 1 的游标不能交给另一路，拒绝前不读取配置或发送请求",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#4] 场景 2 的游标不能交给另一路，拒绝前不读取配置或发送请求",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#5] 未报告标志和 special_id 不改变旧哈希，补报真实渠道号会改变哈希",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，同一时刻同内容交替零写入",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，更早同内容交替零写入",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，缺时间同内容交替零写入",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:30 排序=false",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:30 排序=true",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:29 排序=false",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 undefined 排序=false",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#25] 关闭排序，全量行晚五秒只更新一次，之后两路交替零写入",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#26] 关闭排序，较早全量行与晚五秒的渠道行失效后各处理一次",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#27] 关闭排序，两条落后失效行合计只写一次，缺时间的同内容行再更新一次",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴，库内时刻的渠道行推进一次版本",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#29][BR-CALC-27] 关闭排序，落后行不推版本，缺时间的同补贴行推进一次，渠道行不再推进",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#10] 更晚的全量失效行沿用已知渠道更新状态，不发参数变化事件或告警",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#11] 只在全量出现的单先入未归因池，随后同一时刻渠道补报可归属原单",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#19] 有渠道号但尚未匹配用户的订单也保留编号，没渠道号的全量单照常更新",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 增量 按声明逐路翻完，未声明时每页都省略场景键",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 回扫 按声明逐路翻完，未声明时每页都省略场景键",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 手动 按声明逐路翻完，未声明时每页都省略场景键",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 增量 第二路末页失败，整窗失败且水位不动",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 回扫 第二路末页失败，整窗失败且水位不动",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 手动 第二路末页失败，整窗失败且水位不动",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#8] fetchWindow 以适配器声明顺序为准，每路从首页重新开始"
+      ],
+      "expected": [
+        "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts",
+        "test/spec/linking/taobao-duplicate-verified/check-limit.test.ts",
+        "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts",
+        "test/spec/linking/taobao-duplicate-verified/wiring.int.test.ts",
+        "test/spec/orders/taobao-order-scenes/adapter.test.ts",
+        "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts",
+        "test/spec/orders/taobao-order-scenes/windows.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "4e2d911fff8e344e088e4e55b11e7399def50542a2f9e603106a1d1627a49ffd"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "60dcc86be5ad833233bc750a5d46304beac5a1198ae2aae1c9e04f02da7b9103"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "red_tests": [
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#15] 重复备案由 save 给出编号，站长授权核对唯一编号后无历史也可绑定",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#15] 重复备案由 get 给出编号，站长授权核对唯一编号后无历史也可绑定",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到空列表时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到其他编号时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到多个编号时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到非通用场景时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到网关拒绝时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到超时时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到无会话时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#16] 核对遇到端口抛错时保留重复标志，无历史返回 50001，有同账号历史仍可恢复",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#17] 已核对也不能抢占他人的渠道或绕过停用",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#18] 用户查询只有一行但 total_count 大于一，历史相符也不接受",
+    "test/spec/linking/taobao-duplicate-verified/bindings.int.test.ts > [AC-B1-04zzzzt#20] 普通备案不用站长会话，核对通过的重复备案也不能换掉已有绑定",
+    "test/spec/linking/taobao-duplicate-verified/check-limit.test.ts > [AC-B1-04zzzzt#22] 取站长会话和核对请求共用一秒，挂起到点中止并保留重复结果，及时答复仍核对成功",
+    "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#12] 仅解密本应用本账号的当前访问令牌，旧凭据和其他账号不能代用",
+    "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#13] 临近过期账号仍可用，凭据到期当刻和之后均取不到会话",
+    "test/spec/linking/taobao-duplicate-verified/site-session.int.test.ts > [AC-B1-04zzzzt#14] 可用的当前凭据也不能绕过账号已失效或平台不符",
+    "test/spec/linking/taobao-duplicate-verified/wiring.int.test.ts > [AC-B1-04zzzzt#21] 淘宝 live 用注入的数据库和字段加密服务读取站长会话，缺任一项也能启动并返回空",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#1] 淘宝、治理和大淘客告警三层都声明先渠道后全量，翻页保留场景和付款时间口径",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#2] 缺省仍查 1，只有显式 1 缺渠道号才标记未报告，收集坏行时也一样",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 0 在读推广位、凭据和发请求前拒绝",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 3 在读推广位、凭据和发请求前拒绝",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 -1 在读推广位、凭据和发请求前拒绝",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 \"2\" 在读推广位、凭据和发请求前拒绝",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#3] 非法场景 null 在读推广位、凭据和发请求前拒绝",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#4] 场景 1 的游标不能交给另一路，拒绝前不读取配置或发送请求",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#4] 场景 2 的游标不能交给另一路，拒绝前不读取配置或发送请求",
+    "test/spec/orders/taobao-order-scenes/adapter.test.ts > [AC-B1-04zzzzt#5] 未报告标志和 special_id 不改变旧哈希，补报真实渠道号会改变哈希",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，同一时刻同内容交替零写入",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，更早同内容交替零写入",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#9] 关闭排序，缺时间同内容交替零写入",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:30 排序=false",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:30 排序=true",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 2026-10-30 10:45:29 排序=false",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#23] 全量失效保留归属 undefined 排序=false",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#25] 关闭排序，全量行晚五秒只更新一次，之后两路交替零写入",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#26] 关闭排序，较早全量行与晚五秒的渠道行失效后各处理一次",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#27] 关闭排序，两条落后失效行合计只写一次，缺时间的同内容行再更新一次",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#28][BR-CALC-27] 关闭排序，较早全量行只更新补贴，库内时刻的渠道行推进一次版本",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#29][BR-CALC-27] 关闭排序，落后行不推版本，缺时间的同补贴行推进一次，渠道行不再推进",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#24] 开启排序，更早的全量行零写入，缺时间逐次计数并按内容判断",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#10] 更晚的全量失效行沿用已知渠道更新状态，不发参数变化事件或告警",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#11] 只在全量出现的单先入未归因池，随后同一时刻渠道补报可归属原单",
+    "test/spec/orders/taobao-order-scenes/pipeline.int.test.ts > [AC-B1-04zzzzt#19] 有渠道号但尚未匹配用户的订单也保留编号，没渠道号的全量单照常更新",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 增量 按声明逐路翻完，未声明时每页都省略场景键",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 回扫 按声明逐路翻完，未声明时每页都省略场景键",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#6] 手动 按声明逐路翻完，未声明时每页都省略场景键",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 增量 第二路末页失败，整窗失败且水位不动",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 回扫 第二路末页失败，整窗失败且水位不动",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#7] 手动 第二路末页失败，整窗失败且水位不动",
+    "test/spec/orders/taobao-order-scenes/windows.test.ts > [AC-B1-04zzzzt#8] fetchWindow 以适配器声明顺序为准，每路从首页重新开始"
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex 新只读会话，推理档位 low（负责人定轻度）。第 1 轮 fail，1 条 S1：全量场景同一时刻的失效被丢掉。第 2 轮 fail，1 条 S1：较早的报文会让随后有效的补贴更新被当成重复。两条都改了口径、测试和实现。第 3 轮看提交 06c767296（没有推送过），pass，没有发现。只读代码，没有运行测试。第 3 轮之后只接了主干、加了这份证据和台账状态，实现与测试内容没有变。"
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude",
+    "engine": "claude",
+    "model": "claude-opus-5-6",
+    "rounds": 8,
+    "last_verdict": "pass",
+    "note": "规则测试由 Codex 写，独立 Claude 子代理（没有写过测试和实现）过审 8 轮，常规上限外的轮次由主会话按规划 11 §2.5 自批并登记。第 1、2、5 轮各 1 条 S1（真实装配没有测试看住；接线测试的先后顺序反了；重复拉取会反复写库），都已补上；第 8 轮 pass，没有发现，并逐条确认了 modify_existing 三条。只读代码，没有运行测试。第 8 轮之后分支又接了一次主干，测试内容没有变。"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/orders/taobao-sync/schedule.test.ts",
+      "test": "[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经真实淘宝适配器取单、交归因流水线、推进水位",
+      "reason": "rule_change",
+      "br": ["BR-ATTR-01"],
+      "before": "it('[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经真实淘宝适配器取单、交归因流水线、推进水位', async () => {\n  const startMs = NOW_MS - 2 * HOUR_MS;\n  const win = incrementWindow('taobao', startMs, TAOBAO_CAP_MS);\n  const s = setup(onePage([row({ tk_status: num('12'), tk_earning_time: '--' })]));\n  const { f } = gatedFixture({ accounts: [taobaoAccount] });\n  const deps = {\n    ...f.handler,\n    cursors: f.ruleTableCaps.cursors,\n    registry: { get: () => s.adapter },\n  };\n  const received = { ...job(win), name: 'window' };\n  const result = await capture(() => handleOrderSyncWindow(received, deps));\n  expect(result).toMatchObject({ ok: true });\n  expect(s.requests).toHaveLength(1);\n  expect(f.process).toHaveBeenCalledTimes(1);\n  expect(f.process.mock.calls[0]?.[0]).toMatchObject({ platform: 'taobao', raw_status: '12' });\n  expect(f.advance).toHaveBeenCalledExactlyOnceWith(win);\n});",
+      "after": "it('[AC-B1-04zzb#27] order-sync 处理器收下淘宝 20 分钟增量窗：经真实淘宝适配器取单、交归因流水线、推进水位', async () => {\n  const startMs = NOW_MS - 2 * HOUR_MS;\n  const win = incrementWindow('taobao', startMs, TAOBAO_CAP_MS);\n  const s = setup(onePage([row({ tk_status: num('12'), tk_earning_time: '--' })]));\n  const { f } = gatedFixture({ accounts: [taobaoAccount] });\n  const deps = {\n    ...f.handler,\n    cursors: f.ruleTableCaps.cursors,\n    registry: { get: () => s.adapter },\n  };\n  const received = { ...job(win), name: 'window' };\n  const result = await capture(() => handleOrderSyncWindow(received, deps));\n  expect(result).toMatchObject({ ok: true });\n  expect(s.requests).toHaveLength(2);\n  expect(s.requests.map((q) => q.orderScene)).toEqual(['2', '1']);\n  for (const request of s.requests) {\n    expect(beijingMs(request.startTime)).toBe(startMs);\n    expect(beijingMs(request.endTime)).toBe(startMs + TAOBAO_CAP_MS);\n  }\n  expect(f.process).toHaveBeenCalledTimes(2);\n  for (const [order] of f.process.mock.calls) {\n    expect(order).toMatchObject({ platform: 'taobao', raw_status: '12' });\n  }\n  expect(f.advance).toHaveBeenCalledExactlyOnceWith(win);\n});",
+      "mutation": [
+        {
+          "mutant": "淘宝适配器不再声明取数场景（taobao-adapter.ts 的 orderScenes 改回 undefined，即旧规则一窗只查一次）；测试机 tests/6，本条断言失败",
+          "result": "killed"
+        }
+      ],
+      "note": "请求数由 1 改 2，另断言场景依次为 2、1 且两次起止相同；水位仍只推进一次，其余断言不变。负责人 2026-12-31 在对话里确认改这两条。"
+    },
+    {
+      "file": "test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts",
+      "test": "[AC-B1-08zzm#10] taobao 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整",
+      "reason": "rule_change",
+      "br": ["BR-ATTR-01"],
+      "before": "it.each(['taobao', 'pdd'] as const)(\n  '[AC-B1-08zzm#10] %s 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整',\n  async (platform) => {\n    const s = await setup(h);\n    const acc = await account(h.db, { app_id: s.appId, platform });\n    const cap = (platform === 'taobao' ? 20 : 30) * MIN;\n    const end = earliest + cap + 8 * MIN;\n    await ok<Created>(await s.post({ platform, from: iso(earliest), to: iso(end) }), 'create');\n    const w = await worker(h.db, acc, s.f.clock);\n    w.clock.advanceMs(5 * MIN);\n    const earliestAtRun = w.clock.now().getTime() - 90 * DAY;\n    w.reply(\n      platform === 'taobao'\n        ? { code: 0, data: { has_next: false, results: { publisher_order_dto: [] } } }\n        : { order_list_get_response: { order_list: [] } },\n    );\n    for (const { sent } of windows(s.jobs())) {\n      expect(await capture(() => w.handle(received(sent)))).toMatchObject({ ok: true });\n    }\n    const spans = w.network.mock.calls.map(([url, init]) => {\n      if (platform === 'pdd') {\n        const body = JSON.parse(String(init?.body)) as {\n          start_update_time: number;\n          end_update_time: number;\n        };\n        return [body.start_update_time * 1000, body.end_update_time * 1000];\n      }\n      const params = new URL(String(url)).searchParams;\n      const time = (key: string) => {\n        const raw = params.get(key);\n        expect(raw).toBeTypeOf('string');\n        return Date.parse(String(raw).replace(' ', 'T') + '+08:00');\n      };\n      return [time('startTime'), time('endTime')];\n    });\n    expect(spans).toHaveLength(2);\n    const start = spans[0]![0]!;\n    expect(start).toBeGreaterThan(earliest);\n    expect(start).toBeGreaterThanOrEqual(earliestAtRun);\n    expect(start).toBeLessThan(earliest + cap);\n    expect(spans[0]![1]).toBe(earliest + cap);\n    expect(spans.slice(1)).toEqual([[earliest + cap, end]]);\n    const rows = await s.rows();\n    expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);\n    const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');\n    const adjusted = /收进|收起点|调整|截断|缩短|后移|clamp|adjust|trim|clip|trunc|shift/i;\n    expect(adjusted.test(evidence) || evidence.includes(iso(start))).toBe(true);\n  },\n  timeout,\n);\n// .each row 1 of 2: 'taobao'",
+      "after": "it.each(['taobao', 'pdd'] as const)(\n  '[AC-B1-08zzm#10] %s 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整',\n  async (platform) => {\n    const s = await setup(h);\n    const acc = await account(h.db, { app_id: s.appId, platform });\n    const cap = (platform === 'taobao' ? 20 : 30) * MIN;\n    const end = earliest + cap + 8 * MIN;\n    await ok<Created>(await s.post({ platform, from: iso(earliest), to: iso(end) }), 'create');\n    const w = await worker(h.db, acc, s.f.clock);\n    w.clock.advanceMs(5 * MIN);\n    const earliestAtRun = w.clock.now().getTime() - 90 * DAY;\n    w.reply(\n      platform === 'taobao'\n        ? { code: 0, data: { has_next: false, results: { publisher_order_dto: [] } } }\n        : { order_list_get_response: { order_list: [] } },\n    );\n    for (const { sent } of windows(s.jobs())) {\n      expect(await capture(() => w.handle(received(sent)))).toMatchObject({ ok: true });\n    }\n    const spans = w.network.mock.calls.map(([url, init]) => {\n      if (platform === 'pdd') {\n        const body = JSON.parse(String(init?.body)) as {\n          start_update_time: number;\n          end_update_time: number;\n        };\n        return [body.start_update_time * 1000, body.end_update_time * 1000];\n      }\n      const params = new URL(String(url)).searchParams;\n      const time = (key: string) => {\n        const raw = params.get(key);\n        expect(raw).toBeTypeOf('string');\n        return Date.parse(String(raw).replace(' ', 'T') + '+08:00');\n      };\n      return [time('startTime'), time('endTime'), params.get('orderScene')] as const;\n    });\n    expect(spans).toHaveLength(platform === 'taobao' ? 4 : 2);\n    const start = spans[0]![0]!;\n    expect(start).toBeGreaterThan(earliest);\n    expect(start).toBeGreaterThanOrEqual(earliestAtRun);\n    expect(start).toBeLessThan(earliest + cap);\n    expect(spans[0]![1]).toBe(earliest + cap);\n    if (platform === 'taobao') {\n      expect(spans).toEqual([\n        [start, earliest + cap, '2'],\n        [start, earliest + cap, '1'],\n        [earliest + cap, end, '2'],\n        [earliest + cap, end, '1'],\n      ]);\n    } else {\n      expect(spans.slice(1)).toEqual([[earliest + cap, end]]);\n    }\n    const rows = await s.rows();\n    expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);\n    const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');\n    const adjusted = /收进|收起点|调整|截断|缩短|后移|clamp|adjust|trim|clip|trunc|shift/i;\n    expect(adjusted.test(evidence) || evidence.includes(iso(start))).toBe(true);\n  },\n  timeout,\n);\n// .each row 1 of 2: 'taobao'",
+      "mutation": [
+        {
+          "mutant": "淘宝适配器不再声明取数场景（taobao-adapter.ts 的 orderScenes 改回 undefined，即旧规则一窗只查一次）；测试机 tests/6，本条断言失败",
+          "result": "killed"
+        }
+      ],
+      "note": "两个窗共 4 次请求，每窗两次且起止相同，场景依次为 2、1；收进起点、保留终点和余窗的断言都在。负责人 2026-12-31 在对话里确认改这两条。"
+    },
+    {
+      "file": "test/spec/orders/unreadable-rows-and-manual-sync/windows.int.test.ts",
+      "test": "[AC-B1-08zzm#10] pdd 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整",
+      "reason": "rule_change",
+      "br": ["BR-ATTR-01"],
+      "before": "it.each(['taobao', 'pdd'] as const)(\n  '[AC-B1-08zzm#10] %s 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整',\n  async (platform) => {\n    const s = await setup(h);\n    const acc = await account(h.db, { app_id: s.appId, platform });\n    const cap = (platform === 'taobao' ? 20 : 30) * MIN;\n    const end = earliest + cap + 8 * MIN;\n    await ok<Created>(await s.post({ platform, from: iso(earliest), to: iso(end) }), 'create');\n    const w = await worker(h.db, acc, s.f.clock);\n    w.clock.advanceMs(5 * MIN);\n    const earliestAtRun = w.clock.now().getTime() - 90 * DAY;\n    w.reply(\n      platform === 'taobao'\n        ? { code: 0, data: { has_next: false, results: { publisher_order_dto: [] } } }\n        : { order_list_get_response: { order_list: [] } },\n    );\n    for (const { sent } of windows(s.jobs())) {\n      expect(await capture(() => w.handle(received(sent)))).toMatchObject({ ok: true });\n    }\n    const spans = w.network.mock.calls.map(([url, init]) => {\n      if (platform === 'pdd') {\n        const body = JSON.parse(String(init?.body)) as {\n          start_update_time: number;\n          end_update_time: number;\n        };\n        return [body.start_update_time * 1000, body.end_update_time * 1000];\n      }\n      const params = new URL(String(url)).searchParams;\n      const time = (key: string) => {\n        const raw = params.get(key);\n        expect(raw).toBeTypeOf('string');\n        return Date.parse(String(raw).replace(' ', 'T') + '+08:00');\n      };\n      return [time('startTime'), time('endTime')];\n    });\n    expect(spans).toHaveLength(2);\n    const start = spans[0]![0]!;\n    expect(start).toBeGreaterThan(earliest);\n    expect(start).toBeGreaterThanOrEqual(earliestAtRun);\n    expect(start).toBeLessThan(earliest + cap);\n    expect(spans[0]![1]).toBe(earliest + cap);\n    expect(spans.slice(1)).toEqual([[earliest + cap, end]]);\n    const rows = await s.rows();\n    expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);\n    const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');\n    const adjusted = /收进|收起点|调整|截断|缩短|后移|clamp|adjust|trim|clip|trunc|shift/i;\n    expect(adjusted.test(evidence) || evidence.includes(iso(start))).toBe(true);\n  },\n  timeout,\n);\n// .each row 2 of 2: 'pdd'",
+      "after": "it.each(['taobao', 'pdd'] as const)(\n  '[AC-B1-08zzm#10] %s 执行时首窗部分超出 90 天，应只收进起点，保留终点和余窗，完成后可核对调整',\n  async (platform) => {\n    const s = await setup(h);\n    const acc = await account(h.db, { app_id: s.appId, platform });\n    const cap = (platform === 'taobao' ? 20 : 30) * MIN;\n    const end = earliest + cap + 8 * MIN;\n    await ok<Created>(await s.post({ platform, from: iso(earliest), to: iso(end) }), 'create');\n    const w = await worker(h.db, acc, s.f.clock);\n    w.clock.advanceMs(5 * MIN);\n    const earliestAtRun = w.clock.now().getTime() - 90 * DAY;\n    w.reply(\n      platform === 'taobao'\n        ? { code: 0, data: { has_next: false, results: { publisher_order_dto: [] } } }\n        : { order_list_get_response: { order_list: [] } },\n    );\n    for (const { sent } of windows(s.jobs())) {\n      expect(await capture(() => w.handle(received(sent)))).toMatchObject({ ok: true });\n    }\n    const spans = w.network.mock.calls.map(([url, init]) => {\n      if (platform === 'pdd') {\n        const body = JSON.parse(String(init?.body)) as {\n          start_update_time: number;\n          end_update_time: number;\n        };\n        return [body.start_update_time * 1000, body.end_update_time * 1000];\n      }\n      const params = new URL(String(url)).searchParams;\n      const time = (key: string) => {\n        const raw = params.get(key);\n        expect(raw).toBeTypeOf('string');\n        return Date.parse(String(raw).replace(' ', 'T') + '+08:00');\n      };\n      return [time('startTime'), time('endTime'), params.get('orderScene')] as const;\n    });\n    expect(spans).toHaveLength(platform === 'taobao' ? 4 : 2);\n    const start = spans[0]![0]!;\n    expect(start).toBeGreaterThan(earliest);\n    expect(start).toBeGreaterThanOrEqual(earliestAtRun);\n    expect(start).toBeLessThan(earliest + cap);\n    expect(spans[0]![1]).toBe(earliest + cap);\n    if (platform === 'taobao') {\n      expect(spans).toEqual([\n        [start, earliest + cap, '2'],\n        [start, earliest + cap, '1'],\n        [earliest + cap, end, '2'],\n        [earliest + cap, end, '1'],\n      ]);\n    } else {\n      expect(spans.slice(1)).toEqual([[earliest + cap, end]]);\n    }\n    const rows = await s.rows();\n    expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);\n    const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');\n    const adjusted = /收进|收起点|调整|截断|缩短|后移|clamp|adjust|trim|clip|trunc|shift/i;\n    expect(adjusted.test(evidence) || evidence.includes(iso(start))).toBe(true);\n  },\n  timeout,\n);\n// .each row 2 of 2: 'pdd'",
+      "mutation": [
+        {
+          "mutant": "没有声明场景的平台也按两个场景各查一次（fetch-window.ts）；测试机 tests/7，本条断言失败",
+          "result": "killed"
+        }
+      ],
+      "note": "拼多多的预期不变，仍是每窗一次、共 2 次请求；只因与 taobao 同一个 it.each 测试体而登记。新旧实现下都绿，所以另配变异体。负责人 2026-12-31 在对话里确认改这两条。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "1f6a7b0fbda185a36f5aabf0409159e203d42bca",
+    "specs": "319199dc975e9bab71098f21d262227a4b1f3b54"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

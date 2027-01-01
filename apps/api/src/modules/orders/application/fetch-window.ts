@@ -12,6 +12,7 @@ import {
   UnionError,
   type CallCtx,
   type OrderPage,
+  type OrderQueryOpt,
   type RejectedOrderRow,
   type TimeWindow,
   type UnionAdapter,
@@ -21,7 +22,7 @@ import { halveWindow } from '../domain/sync-window.ts';
 import { ORDER_ROW_WHOLE_PAGE_MIN } from './row-quarantine.ts';
 
 export interface WindowQuery {
-  readonly adapter: Pick<UnionAdapter, 'listOrders'>;
+  readonly adapter: Pick<UnionAdapter, 'listOrders' | 'orderScenes'>;
   readonly call: CallCtx;
   /** Called for each page in order, across every half; its counts survive a throw from here. */
   readonly onPage: (orders: readonly UnionOrder[]) => Promise<void>;
@@ -29,7 +30,21 @@ export interface WindowQuery {
   readonly onRejected: (rows: readonly RejectedOrderRow[]) => Promise<void>;
 }
 
+/**
+ * The whole window; with the adapter's orderScenes (B1-04zzzzt, 规划/02 §7.1) once per scene, in that
+ * order, every page of one before the first of the next.
+ */
 export async function fetchWindow(range: TimeWindow, query: WindowQuery): Promise<void> {
+  const scenes = query.adapter.orderScenes;
+  if (scenes === undefined) return fetchPages(range, query, {});
+  for (const orderScene of scenes) await fetchPages(range, query, { orderScene });
+}
+
+async function fetchPages(
+  range: TimeWindow,
+  query: WindowQuery,
+  scene: Pick<OrderQueryOpt, 'orderScene'>,
+): Promise<void> {
   const seen = new Set<string>();
   const call: CallCtx = { ...query.call, rowErrors: 'collect' };
   let cursor: string | undefined;
@@ -38,14 +53,14 @@ export async function fetchWindow(range: TimeWindow, query: WindowQuery): Promis
     try {
       page = await query.adapter.listOrders(
         range,
-        cursor === undefined ? { queryMode: 'increment' } : { cursor, queryMode: 'increment' },
+        { ...(cursor === undefined ? {} : { cursor }), queryMode: 'increment', ...scene },
         call,
       );
     } catch (error) {
       const halves =
         error instanceof UnionError && error.windowTooLarge ? halveWindow(range) : null;
       if (halves === null) throw error;
-      for (const half of halves) await fetchWindow(half, query);
+      for (const half of halves) await fetchPages(half, query, scene);
       return;
     }
     await query.onPage(page.items);
