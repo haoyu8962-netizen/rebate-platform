@@ -4,22 +4,26 @@ import { GovernanceError } from '../../../../apps/api/src/modules/platform/http/
 import { UnionError } from '../../../../apps/api/src/modules/union/index.ts';
 import { candidate, fixture, observed } from './kit.ts';
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['taobao', 'jd', 'pdd'] as const)(
   '[AC-B1-05d#27] %s 搜索开关关闭返回 50304/search_disabled，不查联盟或物料',
   async (platform) => {
     const f = fixture();
     f.enabled.set(platform, false);
-    await expect(f.run({ platform })).rejects.toMatchObject({
-      code: 50304,
-      data: { platform, reason: 'search_disabled' },
-    });
-    expect(f.configValue).toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
-    expect(f.search).not.toHaveBeenCalled();
+    f.pages.set(1, { items: [candidate('a', 1000n, 0n, platform)], hasMore: false });
+    const result = await f.run({ platform });
+    expect(result).toMatchObject({ next_cursor: null, has_more: false, fallback_items: [] });
+    expect(result.items).toEqual([expect.objectContaining({ platform, title: 'synthetic-a' })]);
+    expect(f.configValue).not.toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
+    expect(f.search).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ platform, pageNo: 1 }),
+    );
     expect(f.materialFeed).not.toHaveBeenCalled();
-    expect(f.register).not.toHaveBeenCalled();
+    expect(f.register).toHaveBeenCalledTimes(1);
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   null,
   { value: false, version: 1 },
@@ -32,32 +36,37 @@ it.each([
   { value: [], version: 1 },
 ])('[AC-B1-05d#42] 搜索配置 %j 缺失或不是布尔 true 时默认关闭', async (entry) => {
   const f = fixture();
+  f.pages.set(1, { items: [candidate('a')], hasMore: false });
   const configValue = vi.fn(async () => entry);
   f.options.config.configValue = configValue;
   const result = await observed(() => f.run());
-  expect(result).toMatchObject({ kind: 'rejected', error: { code: 50304 } });
-  if (result.kind === 'rejected')
-    expect(result.error).toHaveProperty('data', {
-      platform: 'taobao',
-      reason: 'search_disabled',
-    });
-  expect(configValue).toHaveBeenCalledWith('synthetic-app', 'search.enabled.taobao');
-  expect(f.search).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    kind: 'returned',
+    value: {
+      items: [{ platform: 'taobao', title: 'synthetic-a' }],
+      next_cursor: null,
+      has_more: false,
+      fallback_items: [],
+    },
+  });
+  expect(configValue).not.toHaveBeenCalledWith('synthetic-app', 'search.enabled.taobao');
+  expect(f.search).toHaveBeenCalledTimes(1);
   expect(f.materialFeed).not.toHaveBeenCalled();
-  expect(f.register).not.toHaveBeenCalled();
+  expect(f.register).toHaveBeenCalledTimes(1);
 });
 
-it('[AC-B1-05d#28] 每次请求重读开关，刚成功搜索后关闭也不能继续翻页', async () => {
+it('[AC-B1-05d#28] 刚成功搜索后库里写入关闭的旧开关，下一页照常翻（BR-PROD-10）', async () => {
   const f = fixture();
   f.pages.set(1, { items: [candidate('a')], hasMore: true });
+  f.pages.set(2, { items: [candidate('b')], hasMore: false });
   const first = await f.run({ limit: 1 });
   expect(first.items).toHaveLength(1);
   f.enabled.set('taobao', false);
-  await expect(f.run({ limit: 1, cursor: first.next_cursor! })).rejects.toMatchObject({
-    code: 50304,
-    data: { platform: 'taobao', reason: 'search_disabled' },
-  });
-  expect(f.search).toHaveBeenCalledTimes(1);
+  const second = await f.run({ limit: 1, cursor: first.next_cursor! });
+  expect(second.items.map((card) => card.title)).toEqual(['synthetic-b']);
+  expect(second).toMatchObject({ next_cursor: null, has_more: false });
+  expect(f.search.mock.calls.map(([input]) => input.pageNo)).toEqual([1, 2]);
+  expect(f.materialFeed).not.toHaveBeenCalled();
 });
 
 it('[AC-B1-05d#29] 搜索开启但转链关闭时仍出卡；只登记链接和报价，不转链', async () => {

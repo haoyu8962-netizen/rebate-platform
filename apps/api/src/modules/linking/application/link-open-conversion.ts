@@ -7,7 +7,7 @@
 //   ever leaves linking; request fields are never read for identity.
 // - no_rebate (BR-ID-18, BR-ATTR-08): self_buy pid, no user key, no attr_code lookup. A share link
 //   opened by anyone but the sharer ignores no_rebate and keeps the sharer's attribution.
-// - convert.enabled.<platform> off, taobao before B1-06f, a missing attr_code or no active pid →
+// - taobao (link-open-taobao.ts converts it), a missing attr_code or no active pid →
 //   50301 (with a warning for the last two); any adapter failure (timeout, circuit, quota, error)
 //   → 50303 carrying the unpromoted product page for the explicit no-rebate purchase (BR-PRICE-08).
 // - B1-19d (BR-ATTR-07, BR-ID-17): an input carrying unionAccountId (the Pinduoduo composition's
@@ -29,12 +29,6 @@ import {
 import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
-import {
-  convertEnabled,
-  convertOffReasonKey,
-  convertPausedData,
-  type ConvertPausedData,
-} from './convert-paused.ts';
 import { attrCodeOf, clickCodeOn } from './link-registration.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import {
@@ -117,22 +111,14 @@ export interface LinkConversionFailure extends Error {
 /** Conversion is paused for this request (BR-PROD-10, BR-ATTR-06/08); never a cache bypass. */
 export interface LinkConversionPaused extends Error {
   readonly code: 50301;
-  /**
-   * B1-06zl: the error data { platform, reason } — set only when convert.enabled.<platform> is off
-   * (reason from convert.off_reason.<platform>); every other pause carries none.
-   */
-  readonly data?: ConvertPausedData;
 }
 
 const ATTR_CODE = /^[0-9a-z]{8}$/;
 const JD_USER_KEY_MODE = 'attr.jd.user_key_mode';
 const CLICK_CODE = { jd: 'attr.click_code.jd', pdd: 'attr.click_code.pdd' } as const;
 
-function paused(message: string, data?: ConvertPausedData): LinkConversionPaused {
-  return Object.assign(new Error(message), {
-    code: 50301 as const,
-    ...(data === undefined ? {} : { data }),
-  });
+function paused(message: string): LinkConversionPaused {
+  return Object.assign(new Error(message), { code: 50301 as const });
 }
 
 function failed(message: string, noRebateUrl: string): LinkConversionFailure {
@@ -259,9 +245,10 @@ export function pddPurchasePaths(
  * B1-06zp: the jump-plan scheme a cached jump was built under, part of every plan variant (for
  * every client and installed value alike), so a jump cached before the Pinduoduo purchase took
  * its scheme step from the conversion's schema_url never hits again and is converted afresh.
- * Bump it whenever the jump plan built for an unchanged identity changes.
+ * Bump it whenever the jump plan built for an unchanged identity changes (p3, F1-10kg: no web page
+ * step on a device without the Taobao app).
  */
-export const JUMP_PLAN_SCHEME = 'p2';
+export const JUMP_PLAN_SCHEME = 'p3';
 
 /** The plan variant: client × installed × jump-plan scheme. */
 export function planVariant(client: string, installed: string): string {
@@ -496,12 +483,7 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
   /** Every read of admit and convert for these identities; failures surface when used. */
   async function prepare(plan: LinkOpenReadPlan): Promise<void> {
     const { appId, platform } = plan;
-    const reads: Promise<unknown>[] = [
-      config.configValue(appId, CONVERT_CACHE_TTL_SEC),
-      config.configValue(appId, `convert.enabled.${platform}`),
-      // B1-06zl: the off reason a switched-off admit answers with.
-      config.configValue(appId, convertOffReasonKey(platform)),
-    ];
+    const reads: Promise<unknown>[] = [config.configValue(appId, CONVERT_CACHE_TTL_SEC)];
     if (platform === 'jd' || platform === 'pdd') {
       reads.push(config.configValue(appId, JD_USER_KEY_MODE));
       reads.push(config.configValue(appId, CLICK_CODE[platform]));
@@ -543,16 +525,10 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
   }
 
   async function admit(owner: LinkOpenAdmitted): Promise<void> {
-    const { platform, app_id: appId } = owner.link;
+    const { platform } = owner.link;
     if (platform !== 'jd' && platform !== 'pdd') {
       // TODO(规划/11 §4.5): 淘宝百川打开指令 — blocked on B1-06f。
       throw paused('linking: platform conversion not available');
-    }
-    if (!(await convertEnabled(config, appId, platform))) {
-      throw paused(
-        'linking: platform conversion switched off',
-        await convertPausedData(config, appId, platform),
-      );
     }
   }
 

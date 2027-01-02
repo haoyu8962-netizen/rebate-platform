@@ -169,6 +169,7 @@ it('[AC-B3-03j#17][BR-AI-04] 生产 readProduct 在搜索后重新取数，两�
   }
 }, 120_000);
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([false, true])(
   '[AC-B3-03j#18][BR-AI-04][BR-AI-14] 生产 TokenParser 调 parsing.parseToken，开关=%s；只在开时尝试演示 resolveLink',
   async (enabled) => {
@@ -187,12 +188,10 @@ it.each([false, true])(
         TOKEN,
         expect.objectContaining({ appId: APP, purpose: 'online' }),
       );
-      expect(resolve).toHaveBeenCalledTimes(enabled ? 1 : 0);
-      if (enabled)
-        expect(resolve).toHaveBeenCalledWith(
-          TOKEN,
-          expect.objectContaining({ appId: APP, purpose: 'online' }),
-        );
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(
+        TOKEN,
+        expect.objectContaining({ appId: APP, purpose: 'online' }),
+      );
       expect(
         frames
           .filter((frame) => frame.event === 'card')

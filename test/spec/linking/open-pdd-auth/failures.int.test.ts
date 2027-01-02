@@ -87,14 +87,24 @@ it('[AC-B1-06v#13] 未释放绑定账号优先于 active pid 账号：按实际�
   await noConversion(f);
 }, 60_000);
 
-it('[AC-B1-06v#14] 转链开关关闭先拒绝，不进行授权查询或授权会话写入', async () => {
+it('[AC-B1-06v#14] 库里留下 convert.enabled.pdd=false 不起作用：照常先做授权判断，未备案回 30111 并签发授权会话', async () => {
   const f = await fixture(database(), { binding: 'absent', query: false });
   f.config.set('convert.enabled.pdd', false);
   const open = service(f);
-  await response(await outcome(() => open.open(f.request())), 50301, 503);
-  expect(f.query).not.toHaveBeenCalled();
+  const result = await response(await outcome(() => open.open(f.request())), 30111, 422);
+  expect(Object.keys(result.envelope.data as object)).toEqual(['auth_jump']);
+  expect(f.query).toHaveBeenCalledTimes(1);
   expect(f.fetch).not.toHaveBeenCalled();
-  expect(await f.sessions()).toEqual([]);
-  expect(await f.bindings()).toEqual([]);
+  expect(await f.sessions()).toEqual([
+    expect.objectContaining({
+      app_id: f.appId,
+      user_id: f.a.userId,
+      device_id: f.a.deviceId,
+      platform: 'pdd',
+      link_id: f.row.link_id,
+      used_at: null,
+    }),
+  ]);
+  expect(await f.logs()).toEqual([expect.objectContaining({ result_code: 30111 })]);
   await noConversion(f);
 }, 60_000);

@@ -280,20 +280,7 @@ export function createProductionStreamAssembly(
   // B3-08k: content's reads come from app.module (through the runtime); none is built here.
   const config = context.contentReader;
   const keywords = createKeywordMatcher(inputKeywordLists());
-  // BR-PROD-10, the same switches search_products queries with: explicit true only; missing or
-  // unreadable is off.
-  const searchPlatforms = async (appId: string): Promise<readonly string[]> => {
-    const flags = await Promise.all(
-      ports.platforms.map(async (platform) => {
-        try {
-          return (await config.configValue(appId, `search.enabled.${platform}`))?.value === true;
-        } catch {
-          return false;
-        }
-      }),
-    );
-    return ports.platforms.filter((_, index) => flags[index]);
-  };
+  const searchPlatforms = (): Promise<readonly string[]> => Promise.resolve(ports.platforms);
   const orderTools = orderToolPorts(context, ports, config);
   const earnings = ports.earningsReads ?? createUnavailableEarningsReads(context.logger);
   const scheduler = context.scheduler ?? systemScheduler();

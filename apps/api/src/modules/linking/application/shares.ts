@@ -7,12 +7,10 @@
 //   login (10001) → platform idempotency (standard mode: the same key with the same body replays the
 //   stored answer — 0 and 3xxxx — without running anything; any other result is not stored) →
 //   identified minor (verified birth date under 18 at the injected clock, BR-ID-26) → 30413
-//   data.reason=self_minor → convert.enabled.<platform> (50301 with data { platform, reason }, the
-//   reason convert.off_reason.<platform>, B1-06zl) → the platform
+//   data.reason=self_minor → the platform
 //   authorization of the sharer (Taobao active binding, else 30101 with auth_url / state /
 //   auth_methods; Pinduoduo filing, else 30111 with auth_jump — the states issued by the auth-url
-//   service, link_id empty; JD none) → Taobao: share.taobao_enabled off → 50301
-//   data.reason=not_launched, on → the sharer's relation_id (below) → the share identity from local reads (active share slot, attr_code, jd user key mode; none → 50301) →
+//   service, link_id empty; JD none) → Taobao: the sharer's relation_id (below) → the share identity from local reads (active share slot, attr_code, jd user key mode; none → 50301) →
 //   the product (item_ref / product_refs and one governed union detail: 20001 / 30131 / 30141 /
 //   30143 / 50303, as POST /v1/links/convert) → the buy_type=share quote of the sharer (catalog's
 //   quoter port; failing → 50303) → one transaction: the share link inserted (lk while
@@ -20,11 +18,10 @@
 //   (share_url = the converted short link, app_id the link's own) and the convert log.
 //   The platform refusing the conversion → 30121, a temporary failure → 50303, off shelf → 30141:
 //   the transaction rolls back, so no link and no material is left; the failure is logged after it.
-// Taobao (B1-06zd, D10-510, default off; off is D10-426's 50301 data.reason=not_launched,
-// data.platform=taobao): the sharer's active binding gives the relation_id (none usable → 50301)
+// Taobao (B1-06zd, D10-510): the sharer's active binding gives the relation_id (none usable → 50301)
 // and the account whose active share slot converts (BR-ATTR-07); both are frozen on the link. The
 // share_url is short_url else coupon_click_url, links.promo_url coupon_click_url else short_url
-// (written once, at the injected clock), tpwd the conversion's, never null (promo-prefetch.ts). No
+// (written once, at the injected clock), tpwd the conversion's, never null (taobao-promotion.ts). No
 // usable promotion link or no token → 50303, adapter_unimplemented → 50301 not_launched, the rest
 // as above: the transaction rolls back, never the original link instead (BR-ATTR-10). The
 // conversion's price is not read (BR-PRICE-12).
@@ -78,12 +75,10 @@ import {
   type UnionRegistry,
 } from '../../union/index.ts';
 import { renderShareCopy, type ShareCopy } from '../domain/share-copy.ts';
-import { SHARE_TAOBAO_SWITCH_KEY, isSwitchOn } from '../domain/rules.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
 import { hasPddPidFiling, recordPddPidFiling } from '../infra/pdd-pid-filings.ts';
 import { insertShareMaterial } from '../infra/share-material-store.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertEnabled, convertPausedData } from './convert-paused.ts';
 import { detailFailure } from './link-convert.ts';
 import { LinkingUnionIdentity, itemRefOf } from './link-open-conversion.ts';
 import { withOpenReads } from './link-open-reads.ts';
@@ -107,7 +102,7 @@ import {
   taobaoPromotionOf,
   writePromoUrl,
   type ActiveTaobaoRelation,
-} from './promo-prefetch.ts';
+} from './taobao-promotion.ts';
 import { createUnionAuthReads, type AuthClient } from './union-auth-reads.ts';
 import type { UnionAuthUrlService } from './union-auth-url.ts';
 
@@ -481,23 +476,12 @@ class ComposedShares extends SharesService {
     if (isIdentifiedMinor(birthDate, clock.now())) {
       return fail(refused(30413, { reason: 'self_minor' }));
     }
-    if (!(await convertEnabled(this.#options.config, caller.appId, platform))) {
-      // B1-06zl (D10-1139): reason = convert.off_reason.<platform>, as features.platform_status.
-      const paused = await convertPausedData(this.#options.config, caller.appId, platform);
-      return fail(
-        refused(50301, { ...paused }),
-        paused.reason === 'not_launched' ? NOT_LAUNCHED_MSG : undefined,
-      );
-    }
-
     let accountId: string | undefined;
     let checkedPid: string | undefined;
     let relation: ActiveTaobaoRelation | null = null;
     if (platform === 'taobao') {
       const refusal = await this.#taobaoAuthorization(caller, userId, input);
       if (refusal !== null) return fail(refusal);
-      const enabled = await this.#options.config.configValue(caller.appId, SHARE_TAOBAO_SWITCH_KEY);
-      if (!isSwitchOn(enabled?.value)) return fail(NOT_LAUNCHED, NOT_LAUNCHED_MSG);
       relation = await activeTaobaoRelation(this.#options.db, caller.appId, userId);
       if (relation === null) {
         this.#options.logger.warn(

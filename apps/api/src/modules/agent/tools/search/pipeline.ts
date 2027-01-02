@@ -1,5 +1,5 @@
 // B3-04b: the shared search pipeline behind search_products and the keyword fallback.
-// BR-PROD-10 (only switched-on platforms, re-read every call), BR-AI-08 (closed final-price range
+// BR-PROD-10 (the connected platforms), BR-AI-08 (closed final-price range
 // re-checked after the upstream answer), BR-AI-09 (upstream rank interleave, no commission or
 // rebate weight, fixed tie order), BR-AI-04 (required fields, cache age), BR-AI-11 (no
 // pre-conversion: only delivered cards register a link; guest login_to_view), BR-AI-18 (prohibited
@@ -19,7 +19,7 @@ export type Platform = SearchProductsQuery['platform'];
 
 export interface SearchRequest {
   readonly q: string;
-  /** Requested platforms; undefined means every switched-on platform. */
+  /** Requested platforms; undefined means every connected platform. */
   readonly platforms?: readonly string[];
   readonly sort: SearchSort;
   readonly priceMinFen?: number;
@@ -74,19 +74,6 @@ async function configValue(deps: SearchProductsDeps, appId: string, key: string)
     // Unreadable setting: fail closed to the default.
     return null;
   }
-}
-
-/** BR-PROD-10: a platform searches only on an explicit true; missing or unreadable is off. */
-export async function enabledPlatforms(
-  deps: SearchProductsDeps,
-  appId: string,
-): Promise<Platform[]> {
-  const flags = await Promise.all(
-    deps.platforms.map(
-      async (platform) => (await configValue(deps, appId, `search.enabled.${platform}`)) === true,
-    ),
-  );
-  return deps.platforms.filter((_, index) => flags[index]);
 }
 
 /** BR-AI-04: search cache age cap, default 300 s; configuration may only lower it. */
@@ -236,7 +223,7 @@ export async function runSearch(
     return { prohibited: true, allFailed: false, status, cards: [] };
   }
 
-  const enabled = await enabledPlatforms(deps, appId);
+  const enabled = deps.platforms;
   const requested =
     request.platforms === undefined
       ? enabled

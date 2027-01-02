@@ -140,6 +140,7 @@ it.each(EXPECTED.map((row) => [row.sample, row] as const))(
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   ['convert.enabled.jd_union', 'convert.enabled.<platform>'],
   ['convert.enabled.pdd2', 'convert.enabled.<platform>'],
@@ -158,6 +159,12 @@ it.each([
 ] as const)(
   '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：%s 命中 %s',
   (key, pattern) => {
+    if (/^(?:convert|search)\./.test(key)) {
+      // 已删的键：具体键查不到，键模式也不在注册表里。
+      expect(switchSpecOf(key)).toBeNull();
+      expect(switchRegistry().map((spec) => spec.pattern)).not.toContain(pattern);
+      return;
+    }
     expect(switchSpecOf(key)?.pattern).toBe(pattern);
   },
 );
@@ -169,13 +176,14 @@ it.each(NOT_SWITCHES)(
   },
 );
 
-it('[AC-F1-10b#12] BR-PROD-10：search.enabled.<platform> 与 convert.enabled.<platform> 是两个独立登记项，同平台互不代替', () => {
-  const search = switchSpecOf('search.enabled.taobao');
-  const convert = switchSpecOf('convert.enabled.taobao');
-  expect(search?.pattern).toBe('search.enabled.<platform>');
-  expect(convert?.pattern).toBe('convert.enabled.<platform>');
-  expect(search?.defaultValue).toBeNull();
-  expect(convert?.defaultValue).toBe(false);
+it('[AC-F1-10b#12] BR-PROD-10：search.enabled.<platform> 与 convert.enabled.<platform> 都不再是登记项，哪个平台都查不到', () => {
+  const patterns = switchRegistry().map((spec) => spec.pattern);
+  for (const prefix of ['search.enabled', 'convert.enabled']) {
+    expect(patterns).not.toContain(`${prefix}.<platform>`);
+    for (const platform of ['taobao', 'jd', 'pdd', 'meituan']) {
+      expect(switchSpecOf(`${prefix}.${platform}`), `${prefix}.${platform}`).toBeNull();
+    }
+  }
 });
 
 it('[AC-F1-10b#13] 04 §10.2 按通道默认：payout.channel_enabled 支付宝 on、银行卡 off、微信 off，未列通道无定值', () => {

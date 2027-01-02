@@ -1062,7 +1062,7 @@ codes:
     sources: [BR-TEXT-14, BR-INV-06, BR-AI-23]
   - code: 50301
     http: 503
-    meaning: 依赖的外部服务处于不可用状态：① 该平台转链暂停——`convert.enabled.<platform>` 关闭（运营维护、熔断触发的关闭，或平台未开放），或该平台转链依赖的站长授权已失效（BR-ID-24，按 maintenance）（`data.platform`、`data.reason` ∈ {maintenance, not_launched}，取值见 规划/04 §10.2 `convert.off_reason.<platform>`；熔断触发的关闭按 maintenance）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）
+    meaning: 依赖的外部服务处于不可用状态：① 该平台暂时不能转链——转链依赖的站长授权已失效（BR-ID-24，`data.reason=maintenance`），或所配数据源不提供转链（`data.reason=not_launched`）；没有可用推广位、或该端没有已验证的跳转路径时同码，可不带 reason；已接入的平台没有人工关闭的开关（BR-PROD-10）；② 实名核验服务不可用或返回错误（App 自助实名与后台实名更正，BR-ID-25；App 自助实名在还没接入核验服务时同样返回本码）；③ 绑定银行卡收款账号时卡 BIN 来源或银行卡核验服务不可用（BR-WDR-02）；④ 短信服务商拒收（含签名或模板 CODE 不对）或出错（后台短信模板的登记与测试发送，BR-TEXT-20 细则「短信渠道登记与后台渠道开关」，编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带 `data.platform`、`data.reason`。调用时的暂时失败不用本码：单次复核或转链失败、联盟网关的熔断返回 50303（BR-PRICE-13；2026-10-06 同步，12 §9 X-05；转链与详情各接口的分法见 BR-PROD-05 细则「结果分类」③）；其他依赖的超时、限流、熔断或结果未知返回 50401。有专用码的依赖不论不可用还是暂时失败都照用专用码（AI 50302、搜索 50304、第三方登录 50305、支付渠道 50306）
     action: maintenance 弹 Toast、购买按钮禁用；not_launched 购买按钮禁用、不弹 Toast；无 reason 按 maintenance
     retry: maintenance：稍后；not_launched：否；⑤（不带 reason）：否
     retry_kind: later
@@ -1095,7 +1095,7 @@ codes:
     sources: [BR-PRICE-08, BR-PRICE-13, BR-PRICE-21, BR-ATTR-29]
   - code: 50304
     http: 503
-    meaning: 某平台搜索暂不可用（data.platform；联盟超时、限流或熔断且无可用搜索缓存，不改读商品池冒充）；该平台的搜索开关 search.enabled.<platform> 关闭时带 data.reason=search_disabled（BR-PROD-10 细则「按平台的搜索开关」）；热销榜（GET /v1/rank/hot，F-PROD-13）联盟故障且无缓存时同样不带 reason，该平台没有合规的销量榜频道时带 data.reason=rank_unavailable（该平台不出现在 features.rank_platforms，不用商品池冒充）
+    meaning: 某平台搜索暂不可用（data.platform；联盟超时、限流或熔断且无可用搜索缓存，不改读商品池冒充）；已接入的平台没有搜索开关（BR-PROD-10），data.reason=search_disabled 不再返回，只为已安装的客户端保留；热销榜（GET /v1/rank/hot，F-PROD-13）联盟故障且无缓存时同样不带 reason，该平台没有合规的销量榜频道时带 data.reason=rank_unavailable（该平台不出现在 features.rank_platforms，不用商品池冒充）
     action: 无 reason：搜索页显示空态与重试按钮；热销榜同样显示空态与重试按钮；Agent 改查其他平台。search_disabled：不显示重试按钮，刷新配置并隐藏该平台的搜索 Tab，给「粘贴链接查返利」入口；Agent 不检索该平台。rank_unavailable：不显示重试按钮，热销榜不显示该平台，提示文案见 error.50304.rank_unavailable
     retry: 稍后；search_disabled、rank_unavailable：否
     retry_kind: later

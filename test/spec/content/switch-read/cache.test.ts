@@ -109,7 +109,7 @@ it('[AC-F1-10b#19] BR-INV-21 例：20:00 关闭 growth.invite_bind.enabled，此
 });
 
 it('[AC-F1-10b#20] §9.2 (3)：开关键先前不存在（缓存 null）新增后、存在后被移走，都在 5 秒内反映', async () => {
-  const key = 'convert.enabled.taobao';
+  const key = 'watch.enabled.taobao';
   const { store, clock, reader } = setup();
   expect(await reader.configValue(APP, key)).toBeNull();
   store.set(APP, key, true, 1);

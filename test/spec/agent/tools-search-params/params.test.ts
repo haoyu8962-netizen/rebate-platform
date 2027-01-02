@@ -60,15 +60,16 @@ it.each([
 
 it('[AC-B3-04e#3] 页号随本次参数传递，不跨调用或按平台自行递增，省略时重新用第一页', async () => {
   const h = fixture();
-  h.settings.set('search.enabled.pdd', false);
   for (const args of [{ page: 3 }, { page: 4 }, { page: 4 }, {}]) {
     h.searchProducts.mockClear();
     expect((await h.execute({ q: '牛奶', ...args })).kind).toBe('ok');
     expect(h.searchProducts.mock.calls.map(([query]) => query.platform).toSorted()).toEqual([
       'jd',
+      'pdd',
       'taobao',
     ]);
-    expect(h.searchProducts.mock.calls.map(portPage)).toEqual([args.page ?? 1, args.page ?? 1]);
+    const page = args.page ?? 1;
+    expect(h.searchProducts.mock.calls.map(portPage)).toEqual([page, page, page]);
   }
 });
 

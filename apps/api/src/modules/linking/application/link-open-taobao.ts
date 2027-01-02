@@ -4,7 +4,7 @@
 // authorization; jd opens are served exactly as before, pdd opens get the Pinduoduo filing check
 // (B1-06v, link-open-pdd-auth.ts).
 // Order of one Taobao open (BR-ATTR-05 细则「open 业务校验的先后」; B1-22m, D10-239 T2 + T3c):
-// ownership (10001 / 30144, owner stage) → convert.enabled.taobao and path admission (50301) →
+// ownership (10001 / 30144, owner stage) → path admission (50301) →
 // the account this open uses (no Taobao union account at all → 50301 with a warning) →
 // authorization (30153 / 30101 / 30102) → the active promotion slot of that account, read only on
 // the branch authorization lets through (none → 50301 with a warning) → re-check price
@@ -12,8 +12,9 @@
 // Authorization (BR-ATTR-05, BR-ID-17, BR-ID-18, BR-ID-24 ④) is judged on the identity snapshot's
 // user (the sharer on another user's share link):
 // - another user's share link whose sharer has no active binding (any status, blocked included,
-//   whatever the site authorization) → 30102 reason=sharer_auth_invalid, no state; no_rebate is
-//   ignored there (BR-ATTR-05 ①).
+//   whatever the site authorization), or one that is no longer the binding the share was made with
+//   (another union account or relation_id, or none recorded) → 30102 reason=sharer_auth_invalid, no
+//   state; no_rebate is ignored there (BR-ATTR-05 ①).
 // - blocked → 30153; an explicit no_rebate open goes out instead, logged with no_rebate_reason
 //   binding_blocked (decided here, never the client's value).
 // - unbound / pending_auth / released → 30101, invalid → 30102: while the site authorization of
@@ -22,14 +23,17 @@
 //   one-time state bound to uid + device + the link this open serves (union-auth-state.ts).
 // - active → the instruction with the snapshot user's relation_id (only that user's active
 //   binding in this app), paired only with a slot of the binding's union account (taobaoTaoke).
-// The instruction (BR-ATTR-27 Taobao row; 02 §5.1): no union link API is called (the Taobao
-// adapter's convert / resolveLink are never used). Our own promotion link of this link's user and
-// scene (links.promo_url) usable before links.expire_at → openByUrl with no commission parameter,
-// followed on app clients by the same URL as an h5 step; otherwise openByCode on the detail page
-// with taoke {pid of the scene's active slot, relation_id of the snapshot user} — no_rebate uses
-// the self_buy slot with no user parameter and never the promotion link. h5 / web get only the
-// promotion link (h5), else 50301. Whether the SDK returns to the app is CAP-TB-11, not promised;
-// prod hands out no Taobao path until it is verified (link-open-wiring.ts admission).
+// The instruction (BR-ATTR-27 Taobao row; BR-PRICE-12 / TRADE-03: converted at the click, as jd and
+// pdd, never in the background). Our own promotion link → openByUrl with no commission parameter,
+// followed on app clients by the same URL as an h5 step, except on an iOS / Android device without
+// the Taobao app: an h5 order is not known to keep its attribution (CAP-TB-11), so the plan ends at
+// the SDK step and the client shows its install note. It is the link's own (links.promo_url, a
+// share's) while usable before links.expire_at, else one converted now with the scene's active slot
+// and the snapshot user's relation_id. A conversion that fails or gives no usable link is logged and
+// answers openByCode on the detail page with the same taoke (h5 / web: 50301). no_rebate converts
+// nothing: openByCode with the self_buy slot and no user parameter. Whether the SDK returns to the
+// app is CAP-TB-11, not promised; prod hands out no Taobao path until it is verified
+// (link-open-wiring.ts admission).
 // B1-19d (BR-ATTR-02, BR-ATTR-07, BR-ATTR-08, BR-ID-17): the slot is the scene's active slot of
 // the account this open uses (union-auth-reads.ts authAccountId: the unreleased binding's, else
 // the account of the platform's current self_buy slot, else its earliest registered account by
@@ -42,14 +46,13 @@
 // same cache key and tag (R-12).
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
-import { UnionIdentity, type RegisteredPlatform, type UnionPidRow } from '../../union/index.ts';
-import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import {
-  convertEnabled,
-  convertOffReasonKey,
-  convertPausedData,
-  type ConvertPausedData,
-} from './convert-paused.ts';
+  UnionError,
+  UnionIdentity,
+  type RegisteredPlatform,
+  type UnionPidRow,
+} from '../../union/index.ts';
+import { CONVERT_CACHE_TTL_SEC, MAX_CONVERT_CACHE_TTL_SEC, intSetting } from '../domain/rules.ts';
 import type { LinkOpenService } from './link-open.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import { createPddAuthorization } from './link-open-pdd-auth.ts';
@@ -78,6 +81,7 @@ import {
   type WiredConversion,
   type WiredLinkOpenOptions,
 } from './link-open-wiring.ts';
+import { taobaoPromotionOf } from './taobao-promotion.ts';
 import { AuthConfigError, createUnionAuthReads, type AuthClient } from './union-auth-reads.ts';
 import {
   AUTH_STATE_TTL_MS,
@@ -106,7 +110,6 @@ type PidScene = Parameters<WiredLinkOpenOptions['pids']['getActivePid']>[0]['pid
 type Step = LinkOpenJump['primary'];
 
 const PLATFORM = 'taobao';
-const SWITCH = 'convert.enabled.taobao';
 /** The clients a Taobao authorization is issued for; a transaction's pre-reads cover them all. */
 export const AUTH_CLIENTS: readonly AuthClient[] = ['ios', 'android', 'harmony'];
 /** contracts BaichuanTaoke.pid. */
@@ -116,15 +119,11 @@ const PID_MAX = 64;
 const RELATION_MAX = 32;
 const ITEM_MAX = 64;
 const URL_MAX = 2048;
+/** How long the openByCode answer of a conversion that failed is kept: the next click converts. */
+const FAILED_CONVERSION_TTL_MS = 60_000;
 
-function paused(
-  message: string,
-  data?: ConvertPausedData,
-): Error & { readonly code: 50301; readonly data?: ConvertPausedData } {
-  return Object.assign(new Error(message), {
-    code: 50301 as const,
-    ...(data === undefined ? {} : { data }),
-  });
+function paused(message: string): Error & { readonly code: 50301 } {
+  return Object.assign(new Error(message), { code: 50301 as const });
 }
 
 /** What this open's authorization settled on, per owner stage result. */
@@ -202,12 +201,18 @@ export class TaobaoUnionIdentity extends UnionIdentity {
   }
 }
 
-/** The steps of our own Taobao promotion URL: openByUrl then the web page; h5 / web the page only. */
-function promotionSteps(client: LinkOpenConversionInput['client'], url: string): [Step, ...Step[]] {
+/**
+ * The steps of our own Taobao promotion URL (BR-ATTR-27 Taobao row): openByUrl then the web page;
+ * h5 / web the page only; iOS / Android without the Taobao app no page (CAP-TB-11 not verified).
+ */
+function promotionSteps(
+  { client, installed }: Pick<LinkOpenConversionInput, 'client' | 'installed'>,
+  url: string,
+): [Step, ...Step[]] {
   const h5: Step = { type: 'h5', value: url };
-  return client === 'h5' || client === 'web'
-    ? [h5]
-    : [{ type: 'sdk', value: url, sdk: { provider: 'baichuan', open_by: 'url', url } }, h5];
+  if (client === 'h5' || client === 'web') return [h5];
+  const sdk: Step = { type: 'sdk', value: url, sdk: { provider: 'baichuan', open_by: 'url', url } };
+  return installed === 'false' && client !== 'harmony' ? [sdk] : [sdk, h5];
 }
 
 /** A paused conversion (50301), as the open's and the shop entry's stages throw it. */
@@ -262,6 +267,12 @@ export async function taobaoActivePid(
   return row;
 }
 
+/** An active Taobao binding, as an open uses it. */
+interface ActiveRelation {
+  readonly relationId: string;
+  readonly bindingAccountId: string;
+}
+
 /**
  * The user's own active Taobao binding in this app; its relation_id within the contract, else
  * 50301 with a warning. Shared by the open (the snapshot user) and the shop entry (the caller).
@@ -271,7 +282,7 @@ export async function taobaoActiveRelation(
   logger: TaobaoWarn,
   appId: string,
   userId: string,
-): Promise<{ readonly relationId: string; readonly bindingAccountId: string }> {
+): Promise<ActiveRelation> {
   const row = await executor
     .selectFrom('union_bindings')
     .select(['relation_id', 'union_account_id'])
@@ -289,6 +300,38 @@ export async function taobaoActiveRelation(
     throw paused('linking: active binding without a usable relation_id');
   }
   return { relationId: relation, bindingAccountId: row.union_account_id };
+}
+
+/**
+ * The sharer's active binding while it is still the one a share link was made with: the relation_id
+ * its snapshot holds, under the union account of the slot it holds. Either missing → null. The open
+ * uses what this one read returns, so a rebinding right after it never lends the share another
+ * identity.
+ */
+async function sharedBinding(
+  executor: Kysely<DB>,
+  appId: string,
+  snapshot: LinkOpenOwnerResult['identitySnapshot'],
+): Promise<ActiveRelation | null> {
+  const { user_id: userId, pid, relation_id: relationId } = snapshot;
+  if (userId === null || pid === null || !relationId) return null;
+  const row = await executor
+    .selectFrom('union_bindings as b')
+    .innerJoin('union_pids as p', (join) =>
+      join
+        .onRef('p.app_id', '=', 'b.app_id')
+        .onRef('p.platform', '=', 'b.platform')
+        .onRef('p.union_account_id', '=', 'b.union_account_id'),
+    )
+    .select('b.union_account_id')
+    .where('b.app_id', '=', appId)
+    .where('b.user_id', '=', userId)
+    .where('b.platform', '=', PLATFORM)
+    .where('b.status', '=', 'active')
+    .where('b.relation_id', '=', relationId)
+    .where('p.pid', '=', pid)
+    .executeTakeFirst();
+  return row === undefined ? null : { relationId, bindingAccountId: row.union_account_id };
 }
 
 /** What issuing a Taobao authorization state reads. */
@@ -427,7 +470,7 @@ function createTaobaoConversion(
   options: TaobaoConversionOptions,
   admission: WiredConversion['admission'],
 ) {
-  const { clock, logger, authApps, appEnv } = options;
+  const { clock, logger, authApps, appEnv, registry } = options;
   // Inside the open's transaction these answer only from the pre-reads (link-open-reads.ts).
   const config = openScopedConfig(options.config);
   const pids = openScopedPids(options.pids);
@@ -441,9 +484,6 @@ function createTaobaoConversion(
     }
     await Promise.allSettled([
       prepareAccountSlots(options.db, pids, { appId, platform: PLATFORM, scenes }),
-      config.configValue(appId, SWITCH),
-      // B1-06zl: the off reason a switched-off admit answers with.
-      config.configValue(appId, convertOffReasonKey(PLATFORM)),
       config.configValue(appId, CONVERT_CACHE_TTL_SEC),
       ...AUTH_CLIENTS.map((client) =>
         config.configValue(appId, `union.taobao.auth_methods.${client}`),
@@ -459,13 +499,7 @@ function createTaobaoConversion(
     ]);
   }
 
-  async function admit(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']) {
-    if (!(await convertEnabled(config, owner.link.app_id, PLATFORM))) {
-      throw paused(
-        'linking: taobao conversion switched off',
-        await convertPausedData(config, owner.link.app_id, PLATFORM),
-      );
-    }
+  function admit(client: LinkOpenConversionInput['client']): void {
     if (!admission.possible(PLATFORM, client)) {
       // TODO(规划/11 §4.5): 淘宝打开路径的生产放行 — blocked on CAP-TB-11 实测。
       throw paused('linking: no verified taobao jump path for this client');
@@ -517,18 +551,22 @@ function createTaobaoConversion(
       throw new Error('linking: an own taobao open without a snapshot user');
     }
 
+    // BR-ATTR-05 细则「别人的分享 link 不可用」: the sharer's status is never disclosed.
+    const shared =
+      sharedByOther && status === 'active' ? await sharedBinding(executor, appId, snapshot) : null;
+    if (sharedByOther && shared === null) {
+      return { kind: 'refused', code: 30102, data: { reason: 'sharer_auth_invalid' } };
+    }
     if (status === 'active') {
       // no_rebate carries no user parameter, so it needs no relation_id.
-      const relation = noRebate ? null : await activeRelation(executor, appId, subject);
+      const relation = noRebate
+        ? null
+        : (shared ?? (await activeRelation(executor, appId, subject)));
       authorized.set(
         owner,
         relation === null ? await unattributed() : { ...relation, slot: await slotOf() },
       );
       return { kind: 'allowed' };
-    }
-    // BR-ATTR-05 细则「别人的分享 link 不可用」: the sharer's status is never disclosed.
-    if (sharedByOther) {
-      return { kind: 'refused', code: 30102, data: { reason: 'sharer_auth_invalid' } };
     }
     if (status === 'blocked') {
       // BR-ID-18: an explicit no_rebate purchase goes out; the reason is the server's.
@@ -594,9 +632,9 @@ function createTaobaoConversion(
   /**
    * B1-06zt: the pid of the instruction answered (`jump`, a cached one included), or without one of
    * the instruction this open builds now (link-open-requote.ts LinkOpenSlotReport). openByCode
-   * carries its pid; our promotion link was converted with the pid the link's snapshot holds, and
-   * so was any promotion link cached under that snapshot's key. null: no slot of the binding's
-   * account to pair its relation_id with.
+   * carries its pid; the link's own promotion link was converted with the pid its snapshot holds,
+   * one converted at the click with the slot this open settled on (the cache tag names that slot).
+   * null: no slot of the binding's account to pair its relation_id with.
    */
   function slotPid(
     owner: LinkOpenOwnerResult,
@@ -605,10 +643,59 @@ function createTaobaoConversion(
   ): string | null | undefined {
     const decided = authorized.get(owner);
     if (decided === undefined) return undefined;
-    const snapshotPid = owner.identitySnapshot.pid;
-    if (jump !== undefined) return jump.primary.sdk?.taoke?.pid ?? snapshotPid;
-    if (ownPromo(owner, noRebate, clock.now().getTime()) !== null) return snapshotPid;
+    const coded = jump?.primary.sdk?.taoke?.pid;
+    if (coded !== undefined) return coded;
+    const own = ownPromo(owner, noRebate, clock.now().getTime());
+    if (own !== null && (jump === undefined || jump.primary.value === own)) {
+      return owner.identitySnapshot.pid;
+    }
     return taokeOf(decided, noRebate)?.pid ?? null;
+  }
+
+  /**
+   * Our promotion link of this click, converted now with the slot and relation_id this open settled
+   * on; null when the conversion fails or answers no usable link (one adapter call: governance owns
+   * retries and circuits).
+   */
+  async function clickPromo(
+    input: LinkOpenConversionInput,
+    itemId: string,
+    taoke: { readonly pid: string; readonly relation_id: string },
+    userId: string,
+  ): Promise<string | null> {
+    const appId = input.owner.link.app_id;
+    try {
+      const result = await registry.get(PLATFORM).convert(
+        { item: { platform: PLATFORM, item_id: itemId }, idempotencyKey: input.idempotencyKey },
+        new TaobaoUnionIdentity({
+          appId,
+          userId,
+          promotionSlot: taoke.pid,
+          relationId: taoke.relation_id,
+        }),
+        { appId, requestId: input.traceId, purpose: 'online' },
+      );
+      const url = taobaoPromotionOf(result)?.promoUrl ?? null;
+      if (url === null) {
+        logger.warn(
+          { event: 'linking.open.no_promotion_link', app_id: appId, platform: PLATFORM },
+          'linking: taobao conversion answered no promotion link',
+        );
+      }
+      return url;
+    } catch (error) {
+      logger.warn(
+        {
+          event: 'linking.open.taobao_convert_failed',
+          app_id: appId,
+          platform: PLATFORM,
+          error_name: error instanceof Error ? error.name : typeof error,
+          ...(error instanceof UnionError ? { reason: error.code } : {}),
+        },
+        'linking: taobao conversion failed; answering openByCode',
+      );
+      return null;
+    }
   }
 
   async function convert(input: LinkOpenConversionInput): Promise<LinkOpenJump> {
@@ -624,11 +711,8 @@ function createTaobaoConversion(
     if (promo !== null) {
       // The plan never outlives the promotion link's W_link.
       if (link.expire_at.getTime() < expireAt.getTime()) expireAt.setTime(link.expire_at.getTime());
-      steps = promotionSteps(client, promo);
+      steps = promotionSteps(input, promo);
     } else {
-      if (client === 'h5' || client === 'web') {
-        throw paused('linking: no taobao path for this client without our promotion link');
-      }
       const itemId = link.raw_item_id;
       if (itemId === null || itemId === '' || itemId.length > ITEM_MAX) {
         throw new Error('linking: link has no taobao item id for the instruction');
@@ -649,19 +733,36 @@ function createTaobaoConversion(
         );
         throw paused('linking: active promotion slot of another union account');
       }
-      steps = [
-        {
-          type: 'sdk',
-          value: itemId,
-          sdk: {
-            provider: 'baichuan',
-            open_by: 'code',
-            page: 'detail',
-            item_id: itemId,
-            taoke,
+      const { pid, relation_id: relationId } = taoke;
+      // No user to attribute to: an explicit no-rebate purchase, which converts nothing.
+      const attributed = relationId !== undefined && snapshot.user_id !== null;
+      const url = attributed
+        ? await clickPromo(input, itemId, { pid, relation_id: relationId }, snapshot.user_id)
+        : null;
+      if (url !== null) {
+        steps = promotionSteps(input, url);
+      } else {
+        if (client === 'h5' || client === 'web') {
+          throw paused('linking: no taobao path for this client without our promotion link');
+        }
+        if (attributed) {
+          const retryAt = nowMs + FAILED_CONVERSION_TTL_MS;
+          if (retryAt < expireAt.getTime()) expireAt.setTime(retryAt);
+        }
+        steps = [
+          {
+            type: 'sdk',
+            value: itemId,
+            sdk: {
+              provider: 'baichuan',
+              open_by: 'code',
+              page: 'detail',
+              item_id: itemId,
+              taoke,
+            },
           },
-        },
-      ];
+        ];
+      }
     }
     const [primary, ...fallbacks] = steps as [Step, ...Step[]];
     const jump: LinkOpenJump = { primary, fallbacks, expire_at: expireAt.toISOString() };
@@ -746,7 +847,8 @@ export function composeTaobaoConversion(
       ]);
     },
     async admit(owner, client) {
-      await (isTaobao(owner) ? taobao.admit(owner, client) : jdPdd.admit?.(owner, client));
+      if (isTaobao(owner)) taobao.admit(client);
+      else await jdPdd.admit?.(owner, client);
     },
     authorize: (input) => (isTaobao(input.owner) ? taobao.authorize(input) : pdd.authorize(input)),
     cacheTag: (owner, noRebate) =>
@@ -767,7 +869,7 @@ export function composeTaobaoConversion(
       const expireAt = at.toISOString();
       let jump: LinkOpenJump;
       if (platform === PLATFORM) {
-        const [primary, ...fallbacks] = promotionSteps(client, url);
+        const [primary, ...fallbacks] = promotionSteps({ client, installed }, url);
         jump = { primary, fallbacks, expire_at: expireAt };
       } else {
         const { apps } = environment;

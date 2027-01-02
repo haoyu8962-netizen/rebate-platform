@@ -144,7 +144,7 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
   // B2-11dz: + the four payout.auto_enable_check.* keys; B1-28g: + rank.cache_ttl_seconds;
   // B1-05l: + search.hot_words and search.keyword_routes; B1-15zd: + the seven retention.* keys;
   // B2-08cz: + the three tax.SERVICE_FEE.* keys; B1-05s: + feed.fallback_pool_id and pool.*;
-  // B1-02zs: + withdraw.dormant_reverify_days; B1-06ze: + the three Taobao promotion link keys;
+  // B1-02zs: + withdraw.dormant_reverify_days; BR-PROD-10: the three PROMO_LINK keys are gone;
   // B1-04zq: + the four order_sync.rescan.* keys; B2-04zo: + ledger.advance_alert_fen;
   // B1-28q: + feedback.enabled and feedback.daily_limit_per_device; B2-12e: + ledger.bad_debt_days
   // and ledger.bad_debt_min_fen; B1-05zi: + the three shop.entry.source.* keys; B1-08zi: +
@@ -169,7 +169,6 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
     ...TAX,
     ...POOL,
     ...REVERIFY,
-    ...PROMO_LINK,
     ...ORDER_RESCAN,
     ...ADVANCE_ALERT,
     ...QUOTE,
@@ -205,6 +204,9 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
   const tailKeys = [...tail.map((entry) => entry.key), ...calendarKeys];
   expect(items).toHaveLength(expectedNow().length + tailKeys.length);
   expect(items.slice(-tailKeys.length).map((item) => item.key)).toStrictEqual(tailKeys);
+  // BR-PROD-10: the Taobao share and prefetch settings are no longer listed.
+  const listedKeys = items.map((item) => item.key);
+  for (const entry of PROMO_LINK) expect(listedKeys).not.toContain(entry.key);
 });
 
 it('[AC-F1-10e#11] 列表与单项给出写过的当前值、version、作者快照与时间；种子行照常列出', async () => {

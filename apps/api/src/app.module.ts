@@ -55,8 +55,6 @@ import {
   CampaignWorkerModule,
   CatalogWorkerModule,
   GovernedUnion,
-  POOL_EXTRA_JOBS,
-  type PoolExtraJobs,
   PRODUCT_CACHE_NAMESPACE,
   createCampaignOf,
   createShopOf,
@@ -359,11 +357,7 @@ import {
   createUnionAuthReads,
   type UnionAuthReads,
   createUnavailableAttrCodeReader,
-  PROMO_PREFETCH_JOB,
   createLinkRegistration,
-  createPromoPrefetch,
-  createPromoPrefetchHandler,
-  createPromoPrefetchLimiter,
   createSourceLinkReader,
   inOpenReads,
   loadLinkOpenApps,
@@ -456,7 +450,6 @@ import {
   FIELD_CRYPTO,
   EVENT_BUS,
   PlatformModule,
-  JOB_QUEUE,
   REDIS,
   ROOT_LOGGER,
   SENSITIVE_KEYS,
@@ -469,7 +462,6 @@ import {
   type FieldCrypto,
   type EventBus,
   type IdempotencyPostMissCheck,
-  type JobQueue,
   type PlatformOptions,
   type QuotaLimiter,
   type RedisHandle,
@@ -2428,43 +2420,6 @@ function orderSyncWorker(
 }
 
 /**
- * B1-06zd (D10-510): the promotion link prefetch job on queue pool-refresh, whose one handler is
- * catalog's. Governed apart from the refresh's adapters: the quota bucket is shared, the breaker
- * is not, so a failing convert does not open the circuit on the refresh's reads.
- */
-function promoPrefetchJobs(source: UnionQuotaSource): Provider {
-  return {
-    provide: POOL_EXTRA_JOBS,
-    inject: [
-      UNION_REGISTRY,
-      UNION_ENDPOINTS,
-      CLOCK,
-      ROOT_LOGGER,
-      { token: DB, optional: true },
-      { token: REDIS, optional: true },
-    ],
-    useFactory: (
-      registry: UnionRegistry,
-      endpoints: readonly UnionEndpoint[],
-      clock: Clock,
-      logger: RootLogger,
-      db?: Kysely<Database>,
-      redis?: RedisHandle,
-    ): PoolExtraJobs => {
-      if (db === undefined) return new Map();
-      const governed = governedUnion(registry, endpoints, { clock, logger, redis }, source);
-      const handler = createPromoPrefetchHandler({
-        db,
-        clock,
-        logger,
-        registry: { get: (platform) => governed.adapter(platform) },
-      });
-      return new Map([[PROMO_PREFETCH_JOB, handler]]);
-    },
-  };
-}
-
-/**
  * B1-08zc: orders' platform-restore port (BR-FUND-22) — ledger's registerReconDiffOnce on the
  * caller's transaction (the order's lock transaction) with the worker's CLOCK; recon_diffs stays
  * ledger's table (04: registered through ledger's command). The input (type platform_restore,
@@ -3313,9 +3268,8 @@ function catalogWorkerPorts(union: DynamicModule, source: UnionQuotaSource): Dyn
           redis?: RedisHandle,
         ): GovernedUnion => governedUnion(registry, endpoints, { clock, logger, redis }, source),
       },
-      promoPrefetchJobs(source),
     ],
-    exports: [GovernedUnion, POOL_EXTRA_JOBS],
+    exports: [GovernedUnion],
   };
 }
 
@@ -3688,7 +3642,6 @@ function agentStreamPorts(union: DynamicModule, source: UnionQuotaSource): Dynam
           { token: FIELD_CRYPTO, optional: true },
           { token: DB, optional: true },
           { token: REDIS, optional: true },
-          { token: JOB_QUEUE, optional: true },
         ],
         useFactory: (
           appConfig: AppConfig,
@@ -3699,7 +3652,6 @@ function agentStreamPorts(union: DynamicModule, source: UnionQuotaSource): Dynam
           crypto?: FieldCrypto,
           db?: Kysely<Database>,
           redis?: RedisHandle,
-          queue?: JobQueue,
         ): AgentStreamProvidedPorts | null => {
           if (db === undefined) return null;
           if (crypto === undefined && appConfig.appEnv !== 'local' && appConfig.appEnv !== 'test') {
@@ -3737,19 +3689,6 @@ function agentStreamPorts(union: DynamicModule, source: UnionQuotaSource): Dynam
             }),
           });
           const pids = { getActivePid: pidService.getActivePid.bind(pidService) };
-          // B1-06zd: get_rebate_quote's detail links (ref.source detail) offer their prefetch.
-          const promoPrefetch =
-            queue === undefined
-              ? undefined
-              : createPromoPrefetch({
-                  db,
-                  clock,
-                  config,
-                  pids,
-                  queue,
-                  limiter: createPromoPrefetchLimiter(redis),
-                  logger,
-                });
           const sourceLinks = createSourceLinkReader(db);
           const search = createUnionSearchUpstream({
             union,
@@ -3862,7 +3801,6 @@ function agentStreamPorts(union: DynamicModule, source: UnionQuotaSource): Dynam
                 pids,
                 context: registration,
                 logger,
-                ...(promoPrefetch === undefined ? {} : { promoPrefetch }),
               });
               const entry = createCatalogCardEntry({
                 clock,
@@ -4314,7 +4252,7 @@ export function workerPushSendCore(config: AppConfig): (clock: Clock) => PushSen
  * The linking module (card-time link registration, B1-06c) loads on `api` beside catalog; its
  * configuration port is content's reader too, assembled here so linking never imports content.
  * The parsing module (parse_input core, B1-07a) loads on `api` as well; its configuration port
- * (parse.tpwd.enabled, product_key.jd.mode) is content's reader, so parsing never imports content.
+ * (product_key.jd.mode) is content's reader, so parsing never imports content.
  * On `api`, catalogPorts makes the governed union adapters, linking's registrar and the demo
  * quoter global, for catalog's GET /v1/products/search (B1-05j) and parsing's POST
  * /v1/inputs/parse (B1-07b), which registers its links through parsingPorts in the request's scene.

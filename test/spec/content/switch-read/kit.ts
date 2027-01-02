@@ -30,7 +30,7 @@
 //     verbatim.
 //   - B1-05zj (D10-736): the five 04 §10.2 rows of 2026-11-05 (shop.entry / detail.sales /
 //     detail.shop_scores / detail.coupon_end .enabled.<platform>, detail.jd_plus_note.enabled)
-//     join EXPECTED in table order after search.enabled.<platform>, so watch.enabled.<platform>
+//     open EXPECTED in table order, so watch.enabled.<platform>
 //     stays EXPECTED's last row and the INVITE_SW pair stays last in the registry. feedback.enabled
 //     stays a config item (FU-FEEDBACK-SWITCH-TABLE) and is not listed here.
 //   - B1-22y (D10-1314): agent.degraded.route_intents (BR-AI-14 细则「无模型降级」, default on)
@@ -102,17 +102,6 @@ function entry(
 
 /** Every row of 规划/04 §10.2, in table order. */
 export const EXPECTED: readonly ExpectedSwitch[] = [
-  entry('convert.enabled.<platform>', 'convert.enabled.taobao', BOOL, false, ALL, {
-    defaultOverrides: { taobao: true, jd: true, pdd: true },
-  }),
-  entry(
-    'convert.off_reason.<platform>',
-    'convert.off_reason.pdd',
-    { kind: 'enum', values: ['not_launched', 'maintenance'] },
-    'not_launched',
-    ALL,
-  ),
-  entry('search.enabled.<platform>', 'search.enabled.jd', BOOL, null, ALL),
   // B1-05zj (D10-664 S-09, D10-736): 04 §10.2 rows added 2026-11-05 (商品详情 v3), in table
   // order; defaults per BR-PRICE-21 细则「进店」, BR-TEXT-13 细则「虚拟数据」, BR-PRICE-04 细则
   // 「商品详情的券标签」 (off) and BR-CALC-17 细则 (on); switch.all only (§11.2).
@@ -127,7 +116,6 @@ export const EXPECTED: readonly ExpectedSwitch[] = [
   ),
   entry('detail.coupon_end.enabled.<platform>', 'detail.coupon_end.enabled.jd', BOOL, false, ALL),
   entry('detail.jd_plus_note.enabled', 'detail.jd_plus_note.enabled', BOOL, true, ALL),
-  entry('parse.tpwd.enabled', 'parse.tpwd.enabled', BOOL, true, ALL),
   entry('pdd.direct_convert.enabled', 'pdd.direct_convert.enabled', BOOL, false, ALL),
   entry('agent.enabled', 'agent.enabled', BOOL, true, ALL),
   entry('agent.whitelist_only', 'agent.whitelist_only', BOOL, true, ALL, { adminEditable: false }),
@@ -201,15 +189,20 @@ export const NOT_SWITCHES: readonly (readonly [string, string])[] = [
   ['payout.proven_success_writeoff.enabled', 'payout. prefix only'],
   ['agent.page_guide.routes', 'agent.page_guide config item'],
   ['external_hosts', 'config item'],
-  ['search.enabled', 'pattern without its platform segment'],
-  ['convert.enabled', 'pattern without its platform segment'],
-  ['convert.enabled.taobao.x', 'one segment too many'],
-  ['convert.enabled.', 'empty placeholder segment'],
-  ['convert.enabled.Taobao', 'uppercase placeholder'],
-  ['convert.enabled.tao-bao', 'hyphen in placeholder'],
-  ['convert.enabled.tao bao', 'space in placeholder'],
-  ['convert.enabled.<platform>', 'the pattern text itself'],
-  ['convert.enabled.*', 'wildcard text'],
+  ['credit.enabled', 'pattern without its platform segment'],
+  ['watch.enabled', 'pattern without its platform segment'],
+  ['watch.enabled.taobao.x', 'one segment too many'],
+  ['watch.enabled.', 'empty placeholder segment'],
+  ['watch.enabled.Taobao', 'uppercase placeholder'],
+  ['watch.enabled.tao-bao', 'hyphen in placeholder'],
+  ['watch.enabled.tao bao', 'space in placeholder'],
+  ['watch.enabled.<platform>', 'the pattern text itself'],
+  ['watch.enabled.*', 'wildcard text'],
+  // F1-10kg (BR-PROD-10): converting, searching and parsing have no switch.
+  ['convert.enabled.taobao', 'removed: converting is always on'],
+  ['convert.off_reason.pdd', 'removed with convert.enabled'],
+  ['search.enabled.jd', 'removed: searching is always on'],
+  ['parse.tpwd.enabled', 'removed: password parsing is always on'],
   ['agent.tools.enabled', 'tool name segment missing'],
   ['agent.tools.a.b.enabled', 'two segments for one placeholder'],
   ['agent.tools.get_my_earnings', 'trailing literal segment missing'],
@@ -219,13 +212,13 @@ export const NOT_SWITCHES: readonly (readonly [string, string])[] = [
   [' withdraw.enabled', 'leading space'],
   ['xwithdraw.enabled', 'longer first segment'],
   ['Withdraw.enabled', 'case differs'],
-  ['parseXtpwdXenabled', 'dots are literal, not any character'],
-  ['parse.tpwd.enabledx', 'longer last segment'],
+  ['detailXjd_plus_noteXenabled', 'dots are literal, not any character'],
+  ['detail.jd_plus_note.enabledx', 'longer last segment'],
   ['payout.channel_enabled', 'pattern without its channel segment'],
   ['payout.channel', 'prefix of a pattern'],
   ['pay.channel_enabled.', 'empty pay_channel segment'],
   ['growth.invite_bind', 'prefix of a key'],
-  ['convert.enabled.taobao\n', 'trailing newline'],
+  ['watch.enabled.taobao\n', 'trailing newline'],
   ['', 'empty key'],
   ['config.invite.backfill_hours', 'BR-INV-21 config item, not a switch'],
   ['invite.fail_limit_per_day', 'BR-INV-21 config item, not a switch'],

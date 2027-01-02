@@ -100,8 +100,6 @@ export const configItemNames: Readonly<Record<string, string>> = {
   'feed.fallback_pool_id': '信息流备用商品池',
   'pool.max_age_sec': '商品池价格有效期',
   'pool.refresh_interval_sec': '商品池价格刷新间隔',
-  'convert.taobao_prefetch.enabled': '淘宝推广链接预取',
-  'convert.taobao_prefetch.rate_per_min': '淘宝推广链接预取频率上限',
   'favorites.max_per_user': '每人收藏上限',
   'feedback.enabled': '商品反馈',
   'feedback.daily_limit_per_device': '每台设备每日商品反馈上限',

@@ -106,11 +106,14 @@ function tamper(result: HandlerResult, patch: Record<string, unknown>, msg?: str
   } as HandlerResult;
 }
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(cases)(
   '[AC-B1-06zg#41] $label：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格',
-  async ({ code, status, arrange }) => {
+  async ({ label, code, status, arrange }) => {
     const f = await setup(database());
     await arrange(f);
+    // 这一行留下的关闭行已不起作用；50301 改由真实原因给出：所用账号没有 active self_buy 推广位。
+    if (label === '50301 转链开关关') f.getActivePid.mockResolvedValue(null);
     const result = await compose(f)();
     await refusal(result, f, code, status);
     if (code !== 30101 && code !== 30102) await noAuthState(result, f);

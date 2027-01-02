@@ -8,13 +8,7 @@ import type { UnnumberedCard } from '../../stream/run/index.ts';
 import type { ToolCallContext, ToolHandler } from '../registry/index.ts';
 import type { AgentProductCard } from './card.ts';
 import type { SearchProductsDeps } from './types.ts';
-import {
-  runSearch,
-  enabledPlatforms,
-  upstreamKeyword,
-  type Platform,
-  type SearchRequest,
-} from './pipeline.ts';
+import { runSearch, upstreamKeyword, type Platform, type SearchRequest } from './pipeline.ts';
 import {
   defaultPageSize,
   maxExcludeKeywordLength,
@@ -337,17 +331,15 @@ function callContext(ctx: ToolContext): ToolCallContext {
 }
 
 /**
- * B3-05c's keyword fallback: same switches, filters and deferred registration as search_products,
- * relevance only, no price condition. Every planned platform gets one result (a platform switched
- * off since planning, unknown or failing is ok=false) for resolveDegradedOutcome.
+ * B3-05c's keyword fallback: same platforms, filters and deferred registration as search_products,
+ * relevance only, no price condition. Every planned platform gets one result (a platform
+ * unknown or failing is ok=false) for resolveDegradedOutcome.
  */
 export function createKeywordSearch(
   deps: SearchProductsDeps,
 ): Pick<OrchestratorTools, 'enabledSearchPlatforms' | 'searchKeyword'> {
   return {
-    async enabledSearchPlatforms(appId) {
-      return enabledPlatforms(deps, appId);
-    },
+    enabledSearchPlatforms: () => Promise.resolve(deps.platforms),
 
     async searchKeyword(plan, toolCtx) {
       const ctx = callContext(toolCtx);

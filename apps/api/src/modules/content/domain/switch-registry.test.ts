@@ -56,6 +56,21 @@ it('[AC-B1-05zj-unit#3] 五项各登记一次，都排在 growth.invite_reward �
   ]);
 });
 
+// BR-PROD-10: the core purchase features have no switch.
+it('[AC-F1-10kg] 转链、搜索、口令解析、淘宝分享与预取都不再是开关，也不出现在列表里', () => {
+  const removed = [
+    'convert.enabled.taobao',
+    'convert.off_reason.taobao',
+    'convert.taobao_prefetch.enabled',
+    'search.enabled.taobao',
+    'share.taobao_enabled',
+    'parse.tpwd.enabled',
+  ];
+  for (const key of removed) expect(switchSpecOf(key), key).toBeNull();
+  const listed = switchListKeys(removed);
+  for (const key of removed) expect(listed).not.toContain(key);
+});
+
 // B1-22y（Agent A10，D10-1314）: BR-AI-14 细则「无模型降级」开关 agent.degraded.route_intents（默认 on）.
 it('[AC-B1-22y-unit#1] agent.degraded.route_intents：默认 on，布尔、只认 switch.all、可改、非系统写，紧跟 agent.page_guide.enabled 登记一次', () => {
   expect(switchSpecOf('agent.degraded.route_intents')).toStrictEqual({
@@ -114,15 +129,15 @@ it('[AC-F1-10kd-UNIT#1] 每种占位符的展开名单：<platform> taobao/jd/pd
   for (const key of switchListKeys([])) expect(switchSpecOf(key), key).not.toBeNull();
 });
 
-it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项逐值一行（共 41 个），不出现工具开关', () => {
+it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项逐值一行（共 32 个），不出现工具开关', () => {
   const keys = switchListKeys([]);
   const expanded = keys.filter((key) => switchSpecOf(key)?.pattern.includes('<'));
-  expect(expanded).toHaveLength(41);
+  expect(expanded).toHaveLength(32);
   expect(keys.filter((key) => key.startsWith('agent.tools.'))).toStrictEqual([]);
-  expect(keys.slice(0, 3)).toStrictEqual([
-    'convert.enabled.jd',
-    'convert.enabled.pdd',
-    'convert.enabled.taobao',
+  expect(keys.filter((key) => key.startsWith('credit.enabled.'))).toStrictEqual([
+    'credit.enabled.jd',
+    'credit.enabled.pdd',
+    'credit.enabled.taobao',
   ]);
   expect(keys.filter((key) => key.startsWith('pay.channel_enabled.'))).toStrictEqual([
     'pay.channel_enabled.alipay',
@@ -142,21 +157,21 @@ it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项�
 
 it('[AC-F1-10kd-UNIT#3] 库里已有的键去重并与名单键一起按键名排序，名单外的具体键与工具键照旧列出，非开关键不列', () => {
   const keys = switchListKeys([
-    'convert.enabled.pdd',
-    'convert.enabled.meituan',
-    'convert.enabled.pdd',
+    'credit.enabled.pdd',
+    'credit.enabled.meituan',
+    'credit.enabled.pdd',
     'payout.channel_enabled.zz_probe',
     'agent.tools.get_my_earnings.enabled',
     'config.invite.backfill_hours',
-    'convert.enabled.Taobao',
+    'credit.enabled.Taobao',
     'union.auth_alert_phones',
   ]);
   expect(new Set(keys).size).toBe(keys.length);
-  expect(keys.filter((key) => key.startsWith('convert.enabled.'))).toStrictEqual([
-    'convert.enabled.jd',
-    'convert.enabled.meituan',
-    'convert.enabled.pdd',
-    'convert.enabled.taobao',
+  expect(keys.filter((key) => key.startsWith('credit.enabled.'))).toStrictEqual([
+    'credit.enabled.jd',
+    'credit.enabled.meituan',
+    'credit.enabled.pdd',
+    'credit.enabled.taobao',
   ]);
   const payout = keys.filter((key) => key.startsWith('payout.channel_enabled.'));
   expect(payout).toStrictEqual([
@@ -172,13 +187,13 @@ it('[AC-F1-10kd-UNIT#3] 库里已有的键去重并与名单键一起按键名�
   ]);
   for (const foreign of [
     'config.invite.backfill_hours',
-    'convert.enabled.Taobao',
+    'credit.enabled.Taobao',
     'union.auth_alert_phones',
   ])
     expect(keys).not.toContain(foreign);
 });
 
-it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认只有打款渠道三项与转链开关的淘宝、京东、拼多多（B1-06zz）', () => {
+it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认只有打款渠道三项', () => {
   for (const spec of switchRegistry()) {
     if (spec.pattern === 'payout.channel_enabled.<channel>')
       expect({ ...spec.defaultOverrides }).toStrictEqual({
@@ -186,8 +201,6 @@ it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认只有�
         bank_card: false,
         wechat: false,
       });
-    else if (spec.pattern === 'convert.enabled.<platform>')
-      expect({ ...spec.defaultOverrides }).toStrictEqual({ taobao: true, jd: true, pdd: true });
     else expect({ ...spec.defaultOverrides }, spec.pattern).toStrictEqual({});
   }
 });

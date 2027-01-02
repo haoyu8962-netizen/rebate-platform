@@ -227,7 +227,6 @@ it('[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天�
     ...TAX_KEYS,
     ...POOL_KEYS,
     ...REVERIFY_KEYS,
-    ...PROMO_LINK_KEYS,
     ...ORDER_RESCAN_KEYS,
     ...ADVANCE_ALERT_KEYS,
     ...QUOTE_KEYS,
@@ -274,6 +273,11 @@ it('[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天�
   );
   expect(registry.at(end - 2)?.key).toBe(WINDOW);
   expect(registry.at(end - 1)?.key).toBe(KEY);
+  // BR-PROD-10: the Taobao share and prefetch settings are no longer registered anywhere.
+  for (const key of PROMO_LINK_KEYS) {
+    expect(registry.map((entry) => entry.key)).not.toContain(key);
+    expect(configItemSpecOf(key), key).toBeNull();
+  }
 });
 
 it.each([1, 2, 30, 3649, 3650])('[AC-F1-02zx#3] 资格天数接受整数 %s', (value) => {

@@ -331,14 +331,30 @@ it.each(refusals)(
   },
 );
 
-it('[AC-B1-05q#32] 口令解析开关关闭 → 30132，不问联盟', async () => {
+it('[AC-B1-05q#32] 库里留下 parse.tpwd.enabled=false 仍照常解析口令并入池（BR-PROD-10）', async () => {
   const f = await setup(h);
   const pool = await seedPool(h, f);
   await setConfig(h, f, 'parse.tpwd.enabled', false);
+  const stable = stableId();
+  const item = product(f, stable);
+  stubProduct(item);
   const before = await snapshot(h, f.appId);
-  await rejected(await addLink(f, pool, '￥AbCdEf12￥'), 30132);
-  expect(union.resolveLink).not.toHaveBeenCalled();
-  expect(await snapshot(h, f.appId)).toEqual(before);
+  const added = await success(await addLink(f, pool, '￥AbCdEf12￥'));
+  expect(added).toMatchObject({
+    product_key: `tb:${stable}`,
+    platform: 'taobao',
+    title: item.title,
+    final_price_fen: 2990,
+    status: 'online',
+  });
+  expect(union.resolveLink).toHaveBeenCalledTimes(1);
+  expect(union.resolveLink.mock.calls[0]?.[0]).toBe('￥AbCdEf12￥');
+  expect(await itemRow(h, f, pool, `tb:${stable}`)).toMatchObject({
+    app_id: f.appId,
+    raw_item_id: item.item_id,
+    status: 'online',
+  });
+  await audit(h, f, before, 'pool_item_add');
 });
 
 async function forgedRefs(f: Setup) {

@@ -2,7 +2,7 @@
 // agent.tool_status.*; the first existing key wins, and a key name is never shown to the user.
 //   platform given (validated single platform): <tool>.<phase>.<platform> → <tool>.<phase> →
 //     default.<phase>
-//   search_products without a platform (multi-platform search): the switched-on search platforms
+//   search_products without a platform (multi-platform search): the connected search platforms
 //     in fixed order; two or more → search_products.<phase>.multi with {platform_names} filled
 //     (falls back to the generic key while that key or a platform name is missing); exactly one →
 //     as if that platform were given; none → the generic key.
@@ -16,7 +16,7 @@ type Phase = 'start' | 'end' | 'failed';
 export interface ToolStatusTextsDeps {
   /** The copy for a key, or undefined when the key does not exist. */
   readonly text: (key: string) => string | undefined;
-  /** The platforms search_products actually queries for the app (its switches). */
+  /** The platforms search_products actually queries for the app. */
   readonly searchPlatforms: (appId: string) => Promise<readonly string[]>;
   /** The platform's display name, or undefined when none is known. */
   readonly platformName: (platform: string) => string | undefined;

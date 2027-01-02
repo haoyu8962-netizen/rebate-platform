@@ -29,7 +29,6 @@ import {
 import { pidSceneOf } from '../domain/rules.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
 import type { Caller } from '../ports.ts';
-import { pausedDataOf } from './convert-paused.ts';
 import type { LinkOpenInput } from './link-open.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import { openScopedAttrCodes, openScopedConfig, withOpenReads } from './link-open-reads.ts';
@@ -234,7 +233,7 @@ class ComposedActivityOpen extends ActivityOpenService {
             return result(input.traceId, 0, { jump });
           } catch (error) {
             if (error instanceof Refused) return result(input.traceId, error.code, error.data);
-            if (isTaobaoPaused(error)) return result(input.traceId, 50301, pausedDataOf(error));
+            if (isTaobaoPaused(error)) return result(input.traceId, 50301);
             throw error;
           }
         }),

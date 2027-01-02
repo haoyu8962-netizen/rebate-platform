@@ -206,14 +206,30 @@ it.each(['none', 'pending', 'retired', 'fallback', 'query'] as const)(
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['jd', 'pdd', 'taobao'] as const)(
   '[AC-B1-06e#7] BR-PROD-10：%s 关闭或淘宝尚未接入返回 50301',
   async (platform) => {
-    const f = conversionFixture();
-    f.settings.set(`convert.enabled.${platform}`, platform === 'taobao');
+    if (platform === 'taobao') {
+      const f = conversionFixture();
+      f.settings.set(`convert.enabled.${platform}`, true);
+      const service = createLinkOpenConversion(f.options);
+      await expect(service.convert(conversionInput(platform))).rejects.toMatchObject({
+        code: 50301,
+      });
+      expect(f.convert).not.toHaveBeenCalled();
+      return;
+    }
+    // 京东、拼多多：库里留下的关闭行不再读取，照常转链。
+    const f = conversionFixture(platform);
+    f.settings.set(`convert.enabled.${platform}`, false);
+    const input = await demoInput(f);
     const service = createLinkOpenConversion(f.options);
-    await expect(service.convert(conversionInput(platform))).rejects.toMatchObject({ code: 50301 });
-    expect(f.convert).not.toHaveBeenCalled();
+    const result = await service.convert(input);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    const converted = await f.convert.mock.results[0]!.value;
+    expect(converted.kind).toBe('url');
+    if (converted.kind === 'url') expect(JSON.stringify(result)).toContain(converted.url);
   },
 );
 

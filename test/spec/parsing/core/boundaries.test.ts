@@ -2,19 +2,18 @@ import { expect, it } from 'vitest';
 import { createParsing } from '../../../../apps/api/src/modules/parsing/index.ts';
 import { cards, CTX, fixture, item, observed, TPWD, URL_A, URL_B, URL_C } from './kit.ts';
 
-it('[AC-B1-07a-DISABLED-LIMIT] 关闭口令解析仍按原文前三个候选截断', async () => {
+it('[AC-B1-07a-DISABLED-LIMIT] 库里留下 parse.tpwd.enabled=false 时口令照常解析，仍按原文前三个候选截断', async () => {
   const f = fixture();
   f.config.set('parse.tpwd.enabled', false);
   const result = await observed(() => f.run(`${TPWD} ${URL_A} ${URL_B} ${URL_C}`));
   expect(result).toMatchObject({
     outcome: 'returned',
     value: [
-      { kind: 'error', error_code: 30132 },
-      { kind: 'card', card: { product_key: 'tb:a' } },
-      { kind: 'card', card: { product_key: 'jd:i_b' } },
+      { kind: 'card', hit: { kind: 'tpwd', raw: TPWD }, card: { product_key: 'tb:a' } },
+      { kind: 'card', hit: { kind: 'url', raw: URL_B }, card: { product_key: 'jd:i_b' } },
     ],
   });
-  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([URL_A, URL_B]);
+  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([TPWD, URL_A, URL_B]);
   expect(f.register).toHaveBeenCalledTimes(2);
 });
 

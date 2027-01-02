@@ -34,10 +34,19 @@ const CONCRETE: readonly string[] = [
   'watch.enabled.jd',
 ];
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([...EXPECTED.map((row) => row.sample), ...CONCRETE])(
   '[AC-F1-10d#27] §9.2 #1 列表的登记信息：%s 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改',
   (key) => {
     const descriptor = killSwitchDescriptor(key);
+    if (/^(?:convert|search)\./.test(key)) {
+      // 已删的键：没有登记信息，改成什么值都以 key 拒绝。
+      expect(descriptor).toBeNull();
+      for (const value of [true, false, 'maintenance', 'not_launched', null]) {
+        expect(killSwitchChangeRefusal(key, value)).toBe('key');
+      }
+      return;
+    }
     expect(descriptor).not.toBeNull();
     const expected = staticFields(key);
     expect({

@@ -1,0 +1,827 @@
+id: F1-10kg
+repo: rebate-platform
+title: '核心功能不设开关：转链、搜索、淘宝口令解析、淘宝分享常开，淘宝改为点击时转链，删掉对应开关与后台预取'
+type: impl
+# 负责人 2027-01-01：「转链功能是最核心的功能 不能关闭 也不应该关闭 管理后台出现这种关闭的选择就是一个错误的设计……把相关代码 移除掉」（批准第 326 条；规划 docs/changes/20270101-核心功能不设开关.md）；旧测试按负责人 2027-01-01 看过的清单改 95 条、删 95 条（批准第 327 条）。
+# 删 7 个键：convert.enabled.<p>、convert.off_reason.<p>、search.enabled.<p>、parse.tpwd.enabled、share.taobao_enabled、convert.taobao_prefetch.enabled、convert.taobao_prefetch.rate_per_min；库里留下的旧行不再读取。
+# 淘宝打开：点击时用本次推广位与 relation_id 转链（BR-PRICE-12、BR-ATTR-27），成功 openByUrl，失败退回 openByCode 且只缓存 1 分钟；商品详情的后台预取整套删除。
+# 淘宝分享不再有开关挡着，打开旧分享时核对分享者有没有换绑（BR-ATTR-05 细则，负责人 2026-12-23 确认），对不上答 30102；分享网页与取口令的同一核对仍归 B1-06zr，要在登记淘宝分享推广位之前完成。
+# 明确没装淘宝的安卓、iOS 不下发网页一步（BR-ATTR-27 未安装列；网页下单能否归属待 CAP-TB-11 实测）。
+# 不在本单：进店、商品详情、提醒、入账、提现、打款等其余开关；「紧急开关」整页另开一单；生产的已验证跳转路径不变；不碰任何环境的配置行。
+# 严格档：新规则测试由看不到实现的 Codex 写，独立评审。
+refs: [BR-PROD-10, BR-PRICE-12, BR-PRICE-13, BR-PRICE-21, BR-ATTR-05, BR-ATTR-27]
+refs_hash:
+  BR-PROD-10: 6a19c9761b5a
+  BR-PRICE-12: 6aa98fc3ce46
+  BR-PRICE-13: c5024d0b8629
+  BR-PRICE-21: 60f5495ef99d
+  BR-ATTR-05: 0b12564eb05a
+  BR-ATTR-27: 2181b4d15b2d
+deps: [B1-06zz]
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/linking/**'
+  - 'apps/api/src/modules/content/domain/{client-config,client-config.test,config-registry,config-registry.test,kill-switch,switch-registry,switch-registry.test}.ts'
+  - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
+  - 'apps/api/src/modules/catalog/{catalog-worker.module,catalog-worker.module.test,detail,index,ports,search}.ts'
+  - 'apps/api/src/modules/catalog/http/public/search.controller.ts'
+  - 'apps/api/src/modules/catalog/worker/pool-refresh.ts'
+  - 'apps/api/src/modules/parsing/application/parsing.ts'
+  - 'apps/api/src/modules/parsing/ports.ts'
+  - 'apps/api/src/modules/agent/tools/search/{index,pipeline}.ts'
+  - 'apps/api/src/modules/agent/stream/mount/{production,tool-status}.ts'
+  - 'apps/api/src/modules/platform/resilience/index.ts'
+  - 'apps/api/src/modules/platform/validation/route-schemas.gen.ts'
+  - 'apps/admin/src/pages/config-center/model.test.ts'
+  - 'apps/admin/src/texts/config-center-names.ts'
+  - 'contracts/{error-codes,openapi}.yaml' # 只改说明文字
+  - 'contracts/enums/platform.yaml' # 只改说明文字
+  - 'packages/contracts-ts/src/{enums,error-codes,openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/platform/validation/signing-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'infra/drills/switches/**' # 整个删除
+test_paths:
+  - 'test/spec/linking/open-click-convert/**' # 新目录
+  - 'test/spec/content/no-core-switch/**' # 新目录
+  # 冻结用例的改删，原因见 protected_paths 与 modify_existing
+  - 'test/spec/content/convert-default-on/defaults.int.test.ts'
+  - 'test/spec/drills/switches/cli-and-record.test.ts'
+  - 'test/spec/drills/switches/fixture.ts'
+  - 'test/spec/drills/switches/http-contract.test.ts'
+  - 'test/spec/drills/switches/lifecycle.test.ts'
+  - 'test/spec/drills/switches/scope-and-target.test.ts'
+  - 'test/spec/linking/convert-default-on/convert.int.test.ts'
+  - 'test/spec/linking/convert-default-on/entries.int.test.ts'
+  - 'test/spec/linking/convert-default-on/independent.int.test.ts'
+  - 'test/spec/linking/convert-default-on/open.int.test.ts'
+  - 'test/spec/linking/convert-default-on/shares.int.test.ts'
+  - 'test/spec/linking/convert-default-on/switch-reader.ts'
+  - 'test/spec/linking/convert-off-reason/convert.int.test.ts'
+  - 'test/spec/linking/convert-off-reason/shares.int.test.ts'
+  - 'test/spec/linking/promo-url/agent-kit.ts'
+  - 'test/spec/linking/promo-url/agent.int.test.ts'
+  - 'test/spec/linking/promo-url/enqueue.int.test.ts'
+  - 'test/spec/linking/promo-url/job-kit.ts'
+  - 'test/spec/linking/promo-url/job.int.test.ts'
+  - 'test/spec/linking/promo-url/rules.test.ts'
+  - 'test/spec/linking/promo-url/worker-wiring.int.test.ts'
+  - 'test/spec/admin/step-up-tiers/none-config.int.test.ts'
+  - 'test/spec/agent/degraded-routing/search.test.ts'
+  - 'test/spec/agent/foreign-db-handoff/production.test.ts'
+  - 'test/spec/agent/stream-assembly/assembly.int.test.ts'
+  - 'test/spec/agent/stream-assembly/production-regressions.int.test.ts'
+  - 'test/spec/agent/stream-assembly/regression-kit.ts'
+  - 'test/spec/agent/tools-search-params/params.test.ts'
+  - 'test/spec/agent/tools-search/keyword.test.ts'
+  - 'test/spec/agent/tools-search/search.test.ts'
+  - 'test/spec/campaigns/activity-open/open.int.test.ts'
+  - 'test/spec/catalog/detail-reparse/contract.test.ts'
+  - 'test/spec/catalog/product-pool-admin/candidates.int.test.ts'
+  - 'test/spec/catalog/product-pool-admin/items-add.int.test.ts'
+  - 'test/spec/catalog/search-query-blockwords/search.test.ts'
+  - 'test/spec/catalog/search-route/http.test.ts'
+  - 'test/spec/catalog/search-union-rejected/http.test.ts'
+  - 'test/spec/catalog/search/availability.test.ts'
+  - 'test/spec/content/config-items/kit.ts'
+  - 'test/spec/content/config-items/read.int.test.ts'
+  - 'test/spec/content/config-items/registry.test.ts'
+  - 'test/spec/content/config-ops-items/registry.test.ts'
+  - 'test/spec/content/config-settle/registry.test.ts'
+  - 'test/spec/content/config-settle/writes.int.test.ts'
+  - 'test/spec/content/config/delivery.int.test.ts'
+  - 'test/spec/content/invite-reward-config/registry.test.ts'
+  - 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+  - 'test/spec/content/kill-switches-unset/list.int.test.ts'
+  - 'test/spec/content/kill-switches/cas.int.test.ts'
+  - 'test/spec/content/kill-switches/list.int.test.ts'
+  - 'test/spec/content/kill-switches/rules.test.ts'
+  - 'test/spec/content/kill-switches/update.int.test.ts'
+  - 'test/spec/content/switch-read/cache.test.ts'
+  - 'test/spec/content/switch-read/kit.ts'
+  - 'test/spec/content/switch-read/registry.test.ts'
+  - 'test/spec/linking/convert-off-reason/kit.ts'
+  - 'test/spec/linking/convert-off-reason/open.int.test.ts'
+  - 'test/spec/linking/convert-off-reason/shop-open.int.test.ts'
+  - 'test/spec/linking/convert/failures.int.test.ts'
+  - 'test/spec/linking/convert/product.int.test.ts'
+  - 'test/spec/linking/convert/url.int.test.ts'
+  - 'test/spec/linking/open-jdpdd/conversion.test.ts'
+  - 'test/spec/linking/open-jdpdd/open.int.test.ts'
+  - 'test/spec/linking/open-jdpdd/review-r1.int.test.ts'
+  - 'test/spec/linking/open-pdd-auth/failures.int.test.ts'
+  - 'test/spec/linking/open-taobao/kit.ts'
+  - 'test/spec/linking/open-taobao/open.int.test.ts'
+  - 'test/spec/linking/promo-url/kit.ts'
+  - 'test/spec/linking/promo-url/share-failures.int.test.ts'
+  - 'test/spec/linking/promo-url/share.int.test.ts'
+  - 'test/spec/linking/registration-account/controls.int.test.ts'
+  - 'test/spec/linking/registration-account/requests.ts'
+  - 'test/spec/linking/renewed-share-snapshot/controls.int.test.ts'
+  - 'test/spec/linking/renewed-share-snapshot/kit.ts'
+  - 'test/spec/linking/share-filing-and-connections/controls.int.test.ts'
+  - 'test/spec/linking/share-filing-and-connections/shop.ts'
+  - 'test/spec/linking/share-images/failures.int.test.ts'
+  - 'test/spec/linking/shares/taobao.int.test.ts'
+  - 'test/spec/linking/shop-open/order.int.test.ts'
+  - 'test/spec/linking/shop-open/refusal.int.test.ts'
+  - 'test/spec/linking/shop-open/reuse.int.test.ts'
+  - 'test/spec/parsing/core/boundaries.test.ts'
+  - 'test/spec/parsing/core/input.test.ts'
+  - 'test/spec/parsing/token/config.test.ts'
+  - 'test/spec/parsing/token/official-failures.test.ts'
+  - 'test/spec/parsing/token/port.test.ts'
+  - 'test/spec/platform/resilience-wiring/public-export.test.ts'
+  - 'test/spec/platform/resilience/kit.ts'
+  - 'test/spec/platform/resilience/registry.test.ts'
+  - 'test/spec/union/pids-by-account/taobao.int.test.ts'
+impl: claude
+tester: codex
+# 冻结用例的改删（负责人 2027-01-01 要求把相关代码移除）：先列整个删除的文件，再列改了的共用夹具，以及每条用例在旧代码上都会红的文件；其余改动逐条在 modify_existing。
+protected_paths:
+  - 'test/spec/content/convert-default-on/defaults.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/drills/switches/cli-and-record.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/fixture.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/http-contract.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/lifecycle.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/drills/switches/scope-and-target.test.ts' # 删除：演练工具（infra/drills/switches）能从接口看出效果的只有转链开关；键删掉后，清单里剩下的 agent.enabled、jev.enabled 都是「本地不可观测」，命令行一律拒绝，没有可演练的对象，连同工具一起删除（规划/05 QA-05 已同步）
+  - 'test/spec/linking/convert-default-on/convert.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/entries.int.test.ts' # 删除：测转链开关没配置时的默认值，键已删；其中「生产没有已验证路径时进店 50301」仍成立，已在 open-click-convert 重写
+  - 'test/spec/linking/convert-default-on/independent.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/open.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/shares.int.test.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-default-on/switch-reader.ts' # 删除：只测转链开关没配置时的默认值，键已删
+  - 'test/spec/linking/convert-off-reason/convert.int.test.ts' # 删除：只测关掉转链后返回的原因，键已删
+  - 'test/spec/linking/convert-off-reason/shares.int.test.ts' # 删除：只测关掉转链后返回的原因，键已删
+  - 'test/spec/linking/promo-url/agent-kit.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/agent.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/enqueue.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/job-kit.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/job.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/rules.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/linking/promo-url/worker-wiring.int.test.ts' # 删除：只测详情页后台预取推广链接，预取已由点击时转链取代
+  - 'test/spec/agent/stream-assembly/regression-kit.ts' # 修改：原来靠关掉京东、拼多多搜索只留淘宝，改为装配时只给淘宝
+  - 'test/spec/content/config-items/kit.ts' # 修改：已删的三个键从期望清单去掉，另留名单供用例断言它们不在列表里
+  - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 开关清单 35 个减为 26 个，示例键换成仍在的键
+  - 'test/spec/content/switch-read/kit.ts' # 修改：开关清单去掉被删的键，并加入「不是开关」清单
+  - 'test/spec/linking/convert-off-reason/kit.ts' # 修改：只留写一行旧配置的函数
+  - 'test/spec/linking/convert-off-reason/open.int.test.ts' # 修改：由「关掉就拒绝」改为「留下的旧开关行不影响转链」，各条在旧代码上都会红
+  - 'test/spec/linking/convert-off-reason/shop-open.int.test.ts' # 修改：由「关掉就拒绝」改为「留下的旧开关行不影响进店」，各条在旧代码上都会红
+  - 'test/spec/linking/open-taobao/kit.ts' # 修改：去掉「淘宝打开不转链」的断言与开关夹具；分享夹具补上生成时的 relation_id 与推广位所属账号，与真实生成的分享一致（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认），缺这两项的分享现在会被拒）
+  - 'test/spec/linking/promo-url/kit.ts' # 修改：去掉后台预取用的夹具；分享开关的键名只留作写一行旧配置
+  - 'test/spec/linking/promo-url/share-failures.int.test.ts' # 修改：共用夹具变化，断言不变
+  - 'test/spec/linking/promo-url/share.int.test.ts' # 修改：删「淘宝分享开关」一条，其余断言不变
+  - 'test/spec/linking/registration-account/requests.ts' # 修改：淘宝分享夹具的快照补上分享者当时的 relation_id，断言不变（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认））
+  - 'test/spec/linking/renewed-share-snapshot/controls.int.test.ts' # 修改：#7 原断言「快照没有 relation_id 的分享仍能打开并续期」，改为 30102 且不新增 link（分享者换绑后旧分享不可用（BR-ATTR-05 细则，负责人 2026-12-23 确认）：没有留下 relation_id 的按不同处理）
+  - 'test/spec/linking/renewed-share-snapshot/kit.ts' # 修改：不再写开关夹具
+  - 'test/spec/linking/share-filing-and-connections/shop.ts' # 修改：转链关闭的分支改为先写旧行、再按平常的授权断言
+  - 'test/spec/linking/shares/taobao.int.test.ts' # 修改：「未开通」改由数据源返回 adapter_unimplemented 触发，并核对确实转链一次
+  - 'test/spec/parsing/token/config.test.ts' # 修改：删三条口令解析开关用例
+  - 'test/spec/platform/resilience/kit.ts' # 修改：口令解析一行的开关清单改为空
+modify_existing:
+  - file: 'test/spec/admin/step-up-tiers/none-config.int.test.ts'
+    test: '[AC-B1-18l#25] adminUpdateKillSwitch $key 窗口外无凭证可更新并写审计'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键从表里去掉，其余开关照旧'
+  - file: 'test/spec/agent/degraded-routing/search.test.ts'
+    test: '[AC-B3-05n#98] 默认平台只含已开启的平台'
+    retitle_to: '[AC-B3-05n#98] 默认平台是全部已接入平台'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '默认平台由「开着的」改为「已接入的」'
+  - file: 'test/spec/agent/foreign-db-handoff/production.test.ts'
+    test: '[AC-B3-08k#2][BR-AI-02] createProductionStreamAssembly：搜索平台开关 search.enabled.<platform> 经注入的 content 读取器（context.contentReader）读取，只认显式 true；装配不调用 content 的 createContentReader、不发 config_items 查询'
+    retitle_to: '[AC-B3-08k#2][BR-AI-02][BR-PROD-10] createProductionStreamAssembly：搜索平台就是已接入的平台，不读配置；装配不调用 content 的 createContentReader、不发 config_items 查询'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '搜索平台就是已接入的平台，不再读配置'
+  - file: 'test/spec/agent/stream-assembly/assembly.int.test.ts'
+    test: '[AC-B3-03j#3][BR-AI-04] TokenParser 接 parsing.parseToken：开关 false；开时调用演示 resolveLink，关时不调用，均如实 30132'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '库里留下的口令开关取 true 或 false 都照常解析'
+  - file: 'test/spec/agent/stream-assembly/assembly.int.test.ts'
+    test: '[AC-B3-03j#3][BR-AI-04] TokenParser 接 parsing.parseToken：开关 true；开时调用演示 resolveLink，关时不调用，均如实 30132'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '库里留下的口令开关取 true 或 false 都照常解析'
+  - file: 'test/spec/agent/stream-assembly/production-regressions.int.test.ts'
+    test: '[AC-B3-03j#18][BR-AI-04][BR-AI-14] 生产 TokenParser 调 parsing.parseToken，开关=false；只在开时尝试演示 resolveLink'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '库里留下的口令开关取 true 或 false 都照常解析'
+  - file: 'test/spec/agent/stream-assembly/production-regressions.int.test.ts'
+    test: '[AC-B3-03j#18][BR-AI-04][BR-AI-14] 生产 TokenParser 调 parsing.parseToken，开关=true；只在开时尝试演示 resolveLink'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '库里留下的口令开关取 true 或 false 都照常解析'
+  - file: 'test/spec/agent/tools-search-params/params.test.ts'
+    test: '[AC-B3-04e#3] 页号随本次参数传递，不跨调用或按平台自行递增，省略时重新用第一页'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台由开关改为直接给定，断言不变'
+  - file: 'test/spec/agent/tools-search/keyword.test.ts'
+    test: '[AC-B3-04b#24][BR-PROD-10] 降级平台列表从实时开关派生，不开启缺省平台'
+    retitle_to: '[AC-B3-04b#24][BR-PROD-10] 降级平台列表是全部已接入平台，不读任何开关'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台列表改为全部已接入平台，不再读开关'
+  - file: 'test/spec/agent/tools-search/keyword.test.ts'
+    test: '[AC-B3-04b#26][BR-AI-11][BR-PROD-10][BR-AI-04] 降级执行时再看开关，沿用游客与必需字段过滤、延迟登记'
+    retitle_to: '[AC-B3-04b#26][BR-AI-11][BR-PROD-10][BR-AI-04] 降级只查计划里的平台，沿用游客与必需字段过滤、延迟登记'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台列表改为全部已接入平台，不再读开关'
+  - file: 'test/spec/agent/tools-search/search.test.ts'
+    test: '[AC-B3-04b#1][BR-PROD-10][BR-AI-09] 平台开关与参数取交集，所有启用平台在任一结果返回前启动'
+    retitle_to: '[AC-B3-04b#1][BR-PROD-10][BR-AI-09] 只查参数指定的平台，且都在任一结果返回前启动'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台列表改为全部已接入平台，不再读开关'
+  - file: 'test/spec/agent/tools-search/search.test.ts'
+    test: '[AC-B3-04b#2][BR-PROD-10] 未传 platforms 查开启集合；指定平台不扩展，缺配置默认关闭且每轮重读'
+    retitle_to: '[AC-B3-04b#2][BR-PROD-10] 未传 platforms 查全部已接入平台；指定平台不扩展'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台列表改为全部已接入平台，不再读开关'
+  - file: 'test/spec/campaigns/activity-open/open.int.test.ts'
+    test: '[AC-B1-38#22] 转链暂停先于淘宝授权并返回平台与暂停原因'
+    retitle_to: '[AC-B1-38#22] 库里留下转链关闭的旧行不起作用：未绑定照常引导授权，已绑定照常转链进会场'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链暂停先拒绝」改为「留下的旧行不影响进会场」'
+  - file: 'test/spec/catalog/detail-reparse/contract.test.ts'
+    test: '[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 含义换成 08 §13.11 的新文字，仍逐字相等'
+  - file: 'test/spec/catalog/product-pool-admin/candidates.int.test.ts'
+    test: '[AC-B1-05q#84] 搜索开关关闭 → 50304 search_disabled，不问联盟'
+    retitle_to: '[AC-B1-05q#84] 库里留下 search.enabled.taobao=false 仍照常搜：问一次联盟并给出候选（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭就拒绝」改为「留下的旧行不影响搜索」'
+  - file: 'test/spec/catalog/product-pool-admin/items-add.int.test.ts'
+    test: '[AC-B1-05q#32] 口令解析开关关闭 → 30132，不问联盟'
+    retitle_to: '[AC-B1-05q#32] 库里留下 parse.tpwd.enabled=false 仍照常解析口令并入池（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「口令开关关闭就拒绝」改为「留下的旧行不影响解析」'
+  - file: 'test/spec/catalog/search-query-blockwords/search.test.ts'
+    test: '[AC-B1-04zzzza#10] 优先级：taobao 搜索开关关闭仍是 50304 search_disabled，不记禁词日志；开关打开后命中即空结果，且开关与平台能力照常先判'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '留下关闭的旧行时，禁词与普通词都照常判断；平台能力仍先判'
+  - file: 'test/spec/catalog/search-query-blockwords/search.test.ts'
+    test: '[AC-B1-04zzzza#10] 优先级：jd 搜索开关关闭仍是 50304 search_disabled，不记禁词日志；开关打开后命中即空结果，且开关与平台能力照常先判'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '留下关闭的旧行时，禁词与普通词都照常判断；平台能力仍先判'
+  - file: 'test/spec/catalog/search-query-blockwords/search.test.ts'
+    test: '[AC-B1-04zzzza#10] 优先级：pdd 搜索开关关闭仍是 50304 search_disabled，不记禁词日志；开关打开后命中即空结果，且开关与平台能力照常先判'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '留下关闭的旧行时，禁词与普通词都照常判断；平台能力仍先判'
+  - file: 'test/spec/catalog/search-route/http.test.ts'
+    test: '[AC-B1-05j#7] HTTP taobao 开关关闭返回 503/50304 与精确 data'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭回 50304」改为「留下的旧行不影响搜索」'
+  - file: 'test/spec/catalog/search-route/http.test.ts'
+    test: '[AC-B1-05j#7] HTTP jd 开关关闭返回 503/50304 与精确 data'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭回 50304」改为「留下的旧行不影响搜索」'
+  - file: 'test/spec/catalog/search-route/http.test.ts'
+    test: '[AC-B1-05j#7] HTTP pdd 开关关闭返回 503/50304 与精确 data'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭回 50304」改为「留下的旧行不影响搜索」'
+  - file: 'test/spec/catalog/search-union-rejected/http.test.ts'
+    test: '[AC-B1-05z#3] %s 开关关闭的 CatalogError 50304 照旧带 reason=search_disabled 与其文案，UnionError 不带 reason'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '没有代码再抛 search_disabled，接口不再有它的专用文案；其余不变'
+  - file: 'test/spec/catalog/search/availability.test.ts'
+    test: '[AC-B1-05d#27] taobao 搜索开关关闭返回 50304/search_disabled，不查联盟或物料'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭或没配置就拒绝」改为「旧键取什么值都照常搜索、翻页」'
+  - file: 'test/spec/catalog/search/availability.test.ts'
+    test: '[AC-B1-05d#27] jd 搜索开关关闭返回 50304/search_disabled，不查联盟或物料'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭或没配置就拒绝」改为「旧键取什么值都照常搜索、翻页」'
+  - file: 'test/spec/catalog/search/availability.test.ts'
+    test: '[AC-B1-05d#27] pdd 搜索开关关闭返回 50304/search_disabled，不查联盟或物料'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭或没配置就拒绝」改为「旧键取什么值都照常搜索、翻页」'
+  - file: 'test/spec/catalog/search/availability.test.ts'
+    test: '[AC-B1-05d#42] 搜索配置 %j 缺失或不是布尔 true 时默认关闭'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭或没配置就拒绝」改为「旧键取什么值都照常搜索、翻页」'
+  - file: 'test/spec/catalog/search/availability.test.ts'
+    test: '[AC-B1-05d#28] 每次请求重读开关，刚成功搜索后关闭也不能继续翻页'
+    retitle_to: '[AC-B1-05d#28] 刚成功搜索后库里写入关闭的旧开关，下一页照常翻（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「搜索开关关闭或没配置就拒绝」改为「旧键取什么值都照常搜索、翻页」'
+  - file: 'test/spec/content/config-items/read.int.test.ts'
+    test: '[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 value=null、version=0、无作者与时间'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不在列表里'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 agent.page_guide.routes、external_hosts，不多不少不重复'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 object）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加在裁定 14 之后，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登记（紧接 settle.* 之后、其后是 eligibility_days、payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接 ip_window_hours 登记、其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项（按登记顺序，逐键值类型、options、权限点、可改标记；options 为 null、config.business、可改）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#69] convert.taobao_prefetch.rate_per_min 是可改的 config.business 整数，下限 1，拒绝 0、浮点与隐式转换（B1-06ze，D10-510）'
+    retitle_to: '[AC-F1-10e#69] convert.taobao_prefetch.rate_per_min 等三个键不再登记：注册表与开关表都查不到，没有登记信息可接受任何值（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的三个键不再登记；#69 改为断言查不到'
+  - file: 'test/spec/content/config-ops-items/registry.test.ts'
+    test: '[AC-F1-02zzzj#2] 六项按约定顺序紧跟 search.default_word、在 Agent 组第一项之前，注册表共 197 项'
+    retitle_to: '[AC-F1-02zzzj#2] 六项按约定顺序紧跟 search.default_word、在 Agent 组第一项之前，注册表共 194 项'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '配置项总数 197 减为 194'
+  - file: 'test/spec/content/config-settle/registry.test.ts'
+    test: '[AC-F1-02zj#2] 16 项按裁定顺序追加；原 29 项及其无 range 行为保持不变'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '配置项总清单少了已删的三个键，其余不变'
+  - file: 'test/spec/content/config-settle/writes.int.test.ts'
+    test: '[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约返回'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '配置项总清单少了已删的三个键，其余不变'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#1] 最小有效配置下发所有约定键、规划缺省与完整契约'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台购买与搜索状态只由是否接入决定，留下的旧行取什么值都不起作用'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#5] 九个平台购买状态：on 字符串有效、maintenance 仅关闭时有效'
+    retitle_to: '[AC-F1-02c#5] BR-PROD-10：九个平台购买状态只看是否接入，库里留下的转链开关与关闭原因都不起作用'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台购买与搜索状态只由是否接入决定，留下的旧行取什么值都不起作用'
+  - file: 'test/spec/content/config/delivery.int.test.ts'
+    test: '[AC-F1-02c#6] 九个平台搜索只认 JSON true，on、1、字符串 true 及缺失都是 off'
+    retitle_to: '[AC-F1-02c#6] BR-PROD-10：九个平台搜索状态只看是否接入，库里留下的搜索开关不论什么值都不起作用'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '平台购买与搜索状态只由是否接入决定，留下的旧行取什么值都不起作用'
+  - file: 'test/spec/content/invite-reward-config/registry.test.ts'
+    test: '[AC-F1-02zn#2] 五项按指定顺序追加在 SETTLE 之后'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '配置项总清单少了已删的三个键，其余不变'
+  - file: 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+    test: '[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天数紧接 IP 窗口，其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '配置项总清单少了已删的三个键，其余不变'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录'
+    retitle_to: '[AC-F1-10kd-LIST#1] 无写入时列出 26 个未设置的具体开关，读取不产生配置或版本记录'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#2] 已写的平台使用存储值和版本，其余平台仍各有未设置行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记项和键名排序'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#5] 用列表版本首次设置关闭原因成功，旧版本改成另一取值返回 20902'
+    retitle_to: '[AC-F1-10kd-LIST#5] 用列表版本首次设置成功，旧版本改成另一取值返回 20902'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未设置'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开'
+    retitle_to: '[AC-F1-10kd-LIST#7] 无写入时展开 26 个具体键，工具开关不会被展开'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '开关清单 35 个减为 26 个，示例键换成仍在的键'
+  - file: 'test/spec/content/kill-switches/cas.int.test.ts'
+    test: '[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新建行为版本 1，同时写一条历史与一条审计，响应即当前开关'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#18 示例键换成仍在的键；#24、#25 里已删的键改为答 20001 [key] 且不写库，其余行断言不变'
+  - file: 'test/spec/content/kill-switches/cas.int.test.ts'
+    test: '[AC-F1-10d#24] §9.2 #4 / BR-INV-21 %s（持 %s）每次成功改动恰打一条 warn 级 config_change_alert：带键、前后值、操作者与 trace，不含其他配置值；被拒与同值空操作不打'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#18 示例键换成仍在的键；#24、#25 里已删的键改为答 20001 [key] 且不写库，其余行断言不变'
+  - file: 'test/spec/content/kill-switches/cas.int.test.ts'
+    test: '[AC-F1-10d#25] §9.2 #5 10 秒内生效：读取方（content 的缓存读取器）先读到旧值，withdraw.enabled 改后推进注入时钟 10 秒内读到新值与版本，别的 app 不受影响'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#18 示例键换成仍在的键；#24、#25 里已删的键改为答 20001 [key] 且不写库，其余行断言不变'
+  - file: 'test/spec/content/kill-switches/cas.int.test.ts'
+    test: '[AC-F1-10d#25] §9.2 #5 10 秒内生效：读取方（content 的缓存读取器）先读到旧值，growth.invite_bind.enabled 改后推进注入时钟 10 秒内读到新值与版本，别的 app 不受影响'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#18 示例键换成仍在的键；#24、#25 里已删的键改为答 20001 [key] 且不写库，其余行断言不变'
+  - file: 'test/spec/content/kill-switches/cas.int.test.ts'
+    test: '[AC-F1-10d#25] §9.2 #5 10 秒内生效：读取方（content 的缓存读取器）先读到旧值，convert.off_reason.jd 改后推进注入时钟 10 秒内读到新值与版本，别的 app 不受影响'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#18 示例键换成仍在的键；#24、#25 里已删的键改为答 20001 [key] 且不写库，其余行断言不变'
+  - file: 'test/spec/content/kill-switches/list.int.test.ts'
+    test: '[AC-F1-10d#4] §9.2 #1 当前值取自 config_items：已写过的开关与模式键的具体键列出值、版本、时间；按占位值的默认值；非开关键与不合模式的键不列出'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '示例键换成仍在的键，断言不变'
+  - file: 'test/spec/content/kill-switches/list.int.test.ts'
+    test: '[AC-F1-10d#7] §9.3 跨 app 隔离：别的 app 的同名开关与具体键不出现在本 app 的列表里，本 app 的写入也不改别的 app'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '示例键换成仍在的键，断言不变'
+  - file: 'test/spec/content/kill-switches/rules.test.ts'
+    test: '[AC-F1-10d#27] §9.2 #1 列表的登记信息：%s 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记信息、改值被拒，其余键断言不变'
+  - file: 'test/spec/content/kill-switches/update.int.test.ts'
+    test: '[AC-F1-10d#13] §9.2 #2 %s 的值不合登记类型返回 20001 [value]，不写库、不核销令牌'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键从表里去掉，其余行不变'
+  - file: 'test/spec/content/switch-read/cache.test.ts'
+    test: '[AC-F1-10b#20] §9.2 (3)：开关键先前不存在（缓存 null）新增后、存在后被移走，都在 5 秒内反映'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '示例键换成仍在的键，断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：convert.enabled.jd_union 命中 convert.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：convert.enabled.pdd2 命中 convert.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：convert.enabled.0 命中 convert.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：convert.off_reason.taobao 命中 convert.off_reason.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：search.enabled.taobao 命中 search.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：agent.tools.x1.enabled 命中 agent.tools.<name>.enabled'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：agent.tools.search_products.enabled 命中 agent.tools.<name>.enabled'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：payout.channel_enabled.wechat 命中 payout.channel_enabled.<channel>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：payout.channel_enabled.bank_card 命中 payout.channel_enabled.<channel>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：payout.channel_enabled.future_channel 命中 payout.channel_enabled.<channel>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：payout.channel_paused.alipay 命中 payout.channel_paused.<channel>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：pay.channel_enabled.alipay 命中 pay.channel_enabled.<pay_channel>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：credit.enabled.pdd 命中 credit.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#10] §9.2 (2) 占位符是一段小写字母数字下划线：watch.enabled.taobao 命中 watch.enabled.<platform>'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/content/switch-read/registry.test.ts'
+    test: '[AC-F1-10b#12] BR-PROD-10：search.enabled.<platform> 与 convert.enabled.<platform> 是两个独立登记项，同平台互不代替'
+    retitle_to: '[AC-F1-10b#12] BR-PROD-10：search.enabled.<platform> 与 convert.enabled.<platform> 都不再是登记项，哪个平台都查不到'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '已删的键查不到登记项；其余键断言不变'
+  - file: 'test/spec/linking/convert/failures.int.test.ts'
+    test: '[AC-B1-06i#11] 平台转链开关关闭 → 50301，同 open 拒绝并记录 convert 失败'
+    retitle_to: '[AC-B1-06i#11] 库里留下 convert.enabled.jd=false 不起作用：照常登记、复核并转链成功，记 convert 成功'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链开关关闭就拒绝」改为「留下的旧行不影响转链」'
+  - file: 'test/spec/linking/convert/product.int.test.ts'
+    test: '[AC-B1-06i#1] jd 有效 item_ref：登记本人 H5 link、复核、convert 日志与同事务 attempt'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/convert/product.int.test.ts'
+    test: '[AC-B1-06i#1] pdd 有效 item_ref：登记本人 H5 link、复核、convert 日志与同事务 attempt'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/convert/product.int.test.ts'
+    test: '[AC-B1-06i#1] taobao 有效 item_ref：登记本人 H5 link、复核、convert 日志与同事务 attempt'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/convert/url.int.test.ts'
+    test: '[AC-B1-06i#5] jd URL 经 parsing 派生登记；淘宝只回解析后的百川商品指令'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/convert/url.int.test.ts'
+    test: '[AC-B1-06i#5] pdd URL 经 parsing 派生登记；淘宝只回解析后的百川商品指令'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/convert/url.int.test.ts'
+    test: '[AC-B1-06i#5] taobao URL 经 parsing 派生登记；淘宝只回解析后的百川商品指令'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '淘宝由「不转链」改为点击时转链一次，打开指令断言不变；京东、拼多多不变'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#7] BR-PROD-10：jd 关闭或淘宝尚未接入返回 50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '京东、拼多多留下关闭的旧行也照常转链；淘宝未接入仍 50301'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#7] BR-PROD-10：pdd 关闭或淘宝尚未接入返回 50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '京东、拼多多留下关闭的旧行也照常转链；淘宝未接入仍 50301'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#7] BR-PROD-10：taobao 关闭或淘宝尚未接入返回 50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '京东、拼多多留下关闭的旧行也照常转链；淘宝未接入仍 50301'
+  - file: 'test/spec/linking/open-jdpdd/open.int.test.ts'
+    test: '[AC-B1-06e#20] BR-PROD-10 jd 关闭时缓存不能绕过 50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「开关关闭时缓存不能绕过」改为「留下的旧行不影响缓存复用」'
+  - file: 'test/spec/linking/open-jdpdd/open.int.test.ts'
+    test: '[AC-B1-06e#20] BR-PROD-10 pdd 关闭时缓存不能绕过 50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「开关关闭时缓存不能绕过」改为「留下的旧行不影响缓存复用」'
+  - file: 'test/spec/linking/open-jdpdd/review-r1.int.test.ts'
+    test: '[AC-B1-06e#38] BR-PROD-10：京东开关关闭且取价成功，有效缓存也只能返回 HTTP 503/50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「开关关闭时缓存不能绕过」改为「留下的旧行不影响缓存复用」'
+  - file: 'test/spec/linking/open-jdpdd/review-r1.int.test.ts'
+    test: '[AC-B1-06e#38] BR-PROD-10：京东开关关闭且取价失败，有效缓存也只能返回 HTTP 503/50301'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「开关关闭时缓存不能绕过」改为「留下的旧行不影响缓存复用」'
+  - file: 'test/spec/linking/open-pdd-auth/failures.int.test.ts'
+    test: '[AC-B1-06v#14] 转链开关关闭先拒绝，不进行授权查询或授权会话写入'
+    retitle_to: '[AC-B1-06v#14] 库里留下 convert.enabled.pdd=false 不起作用：照常先做授权判断，未备案回 30111 并签发授权会话'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链开关关闭先拒绝」改为「留下的旧行不影响授权判断」'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#20] 过 15 分钟仍是 active 时不复用旧 relation 指令，缓存不能跨快照用户'
+    reason: rule_change
+    br: [BR-ATTR-05]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#22] convert.enabled.taobao 关闭时 unbound 先返回 50301，授权与取价都不能执行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#22] convert.enabled.taobao 关闭时 invalid 先返回 50301，授权与取价都不能执行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#22] convert.enabled.taobao 关闭时 blocked 先返回 50301，授权与取价都不能执行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#22] convert.enabled.taobao 关闭时 active 先返回 50301，授权与取价都不能执行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/open-taobao/open.int.test.ts'
+    test: '[AC-B1-06f#27] 同 app 同商品同场景同 pid 的两位分享者不能互用指令缓存'
+    reason: rule_change
+    br: [BR-ATTR-05]
+    note: '#22 由「开关关闭先拒绝」改为按绑定状态各得其果；#20 换绑后他人再开由「拿到新 relation 的指令」改为 30102；#27 第二位分享者的快照补上自己的 relation_id'
+  - file: 'test/spec/linking/registration-account/controls.int.test.ts'
+    test: '[AC-B1-06zt#22] 对照 taobao 单账号 true 生成分享按实际转链的分享位登记'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '分享开关的旧行由 true 改存 false，照常分享，断言不变'
+  - file: 'test/spec/linking/registration-account/controls.int.test.ts'
+    test: '[AC-B1-06zt#22] 对照 taobao 单账号 false 生成分享按实际转链的分享位登记'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '分享开关的旧行由 true 改存 false，照常分享，断言不变'
+  - file: 'test/spec/linking/registration-account/controls.int.test.ts'
+    test: '[AC-B1-06zt#22] 对照 jd 单账号 true 生成分享按实际转链的分享位登记'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '分享开关的旧行由 true 改存 false，照常分享，断言不变'
+  - file: 'test/spec/linking/registration-account/controls.int.test.ts'
+    test: '[AC-B1-06zt#22] 对照 jd 单账号 false 生成分享按实际转链的分享位登记'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '分享开关的旧行由 true 改存 false，照常分享，断言不变'
+  - file: 'test/spec/linking/share-filing-and-connections/controls.int.test.ts'
+    test: '[AC-B1-06zq#17] 对照 转链关闭按配置回 50301，不签发 state'
+    retitle_to: '[AC-B1-06zq#17] 对照 库里留下转链关闭的旧行，进店照常答 30101 并签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链关闭回 50301」改为「留下的旧行不影响进店授权」'
+  - file: 'test/spec/linking/share-images/failures.int.test.ts'
+    test: '[AC-B1-15z#3] 淘宝 50301 data.reason=not_launched：同租户京东分享有图，淘宝整次不生成，响应不带 images'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '「未开通」改由数据源返回 adapter_unimplemented 触发，断言不变'
+  - file: 'test/spec/linking/shop-open/order.int.test.ts'
+    test: '[AC-B1-06zg#14] convert.enabled.taobao 未配置 → 50301（同 open），先于授权：未绑定也不签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链开关关闭先拒绝」改为「留下的旧行不影响进店授权」'
+  - file: 'test/spec/linking/shop-open/order.int.test.ts'
+    test: '[AC-B1-06zg#14] convert.enabled.taobao false → 50301（同 open），先于授权：未绑定也不签发 state'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「转链开关关闭先拒绝」改为「留下的旧行不影响进店授权」'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 50303 转链失败：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30146 shop_entry_disabled：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30146 shop_unavailable：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 50301 转链开关关：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30153 blocked：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30101 签发授权：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30102 签发授权：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/refusal.int.test.ts'
+    test: '[AC-B1-06zg#41] 30101 auth_unavailable：data 只有该码的契约字段；多出 fallback_url 一类的普通店铺地址即不合格'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '50301 一行改由没有推广位触发，其余各行断言不变'
+  - file: 'test/spec/linking/shop-open/reuse.int.test.ts'
+    test: '[AC-B1-06zg#37] 期内已有跳转后 shop.entry.enabled.taobao 关闭：回 30146，不下发旧跳转'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '转链开关的旧行不影响期内复用；进店自己的开关照旧'
+  - file: 'test/spec/linking/shop-open/reuse.int.test.ts'
+    test: '[AC-B1-06zg#37] 期内已有跳转后 convert.enabled.taobao 关闭：回 50301，不下发旧跳转'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '转链开关的旧行不影响期内复用；进店自己的开关照旧'
+  - file: 'test/spec/parsing/core/boundaries.test.ts'
+    test: '[AC-B1-07a-DISABLED-LIMIT] 关闭口令解析仍按原文前三个候选截断'
+    retitle_to: '[AC-B1-07a-DISABLED-LIMIT] 库里留下 parse.tpwd.enabled=false 时口令照常解析，仍按原文前三个候选截断'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「口令开关关着占名额」改为「口令照常解析，仍按前三个候选截断」'
+  - file: 'test/spec/parsing/core/input.test.ts'
+    test: '[AC-B1-07a-TPWD-OFF] 口令开关关闭返回30132且不调用该级解析'
+    retitle_to: '[AC-B1-07a-TPWD-OFF] 库里留下 parse.tpwd.enabled=false 仍照常解析口令，不读这个键（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「口令开关关闭就拒绝」改为「留下的旧行不影响解析」'
+  - file: 'test/spec/parsing/core/input.test.ts'
+    test: '[AC-B1-07a-CONFIG] 同一服务下次请求读取更新后的口令开关'
+    retitle_to: '[AC-B1-07a-CONFIG] 同一服务两次请求之间写入关闭的旧口令开关，第二次照常解析出卡（BR-PROD-10）'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '由「口令开关关闭就拒绝」改为「留下的旧行不影响解析」'
+  - file: 'test/spec/parsing/token/official-failures.test.ts'
+    test: '[AC-B3-04h-OFFICIAL#2] $stage/$error.code仅报官方错误$expectedCode，与parseInput一致且不读第三方开关或请求第三方'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '不再写开关夹具，断言不变'
+  - file: 'test/spec/parsing/token/port.test.ts'
+    test: '[AC-B3-04h-PORT#1] 官方口令只走淘宝识别再取详情，保留同一次取数且不建卡或转链'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '不再写开关夹具，断言不变'
+  - file: 'test/spec/platform/resilience-wiring/public-export.test.ts'
+    test: '[AC-B1-14b-002][02 §14 登记范围] 经公共出口取得的登记表：七行内容与顺序不变'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '口令解析一行的开关清单改为空'
+  - file: 'test/spec/platform/resilience/registry.test.ts'
+    test: '[02 §14 口令解析权限未下] 30132 → 引导用商品名搜索；开关 parse.tpwd.enabled；parsing 执行'
+    retitle_to: '[02 §14 口令解析权限未下] 30132 → 引导用商品名搜索；没有开关；parsing 执行'
+    reason: rule_change
+    br: [BR-PROD-10]
+    note: '口令解析一行没有开关'
+  - file: 'test/spec/union/pids-by-account/taobao.int.test.ts'
+    test: '[AC-B1-19d#5] 淘宝 ${scene}: relation 属 A，B 先激活仍用 A；A 缺位和错账号答复仍 50301'
+    reason: rule_change
+    br: [BR-PRICE-12, BR-ATTR-27]
+    note: '#5 由「淘宝打开不转链」改为放行的那次恰好转链一次，用 A 账号的推广位与 relation_id'
+red_exempt_outside:
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    reason: '顶层期望表去掉三组已删的键，其余各组不变'
+red_exempt:
+  - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
+    test: '[AC-F1-10kd-LIST#4] 每页 7 条拼成完整列表，各页 total 与展开后的总数一致'
+    reason: '用例本身没改，只是顶层期望表少了三组已删的键'
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+  - 'test/spec/content/**'
+  - 'test/spec/catalog/**'
+  - 'test/spec/parsing/**'
+  - 'test/spec/campaigns/**'
+  - 'test/spec/agent/**'
+status: done

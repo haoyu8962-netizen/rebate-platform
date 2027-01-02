@@ -151,6 +151,26 @@ export async function setup(
   };
   const registration = createLinkRegistration({ ...f.options, context: { scene } });
   const { linkId } = await registration.register(value);
+  // BR-ATTR-05 细则「分享者换绑淘宝之后的旧分享」：淘宝分享像 POST /v1/shares 那样，在快照里留下
+  // 生成时的 relation_id（rel-A，bind 的默认值）；快照推广位由 bind 登记在同一联盟账号下。
+  const shared = scene === 'share' && platform === 'taobao';
+  if (shared) {
+    const made = await db
+      .selectFrom('links')
+      .select('identity_snapshot')
+      .where('link_id', '=', linkId)
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable('links')
+      .set({
+        identity_snapshot: JSON.stringify({
+          ...(made.identity_snapshot as Record<string, unknown>),
+          relation_id: 'rel-A',
+        }),
+      })
+      .where('link_id', '=', linkId)
+      .execute();
+  }
   f.state.price = {
     kind: 'available',
     input: { item: value.item, ref: value.ref, entrySource: value.entrySource, stale: false },
@@ -177,7 +197,6 @@ export async function setup(
     union_account_id: account,
     pid: ACTIVE_PID[query.pidScene],
   }));
-  f.config.set(`convert.enabled.${platform}`, true);
   f.config.set('link.open.requote_after_sec', 0);
   f.config.set('attr.click_code.jd', false);
   f.config.set('attr.click_code.pdd', false);
@@ -251,6 +270,23 @@ export async function setup(
         updated_at: f.clock.now(),
       })
       .execute();
+    if (shared && status === 'active') {
+      await db
+        .insertInto('union_pids')
+        .values({
+          id: randomUUID(),
+          app_id: appId,
+          platform,
+          union_account_id: account,
+          site_id: 'synthetic-site',
+          pid: row.pid!,
+          pid_scene: scene,
+          created_at: f.clock.now(),
+          updated_at: f.clock.now(),
+        })
+        .onConflict((conflict) => conflict.doNothing())
+        .execute();
+    }
   };
   const promo = async (url: string | null = PROMO, fetchedAt: Date | null = f.clock.now()) => {
     await db
@@ -314,10 +350,7 @@ export async function checkResponse(result: HandlerResult, f: Fixture) {
     result.envelope,
     result.envelope.code === 0 ? 'OpenLinkResponse' : 'ErrorEnvelope',
   );
-  if (f.platform === 'taobao') {
-    expect(f.convert).not.toHaveBeenCalled();
-    expect(f.resolveLink).not.toHaveBeenCalled();
-  }
+  if (f.platform === 'taobao') expect(f.resolveLink).not.toHaveBeenCalled();
   if (result.envelope.code !== 0) return;
   const data = result.envelope.data as components['schemas']['OpenLinkResult'];
   for (const step of [data.jump.primary, ...data.jump.fallbacks]) {
@@ -343,12 +376,34 @@ export async function checkResponse(result: HandlerResult, f: Fixture) {
   }
 }
 
+/**
+ * Taobao converts only for a purchase with the rebate that goes ahead: `converted`, the conversions
+ * this one open made, is 0 for every refusal and for a no-rebate purchase (our own slot, no user
+ * parameter), whatever earlier opens of the case converted. Only an h5 / web open may have tried:
+ * it has no Baichuan instruction to fall back to, so its failed conversion answers 50301
+ * (BR-ATTR-27).
+ */
+function expectNotConverted(result: HandlerResult, request: LinkOpenInput, converted: number) {
+  const { code, data } = result.envelope;
+  if (code !== 0) {
+    const mayHaveTried = code === 50301 && (request.client === 'h5' || request.client === 'web');
+    if (!mayHaveTried) expect(converted, `conversions of an open refused with ${code}`).toBe(0);
+    return;
+  }
+  const { sdk } = (data as components['schemas']['OpenLinkResult']).jump.primary;
+  if (sdk?.open_by === 'code' && sdk.taoke?.relation_id === undefined)
+    expect(converted, 'conversions of a no-rebate open').toBe(0);
+}
+
 export function compose(f: Fixture, patch: Partial<TaobaoLinkOpenOptions> = {}) {
   // Construction stays outside rejection assertions: the skeleton itself must make every case red.
   const service = createTaobaoLinkOpen({ ...f.options, ...patch });
   return async (request = f.request()) => {
+    const before = f.convert.mock.calls.length;
     const result = await service.open(request);
+    const converted = f.convert.mock.calls.length - before;
     await checkResponse(result, f);
+    if (f.platform === 'taobao') expectNotConverted(result, request, converted);
     return result;
   };
 }

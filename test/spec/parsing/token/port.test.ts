@@ -28,13 +28,10 @@ it('[AC-B3-04h-PORT#1] 官方口令只走淘宝识别再取详情，保留同一
       source: 'parse',
     },
   });
-  expect(f.configValue).toHaveBeenCalledWith(ctx.appId, 'parse.tpwd.enabled');
+  expect(f.configValue).not.toHaveBeenCalled();
   expect(f.getGovernedAdapter.mock.calls).toEqual([['taobao']]);
   expect(f.resolveLink.mock.calls).toEqual([[TOKEN, ctx]]);
   expect(f.getItem.mock.calls).toEqual([[f.resolvedRef, ctx]]);
-  expect(f.configValue.mock.invocationCallOrder[0]).toBeLessThan(
-    f.getGovernedAdapter.mock.invocationCallOrder[0]!,
-  );
   expect(f.resolveLink.mock.invocationCallOrder[0]).toBeLessThan(
     f.getItem.mock.invocationCallOrder[0]!,
   );
