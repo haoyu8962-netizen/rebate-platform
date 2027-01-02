@@ -9,12 +9,12 @@ import {
 } from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
 import { FixedClock } from '../../platform/index.ts';
+import { UnionError, type UnionAdapter } from '../../union/index.ts';
 import {
   DEMO_TAOBAO_SDK_APP_KEY,
   createDemoUnionAuthApps,
   parseTaobaoSdkAppRef,
 } from '../infra/auth-apps.ts';
-import { pausedDataOf } from './convert-paused.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import {
   composeTaobaoConversion,
@@ -250,9 +250,10 @@ describe('issueTaobaoAuthState sdk_app_key (B1-04zzzzr)', () => {
 
 describe('the conversion port the open and the convert share (B1-06zu)', () => {
   const USER = '0199a3b4-5c6d-7000-8000-0000000000e1';
+  const PROMO = 'https://s.click.taobao.com/synthetic';
 
   /** The composed port over synthetic readers; `slot` is the scene's active slot now. */
-  function port(appEnv = 'staging', settings: Readonly<Record<string, unknown>> = {}) {
+  function port(appEnv = 'staging') {
     const state = { slot: { pid: 'synthetic-jd-1', union_account_id: ACCOUNT_X } };
     const getActivePid = vi.fn(async (query: Record<string, unknown>) => ({
       ...state.slot,
@@ -262,15 +263,15 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       status: 'active',
     }));
     const unionReads = { prepare: vi.fn(async () => undefined) };
+    const convert = vi.fn<UnionAdapter['convert']>();
+    const warn = vi.fn();
     const options = {
       clock: new FixedClock('2032-04-01T00:00:00.000Z'),
-      config: {
-        configValue: async (_app: string, key: string) =>
-          key in settings ? { value: settings[key], version: 1 } : null,
-      },
+      config: { configValue: async () => null },
+      registry: { get: () => ({ convert }) },
       pids: { getActivePid },
       attrCodes: { attrCode: async () => 'synth001' },
-      logger: { warn: vi.fn() },
+      logger: { warn },
       appEnv,
       environment: { appEnv, apps: { apps: {} }, verifiedPaths: {} },
       unionReads,
@@ -280,6 +281,8 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       state,
       getActivePid,
       unionReads,
+      convert,
+      warn,
     };
   }
 
@@ -337,9 +340,9 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
     },
   );
 
-  // B1-06zz (BR-PROD-10): the default of the switch never opens an unverified production path.
+  // BR-PROD-10: no switch stands before a purchase; an unverified production path still does.
   it.each(['taobao', 'jd', 'pdd'] as const)(
-    '[AC-B1-06zz] %s with no switch row: admitted outside prod; in prod the unverified path is a 50301 without switch data',
+    '[AC-F1-10kg] %s: admitted outside prod; in prod the unverified path is a 50301 without data',
     async (platform) => {
       const owner = {
         link: { app_id: 'synthetic-app', platform },
@@ -350,13 +353,7 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
         .conversion.admit(owner, 'ios')
         .catch((error: unknown) => error);
       expect(refused).toMatchObject({ code: 50301 });
-      expect(pausedDataOf(refused)).toBeUndefined();
-
-      const off = port('prod', { [`convert.enabled.${platform}`]: false });
-      await expect(off.conversion.admit(owner, 'ios')).rejects.toMatchObject({
-        code: 50301,
-        data: { platform, reason: 'not_launched' },
-      });
+      expect(refused).not.toHaveProperty('data');
     },
   );
 
@@ -431,11 +428,12 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
         app_id: 'synthetic-app',
         platform: 'taobao',
         link_id: 'synthetic-link',
+        raw_item_id: 'synthetic-item',
         user_id: USER,
         pid_scene: 'self_buy',
         lk: null,
         expire_at: new FixedClock('2032-04-02T00:00:00.000Z').now(),
-        promo_url: promo ? 'https://s.click.taobao.com/synthetic' : null,
+        promo_url: promo ? PROMO : null,
         promo_url_fetched_at: promo ? new FixedClock('2032-04-01T00:00:00.000Z').now() : null,
       },
       identitySnapshot: { user_id: USER, pid: 'mm_7_7_7', pid_scene: 'self_buy' },
@@ -461,7 +459,10 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       const byUrl = taobaoOwner(true);
       await conversion.authorize!(authorization(byUrl, false, executor));
       expect(conversion.slotPid!(byUrl, false)).toBe('mm_7_7_7');
-      expect(conversion.slotPid!(byUrl, false, H5_JUMP)).toBe('mm_7_7_7');
+      const own = { ...H5_JUMP, primary: { type: 'h5' as const, value: PROMO } };
+      expect(conversion.slotPid!(byUrl, false, own)).toBe('mm_7_7_7');
+      // A promotion link converted at the click carries the slot this open settled on.
+      expect(conversion.slotPid!(byUrl, false, H5_JUMP)).toBe(SLOT_X.pid);
       // no_rebate never goes through our promotion link.
       const plain = taobaoOwner(true);
       await conversion.authorize!(authorization(plain, true, executor));
@@ -478,5 +479,108 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       await conversion.authorize!(authorization(owner, false, executor));
       expect(conversion.slotPid!(owner, false)).toBeNull();
     }, ACCOUNT_Y);
+  });
+
+  // F1-10kg (BR-PRICE-12 / TRADE-03): Taobao converts at the click, as jd and pdd.
+  const CLICKED = 'https://s.click.example.test/clicked';
+  const EXPIRE_FULL = '2032-04-01T00:15:00.000Z';
+  const EXPIRE_RETRY = '2032-04-01T00:01:00.000Z';
+
+  type Answer = (convert: ReturnType<typeof port>['convert']) => void;
+
+  /** One Taobao conversion of a link without its own promotion link, after its authorization. */
+  async function click(
+    answer: Answer,
+    options: { client?: 'android' | 'h5'; noRebate?: boolean; promo?: boolean } = {},
+  ) {
+    const { client = 'android', noRebate = false, promo = false } = options;
+    const composed = port();
+    composed.state.slot = SLOT_X;
+    answer(composed.convert);
+    let outcome: unknown;
+    await withBinding(async (executor) => {
+      const owner = taobaoOwner(promo);
+      await composed.conversion.authorize!(authorization(owner, noRebate, executor));
+      outcome = await composed.conversion
+        .convert({
+          owner,
+          noRebate,
+          installed: 'unknown',
+          client,
+          idempotencyKey: 'synthetic-key',
+          traceId: 'synthetic-trace',
+        })
+        .catch((error: unknown) => error);
+    });
+    return { ...composed, outcome };
+  }
+
+  const answered = (fields: object) => (convert: ReturnType<typeof port>['convert']) =>
+    void convert.mockResolvedValue({
+      kind: 'url',
+      url: 'https://item.example.test/plain',
+      ...fields,
+    } as never);
+
+  it('[AC-F1-10kg] a click converts once with the slot and relation_id of this open → openByUrl then h5', async () => {
+    const { outcome, convert } = await click(answered({ coupon_click_url: CLICKED }));
+    expect(outcome).toEqual({
+      primary: {
+        type: 'sdk',
+        value: CLICKED,
+        sdk: { provider: 'baichuan', open_by: 'url', url: CLICKED },
+      },
+      fallbacks: [{ type: 'h5', value: CLICKED }],
+      expire_at: EXPIRE_FULL,
+    });
+    expect(convert).toHaveBeenCalledTimes(1);
+    const [request, identity, context] = convert.mock.calls[0]!;
+    expect(request).toEqual({
+      item: { platform: 'taobao', item_id: 'synthetic-item' },
+      idempotencyKey: 'synthetic-key',
+    });
+    expect(identity.claims).toMatchObject({
+      platform: 'taobao',
+      promotionSlot: SLOT_X.pid,
+      relationId: '42',
+    });
+    expect(context).toMatchObject({ requestId: 'synthetic-trace', purpose: 'online' });
+  });
+
+  it('[AC-F1-10kg] h5 gets the promotion page only', async () => {
+    const { outcome } = await click(answered({ coupon_click_url: CLICKED }), { client: 'h5' });
+    expect(outcome).toMatchObject({ primary: { type: 'h5', value: CLICKED }, fallbacks: [] });
+  });
+
+  it.each<[string, Answer]>([
+    [
+      'a data source that converts nothing',
+      (convert) =>
+        void convert.mockRejectedValue(new UnionError('adapter_unimplemented', 'x', 'taobao')),
+    ],
+    ['a failed call', (convert) => void convert.mockRejectedValue(new Error('x'))],
+    ['no promotion link', answered({})],
+  ])(
+    '[AC-F1-10kg] %s → openByCode kept for a minute only, with a warning; h5 → 50301',
+    async (_label, answer) => {
+      const { outcome, warn } = await click(answer);
+      expect(outcome).toMatchObject({
+        primary: { sdk: { open_by: 'code', taoke: { pid: SLOT_X.pid, relation_id: '42' } } },
+        fallbacks: [],
+        expire_at: EXPIRE_RETRY,
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect((await click(answer, { client: 'h5' })).outcome).toMatchObject({ code: 50301 });
+    },
+  );
+
+  it('[AC-F1-10kg] no_rebate and a link with its own promotion link convert nothing', async () => {
+    const plain = await click(answered({ coupon_click_url: CLICKED }), { noRebate: true });
+    expect(plain.outcome).toMatchObject({ primary: { sdk: { taoke: { pid: SLOT_X.pid } } } });
+    expect(JSON.stringify(plain.outcome)).not.toContain('relation_id');
+    expect(plain.convert).not.toHaveBeenCalled();
+    const own = await click(answered({ coupon_click_url: CLICKED }), { promo: true });
+    expect(own.outcome).toMatchObject({ primary: { value: PROMO } });
+    expect(own.convert).not.toHaveBeenCalled();
   });
 });

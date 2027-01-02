@@ -2441,8 +2441,8 @@ export interface paths {
          *     `POST /v1/links/{link_id}/open`. `x-auth` is optional although 04 §6.3 lists none:
          *     rebate amounts are computed for the current user and links are registered per user
          *     (BR-PRICE-11, BR-PRICE-12; 08 wins over 04).
-         *     When the search switch search.enabled.<platform> is off the answer is 50304 with
-         *     data.reason=search_disabled (BR-PROD-10 细则「按平台的搜索开关」).
+         *     The connected platforms have no search switch (BR-PROD-10); a platform that is not
+         *     connected answers 30131. data.reason=search_disabled is no longer sent.
          */
         get: operations["searchProducts"];
         put?: never;
@@ -2556,8 +2556,8 @@ export interface paths {
          * Enter the product's shop — convert the shop link at tap time
          * @description 【进店】 on the product detail (BR-PRICE-21 细则「进店」, 04 §6.3). Identity requirements are
          *     those of a purchase tap: not logged in → 10001; platform not authorized → 30101 / 30102 /
-         *     30111 with the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); convert.enabled.<platform>
-         *     off → 50301 as on open. The server takes this shop's promotion link from
+         *     30111 with the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); no usable promotion slot
+         *     → 50301 as on open. The server takes this shop's promotion link from
          *     shop.entry.source.<platform> with the identity injected as in BR-ATTR-05 (self_buy slot and
          *     the current user's attribution parameters) and returns `jump` (same shape as open, 04 §8.4).
          *     There is no scene (exception to BR-ATTR-08), no link is registered and no quote snapshot is
@@ -2902,8 +2902,8 @@ export interface paths {
          * Enter a campaign venue — convert the venue link at tap time
          * @description The only entry into a union campaign page (BR-ATTR-29). Identity requirements are those of a
          *     purchase tap: not logged in → 10001; platform not authorized → 30101 / 30102 / 30111 / 30153 with
-         *     the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); convert.enabled.<platform> off or no
-         *     promotion slot → 50301 as on open. The server takes the venue from its own campaign record, never
+         *     the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); no promotion slot
+         *     → 50301 as on open. The server takes the venue from its own campaign record, never
          *     from the client, and converts it with the identity of BR-ATTR-05 (self_buy slot and the current
          *     user's attribution parameters); each conversion registers a link_id (BR-ATTR-05). An unknown or
          *     hidden campaign → 30701. Not enterable now → 30149 with data.reason: not_started, ended,
@@ -7568,8 +7568,8 @@ export interface paths {
          *     `platform` and `q` are required, `q` is 1–100 characters. The search runs as searchProducts runs
          *     for that platform and keyword (BR-PROD-07 cache, BR-PROD-08 ①② dedupe with the admin as the
          *     requester; a row whose key cannot be derived is dropped, BR-PROD-03), at the server page size 20
-         *     with no sort or filter. Union failure without a usable cache, or the switch
-         *     search.enabled.<platform> off, is 50304 as searchProducts (BR-PROD-07, BR-PROD-10); the product
+         *     with no sort or filter. Union failure without a usable cache is 50304 as searchProducts
+         *     (BR-PROD-07); the product
          *     pool is never served as candidates. No result answers 200 with `items: []`, `next_cursor: null`
          *     and no fall-back items.
          *
@@ -12146,7 +12146,7 @@ export interface paths {
          * Registered emergency switches and their current values
          * @description Permission point: any of `switch.all`, `switch.payout` or `switch.pay` (04 §11.2; read
          *     only, no step-up). One row per switch the server has registered (04 §10.2, one row per
-         *     concrete key such as `convert.enabled.taobao`), in registry order, page by page (`page`,
+         *     concrete key such as `credit.enabled.taobao`), in registry order, page by page (`page`,
          *     `page_size` ≤ 200): the current value (null = never written, the registered `default`
          *     applies), the value type and, for `enum`, the allowed values, the permission points of
          *     which any one may change it (`permissions`), whether the console may change it at all
@@ -15846,9 +15846,9 @@ export interface components {
             trace_id: components["schemas"]["TraceId"];
         };
         /**
-         * @description Derived from convert.enabled.<platform> and convert.off_reason.<platform> (04 §10.1); lets
-         *     cards tell "maintenance" from "coming soon" before a tap. The tap result (50301
-         *     data.reason) still wins.
+         * @description `on` for the connected platforms (taobao, jd, pdd), `not_launched` for every other one
+         *     (BR-PROD-10); no configuration turns a connected platform off. `maintenance` is kept for
+         *     installed clients and is not sent. The tap result (50301 data.reason) still wins.
          * @enum {string}
          */
         PlatformPurchaseStatus: "on" | "maintenance" | "not_launched";
@@ -15882,7 +15882,8 @@ export interface components {
                 [key: string]: components["schemas"]["PlatformPurchaseStatus"];
             };
             /**
-             * @description Search switch by platform code, derived from search.enabled.<platform> (04 §10.1);
+             * @description Search status by platform code: `on` for the connected platforms (taobao, jd, pdd),
+             *     `off` for every other one (BR-PROD-10; no switch);
              *     how a client treats a missing platform is in BR-PROD-10 细则.
              */
             search_status?: {
@@ -18394,7 +18395,7 @@ export interface components {
         };
         /**
          * @description A configuration or emergency-switch key (04 §10, §10.2): dotted segments, concrete per
-         *     platform or channel (`convert.enabled.taobao`); the server's registry decides which keys
+         *     platform or channel (`credit.enabled.taobao`); the server's registry decides which keys
          *     exist.
          */
         AdminConfigKey: string;
@@ -25195,7 +25196,7 @@ export interface components {
         AdminPosterBackgroundIdPath: string;
         /**
          * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-         *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+         *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
          *     key → 20001 with data.fields=[key].
          */
         ConfigKeyPath: components["schemas"]["AdminConfigKey"];
@@ -50231,14 +50232,11 @@ export interface operations {
                      *             "updated_at": "2026-10-09T10:00:00+08:00"
                      *           },
                      *           {
-                     *             "key": "convert.off_reason.pdd",
+                     *             "key": "credit.enabled.pdd",
                      *             "value": null,
-                     *             "default": "not_launched",
-                     *             "value_type": "enum",
-                     *             "options": [
-                     *               "not_launched",
-                     *               "maintenance"
-                     *             ],
+                     *             "default": false,
+                     *             "value_type": "boolean",
+                     *             "options": null,
                      *             "permissions": [
                      *               "switch.all"
                      *             ],
@@ -50325,7 +50323,7 @@ export interface operations {
             path: {
                 /**
                  * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-                 *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+                 *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
                  *     key → 20001 with data.fields=[key].
                  */
                 key: components["parameters"]["ConfigKeyPath"];
@@ -50604,7 +50602,7 @@ export interface operations {
             path: {
                 /**
                  * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-                 *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+                 *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
                  *     key → 20001 with data.fields=[key].
                  */
                 key: components["parameters"]["ConfigKeyPath"];
@@ -50694,7 +50692,7 @@ export interface operations {
             path: {
                 /**
                  * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-                 *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+                 *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
                  *     key → 20001 with data.fields=[key].
                  */
                 key: components["parameters"]["ConfigKeyPath"];
@@ -50771,7 +50769,7 @@ export interface operations {
             path: {
                 /**
                  * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-                 *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+                 *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
                  *     key → 20001 with data.fields=[key].
                  */
                 key: components["parameters"]["ConfigKeyPath"];
@@ -50871,7 +50869,7 @@ export interface operations {
             path: {
                 /**
                  * @description A configuration or emergency-switch key as registered by the server (04 §10, §10.2), dotted
-                 *     and concrete (`convert.enabled.taobao`, not `convert.enabled.<platform>`); an unregistered
+                 *     and concrete (`credit.enabled.taobao`, not `credit.enabled.<platform>`); an unregistered
                  *     key → 20001 with data.fields=[key].
                  */
                 key: components["parameters"]["ConfigKeyPath"];

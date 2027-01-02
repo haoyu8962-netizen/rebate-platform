@@ -14,7 +14,7 @@
 //   union.search        catalog   timeout, rate_limited → stale_cache_or_error (50304, BR-PROD-07);
 //                                 switches: none (自动，熔断)
 //   union.tpwd_parse    parsing   permission_missing → guide_title_search (30132);
-//                                 switches: parse.tpwd.enabled
+//                                 switches: none
 //   model.qwen          agent     timeout, rate_limited, server_error, budget_exhausted →
 //                                 backup_then_no_model (50302 only when keyword search also fails,
 //                                 BR-AI-14 AI-05); switches: agent.model_route, agent.enabled
@@ -116,7 +116,7 @@ const ROWS: readonly Omit<ResilienceEntry, 'policy'>[] = [
     ownerModule: 'parsing',
     failureModes: ['permission_missing'],
     degrade: { action: 'guide_title_search', errorCode: 30132 },
-    switches: ['parse.tpwd.enabled'],
+    switches: [],
   },
   {
     dependency: 'model.qwen',

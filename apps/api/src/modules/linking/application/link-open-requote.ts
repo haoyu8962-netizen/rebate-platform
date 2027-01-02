@@ -28,7 +28,7 @@
 //   owner stage registers no link for such an open (link-open-owner.ts), so it commits none.
 // - conversion and its cache are ports; the cache key is the frozen identity's owner (never the
 //   opener or links.user_id), app, platform, product, pid, pid_scene and no_rebate.
-// B1-06e: the conversion port may admit first (convert.enabled.<platform> → 50301 before any
+// B1-06e: the conversion port may admit first (no path for the client → 50301 before any
 // cache or price work), names the jump-plan variant (client × installed) that keys and guards the
 // cache, and fails with 50301 (paused) or 50303 (with the unpromoted page used only by an explicit
 // no_rebate purchase). A cached jump past its jump.expire_at is never reused. A share link opened
@@ -88,7 +88,6 @@ import { hasUnresolvedBindingConflict } from '../infra/binding-conflicts.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
 import type { Caller } from '../ports.ts';
 import type { Platform, UnionItem } from '../../union/index.ts';
-import { pausedDataOf } from './convert-paused.ts';
 import {
   attrCodeOf,
   clickCodeKey,
@@ -1184,10 +1183,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       return null;
     } catch (error) {
       if (conversionFailure(error).code !== 50301) return { code: 50303 };
-      // B1-06zl: the switched-off pause carries { platform, reason } (BR-PROD-10, BR-TEXT-14);
-      // every other pause (no verified path, no slot) answers without data, as before.
-      const data = pausedDataOf(error);
-      return { code: 50301, ...(data === undefined ? {} : { error: { ...data } }) };
+      return { code: 50301 };
     }
   }
 

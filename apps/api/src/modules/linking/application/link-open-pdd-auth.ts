@@ -2,7 +2,7 @@
 // (link-open-wiring.ts) adding the conversion port's authorize / cacheTag / prepare hooks, as the
 // Taobao composition does (link-open-taobao.ts, which delegates its Pinduoduo opens here). The
 // shared re-check core and the jd / pdd conversion itself know no authorization.
-// Order of one Pinduoduo open: ownership (owner stage) → convert.enabled.pdd and path admission
+// Order of one Pinduoduo open: ownership (owner stage) → path admission
 // (50301) → this check (⑥, then ⑦ the slot, B1-22n) → re-check price → conversion (orchestrator
 // ruling D7-4 ②⑤).
 // The check is judged on the identity snapshot's user: the binding at (user, platform), then for an

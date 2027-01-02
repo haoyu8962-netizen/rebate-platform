@@ -115,7 +115,6 @@ export interface ParsedUrlProduct {
   readonly ref: ProductRef;
 }
 
-const TPWD_SWITCH = 'parse.tpwd.enabled';
 const JD_MODE = 'product_key.jd.mode';
 /** BR-PROD-03 解析行: MVP passwords are taobao's (京口令 has no official parse interface). */
 const TPWD_PLATFORM: RegisteredPlatform = 'taobao';
@@ -220,13 +219,6 @@ function createResolver(options: ParsingOptions) {
     return entry === null ? 'item' : String(entry.value);
   }
 
-  async function tpwdEnabled(appId: string): Promise<boolean> {
-    const entry = await config.configValue(appId, TPWD_SWITCH);
-    // The seed value is true; an explicit false (or "false"/"off") turns the stage off (02 §14).
-    if (entry === null) return true;
-    return entry.value === true || entry.value === 'true' || entry.value === 'on';
-  }
-
   /** Classifies a URL candidate into its hit, or the error with its hit (null: no table hit). */
   function classify(raw: string): { hit: ParsingHit | null; category: string | null } {
     const match = classifyParsingUrl(raw, patterns());
@@ -318,7 +310,7 @@ function createResolver(options: ParsingOptions) {
     return { ok: true, value: { item, ref } };
   }
 
-  return { classify, identify, detail, tpwdEnabled };
+  return { classify, identify, detail };
 }
 
 /**
@@ -345,9 +337,8 @@ export async function parseUrl(
 
 /**
  * B3-04h port: the official password parse for Agent quotes (TokenParser of agent tools/quote).
- * Same steps and error split as parseInput's tpwd branch: taobao only, the parse.tpwd.enabled
- * switch read first (off: 30132 before any union call), then the governed resolveLink, key
- * derivation and detail. Non-business faults are rethrown, as in parseUrl. No card, no dedup, no
+ * Same steps and error split as parseInput's tpwd branch: taobao only, the governed
+ * resolveLink, key derivation and detail. Non-business faults are rethrown, as in parseUrl. No card, no dedup, no
  * convert. Third-party password parsing is never used here (BR-AI-04: parse.third_party.enabled
  * is not read).
  * TODO(规划/11 §4.5): 真实口令识别 — blocked on 淘宝口令权限包与录制（followups F-31）
@@ -358,9 +349,6 @@ export async function parseToken(
   context: CallCtx,
 ): Promise<ParsedUrlProduct> {
   const resolver = createResolver(options);
-  if (!(await resolver.tpwdEnabled(context.appId))) {
-    throw new ParsingError(UNRECOGNIZED, 'parsing: password parsing is off');
-  }
   const identified = await resolver.identify(TPWD_PLATFORM, raw, context);
   if (!identified.ok) throw new ParsingError(identified.code, 'parsing: password not resolved');
   const product = await resolver.detail(identified.value, context);
@@ -395,9 +383,6 @@ export function createParsing(options: ParsingOptions): ParsingService {
     context: CallCtx,
     seen: Set<string>,
   ): Promise<ParsingResult | null> {
-    if (candidate.kind === 'tpwd' && !(await resolver.tpwdEnabled(context.appId))) {
-      return { kind: 'error', hit, error_code: UNRECOGNIZED };
-    }
     const identified = await resolver.identify(hit.platform, candidate.raw, context);
     if (!identified.ok) return { kind: 'error', hit, error_code: identified.code };
     // BR-PROD-08 ⑤: one card per (platform, resolved key) within this message. The key is taken

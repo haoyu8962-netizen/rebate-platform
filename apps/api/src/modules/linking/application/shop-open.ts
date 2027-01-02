@@ -4,8 +4,7 @@
 // Order of one shop entry (each refusal answers before any later stage runs):
 // not logged in (10001) → idempotency (replay / 20901 / 40901, platform idempotency) →
 // shop.entry.enabled.<platform> strictly true and shop.entry.source.<platform> one of the
-// adapter's shopConvertSources (else 30146 shop_entry_disabled) → convert.enabled.<platform>
-// (50301 with { platform, reason }, as the open) → the jump-path admission of the open
+// adapter's shopConvertSources (else 30146 shop_entry_disabled) → the jump-path admission of the open
 // (link-open-wiring.ts; BR-ATTR-27 ③, BR-PROD-10: prod without a verified Taobao path for this
 // client → 50301 without data) → the account in use (none → 50301) → authorization as the Taobao
 // open (blocked → 30153; unbound / pending_auth / released → 30101, invalid → 30102, with a one-time
@@ -41,7 +40,6 @@ import type {
   UnionRegistry,
 } from '../../union/index.ts';
 import type { CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertEnabled, convertOffReasonKey, convertPausedData } from './convert-paused.ts';
 import type { LinkOpenInput } from './link-open.ts';
 import { openScopedConfig, openScopedPids, withOpenReads } from './link-open-reads.ts';
 import { createJumpAdmission, type LinkOpenEnvironment } from './link-open-wiring.ts';
@@ -299,8 +297,6 @@ class ComposedShopOpen extends ShopOpenService {
       ...[
         `shop.entry.enabled.${platform}`,
         `shop.entry.source.${platform}`,
-        `convert.enabled.${PLATFORM}`,
-        convertOffReasonKey(PLATFORM),
         ...AUTH_CLIENTS.map((client) => `union.taobao.auth_methods.${client}`),
       ].map(async (key) => config.configValue(appId, key)),
       // The account of a caller without an unreleased binding (union-auth-reads authAccountId).
@@ -394,11 +390,6 @@ class ComposedShopOpen extends ShopOpenService {
     const { appId, userId } = caller;
     const platform = input.body.platform;
     const adapter = await this.#admit(appId, platform);
-    // convert.enabled.<platform> as the open (50301).
-    // B1-06zl: data exactly { platform, reason }, reason from convert.off_reason.<platform>.
-    if (!(await convertEnabled(config, appId, PLATFORM))) {
-      refuse(50301, { ...(await convertPausedData(config, appId, PLATFORM)) });
-    }
     // TODO(规划/11 §4.5): 淘宝打开路径的生产放行 — blocked on CAP-TB-11 实测；放行时计划里的每一步
     // （含复用的计划）也要像打开链接那样按已验证路径过滤。
     if (!this.#pathPossible(input.client)) refuse(50301);

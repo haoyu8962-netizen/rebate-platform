@@ -33,7 +33,6 @@ import {
   urlLifetimeMs,
 } from '../domain/rules.ts';
 import { inOpenReads } from './link-open-reads.ts';
-import type { PromoPrefetch } from './promo-prefetch.ts';
 import { createUnionAuthReads } from './union-auth-reads.ts';
 
 export interface RegistrationContext {
@@ -57,8 +56,6 @@ export interface LinkingOptions {
   readonly linkCode?: () => string;
   /** B1-08s: where an exhausted lk issuance is alerted (linking.link_code.exhausted). */
   readonly logger?: { error(fields: Readonly<Record<string, unknown>>, message?: string): void };
-  /** B1-06zd: given to the registrations of a product detail only (promo-prefetch.ts). */
-  readonly promoPrefetch?: PromoPrefetch;
 }
 
 /** The alert sink of lk issuance; flat fields only (no lk, user_id, link_id or attr_code). */
@@ -170,7 +167,7 @@ export function createSourceLinkReader(db: Kysely<DB>): SourceLinkReader {
 }
 
 export function createLinkRegistration(options: LinkingOptions): LinkRegistration {
-  const { db, clock, callerContext, attrCodes, config, pids, context, promoPrefetch } = options;
+  const { db, clock, callerContext, attrCodes, config, pids, context } = options;
   const sourceLinks = createSourceLinkReader(db);
 
   async function register(input: RegisterLinkInput): Promise<{ readonly linkId: string }> {
@@ -202,7 +199,7 @@ export function createLinkRegistration(options: LinkingOptions): LinkRegistratio
     const quotedAt = instant(item.quoted_at, 'quoted_at');
     const rawFetchedAt = instant(ref.rawFetchedAt, 'raw_fetched_at');
 
-    const resolved = await resolveOwnSnapshot(
+    const snapshot = await resolveOwnSnapshot(
       {
         caller,
         attrCodes,
@@ -213,20 +210,6 @@ export function createLinkRegistration(options: LinkingOptions): LinkRegistratio
       },
       { db, config, clock },
     );
-    const relationId =
-      promoPrefetch === undefined
-        ? null
-        : await promoPrefetch.relationOf(
-            appId,
-            {
-              platform,
-              entrySource: ref.source,
-              userId: caller.userId,
-              rebateBasis: input.quote.rebateBasis,
-            },
-            { pid: resolved.pid, pidScene },
-          );
-    const snapshot = relationId === null ? resolved : { ...resolved, relation_id: relationId };
     const issue = await linkCodeIssue(config, { appId, platform, userId: caller.userId }, options);
     const now = clock.now();
     const linkId = newUuidV7(now);
@@ -279,7 +262,6 @@ export function createLinkRegistration(options: LinkingOptions): LinkRegistratio
           .execute();
       }
     });
-    if (relationId !== null) promoPrefetch?.enqueue(appId, linkId);
     return { linkId };
   }
 

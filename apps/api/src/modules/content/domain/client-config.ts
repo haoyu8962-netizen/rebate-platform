@@ -24,7 +24,6 @@ import {
 import type { ConfigReport, ConfigValues } from './config-values.ts';
 import { isDedicatedConfigKey } from './dedicated-config-keys.ts';
 import { deriveInviteEligibilityDays } from './invite-eligibility.ts';
-import { killSwitchDescriptor } from './kill-switch.ts';
 
 export type ClientConfig = Schema<'Config'>;
 type PlatformCode = Schema<'PlatformCode'>;
@@ -120,11 +119,6 @@ const OPTIONAL_CONFIG_KEYS = [
 export const CLIENT_CONFIG_KEYS: readonly string[] = [
   ...REQUIRED_CONFIG_KEYS,
   ...OPTIONAL_CONFIG_KEYS,
-  ...PLATFORM_CODES.flatMap((p) => [
-    `convert.enabled.${p}`,
-    `convert.off_reason.${p}`,
-    `search.enabled.${p}`,
-  ]),
 ].filter((key) => !isDedicatedConfigKey(key));
 
 /** The h5_release bucket count: percent_bp is in 1/10000. */
@@ -287,23 +281,18 @@ export const LKG_MAX_AGE_DEFAULT_SEC = 604_800;
 
 // ---- derivations ----
 
-/** convert.enabled is on for JSON true or 'on' (the switch reading linking uses too). */
-export function isSwitchOn(value: unknown): boolean {
-  return value === true || value === 'on';
-}
-
 /**
- * on when convert is on; else maintenance only for off_reason exactly 'maintenance'. `enabled` is
- * the value in effect: the caller resolves an absent key to its registered default first.
+ * BR-PROD-10: the platforms connected in code. Purchase and search are always on there; no
+ * configuration turns them off. Every other PlatformCode is not launched.
  */
-export function purchaseStatus(enabled: unknown, offReason: unknown): PurchaseStatus {
-  if (isSwitchOn(enabled)) return 'on';
-  return offReason === 'maintenance' ? 'maintenance' : 'not_launched';
+const CONNECTED_PLATFORMS: ReadonlySet<PlatformCode> = new Set(['taobao', 'jd', 'pdd']);
+
+export function purchaseStatus(platform: PlatformCode): PurchaseStatus {
+  return CONNECTED_PLATFORMS.has(platform) ? 'on' : 'not_launched';
 }
 
-/** Only JSON true opens search. */
-export function searchStatus(enabled: unknown): SearchStatus {
-  return enabled === true ? 'on' : 'off';
+export function searchStatus(platform: PlatformCode): SearchStatus {
+  return CONNECTED_PLATFORMS.has(platform) ? 'on' : 'off';
 }
 
 /**
@@ -451,18 +440,8 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
   const platformStatus = {} as Record<PlatformCode, PurchaseStatus>;
   const searchStatuses = {} as Record<PlatformCode, SearchStatus>;
   for (const platform of PLATFORM_CODES) {
-    // B1-06zz (BR-PROD-10): an absent key takes its registered default; an invalid value is off.
-    const convertKey = `convert.enabled.${platform}`;
-    platformStatus[platform] = purchaseStatus(
-      values.has(convertKey)
-        ? switchValue(convertKey, (v) => isBoolean(v) || v === 'on')
-        : killSwitchDescriptor(convertKey)?.default,
-      switchValue(
-        `convert.off_reason.${platform}`,
-        (v) => v === 'maintenance' || v === 'not_launched',
-      ),
-    );
-    searchStatuses[platform] = searchStatus(switchValue(`search.enabled.${platform}`));
+    platformStatus[platform] = purchaseStatus(platform);
+    searchStatuses[platform] = searchStatus(platform);
   }
 
   // B3-03u (BR-AI-12): derived per caller here, so the caller's config_version covers it.

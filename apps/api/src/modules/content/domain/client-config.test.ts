@@ -9,8 +9,6 @@ import {
   h5Bucket,
   NICKNAME_LIMITS,
   PLATFORM_CODES,
-  purchaseStatus,
-  searchStatus,
   windowDays,
   type ClientConfig,
 } from './client-config.ts';
@@ -150,53 +148,39 @@ it('[AC-F1-02zzze] product_feedback / jd_plus_note win over same-named base dict
   );
 });
 
-it('[AC-F1-02c] platform and search status read their own switch rules', () => {
-  expect(purchaseStatus('on', 'maintenance')).toBe('on');
-  expect(purchaseStatus(1, 'maintenance')).toBe('maintenance');
-  expect(purchaseStatus(false, 'other')).toBe('not_launched');
-  expect(searchStatus('on')).toBe('off');
-  expect(searchStatus(true)).toBe('on');
-});
-
-it('[AC-B1-06zz] an absent conversion switch takes its registered default, off_reason still read', () => {
+it('[AC-F1-10kg] connected platforms are always on; stored rows of the removed switches are not read', () => {
   const { config, invalid } = build({
-    'convert.off_reason.taobao': 'maintenance',
-    'convert.off_reason.meituan': 'maintenance',
+    'convert.enabled.taobao': false,
+    'convert.enabled.jd': 'off',
+    'convert.off_reason.pdd': 'maintenance',
+    'search.enabled.taobao': false,
+    'convert.enabled.meituan': true,
+    'search.enabled.meituan': true,
   });
   expect(config!.features.platform_status).toEqual({
     taobao: 'on',
     jd: 'on',
     pdd: 'on',
-    meituan: 'maintenance',
+    meituan: 'not_launched',
     vip: 'not_launched',
     douyin: 'not_launched',
     eleme: 'not_launched',
     kuaishou: 'not_launched',
     suning: 'not_launched',
   });
-  expect(invalid).toEqual([]);
-});
-
-it('[AC-B1-06zz] a stored conversion switch wins over the default; an invalid one is reported and off', () => {
-  for (const value of [null, 0, 1, 'true', 'off', {}]) {
-    const { config, invalid } = build({
-      'convert.enabled.jd': value,
-      'convert.off_reason.jd': 'maintenance',
-    });
-    expect(config!.features.platform_status.jd).toBe('maintenance');
-    expect(invalid).toEqual(['convert.enabled.jd']);
-  }
-  const { config, invalid } = build({
-    'convert.enabled.jd': false,
-    'convert.enabled.pdd': 'on',
-    'convert.enabled.meituan': true,
-  });
-  expect(config!.features.platform_status).toMatchObject({
-    jd: 'not_launched',
+  expect(config!.features.search_status).toEqual({
+    taobao: 'on',
+    jd: 'on',
     pdd: 'on',
-    meituan: 'on',
+    meituan: 'off',
+    vip: 'off',
+    douyin: 'off',
+    eleme: 'off',
+    kuaishou: 'off',
+    suning: 'off',
   });
   expect(invalid).toEqual([]);
+  expect(CLIENT_CONFIG_KEYS.filter((key) => /^(convert|search)\./.test(key))).toEqual([]);
 });
 
 it('[AC-F1-02c] agent availability: master switch, whitelist and guests', () => {
@@ -252,9 +236,8 @@ it('[AC-F1-02c] claim window rounds down to days and is null otherwise', () => {
   expect(windowDays(2_147_483_648)).toBeNull();
 });
 
-it('[AC-F1-02c] the key list covers every platform switch once', () => {
+it('[AC-F1-02c] the key list holds every key once', () => {
   expect(new Set(CLIENT_CONFIG_KEYS).size).toBe(CLIENT_CONFIG_KEYS.length);
-  expect(CLIENT_CONFIG_KEYS).toContain('search.enabled.suning');
   expect(CLIENT_CONFIG_KEYS).not.toContain('link_patterns');
   expect(CLIENT_CONFIG_KEYS).not.toContain('invite.required');
 });

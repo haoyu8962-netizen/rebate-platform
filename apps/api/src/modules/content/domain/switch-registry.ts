@@ -3,8 +3,6 @@
 // registry only describes the switches (value type, default for the admin list, permission points
 // of 04 §11.2, whether the admin console may change it); reading a switch's value still goes
 // through ContentReader.configValue, and each reader decides what a missing value means to it.
-// B1-06zz (BR-PROD-10): the readers of convert.enabled.<platform> (linking, GET /v1/config) take
-// the default registered here when the app has no row.
 //
 // Key patterns: a placeholder `<platform>`, `<channel>`, `<pay_channel>` or `<name>` stands for
 // exactly one segment of lowercase letters, digits and underscores; every other segment matches
@@ -25,7 +23,7 @@ export type SwitchValueType =
 /**
  * A switch's default: the value that takes effect while the app has no config_items row for the
  * key (true for on, false for off, an enum value for an enum); null where 04 §10.2 leaves it
- * undecided (「on / off」, 「见 BR-PROD-10 细则」) and for every object-valued switch
+ * undecided (「on / off」) and for every object-valued switch
  * (agent.model_route). Seed values that 04 §10.2 writes separately (rows the seeds insert) are
  * not recorded here.
  */
@@ -33,7 +31,7 @@ export type SwitchDefault = boolean | string | null;
 
 /** One registered switch: a literal key or a key pattern with one placeholder segment. */
 export interface SwitchSpec {
-  /** The key or key pattern as written in 04 §10.2, e.g. `convert.enabled.<platform>`. */
+  /** The key or key pattern as written in 04 §10.2, e.g. `credit.enabled.<platform>`. */
   readonly pattern: string;
   readonly valueType: SwitchValueType;
   /** Default of every key of this pattern whose placeholder value is not in defaultOverrides. */
@@ -89,14 +87,8 @@ function spec(
 
 // 规划/04 §10.2 defaults and §11.2 permissions are recorded per key, never inferred by prefix.
 const REGISTRY: readonly SwitchSpec[] = Object.freeze([
-  // B1-06zz (BR-PROD-10 细则「转链开关的默认值」): on for the connected platforms, off elsewhere.
-  spec('convert.enabled.<platform>', false, ALL, {
-    defaultOverrides: { taobao: true, jd: true, pdd: true },
-  }),
-  spec('convert.off_reason.<platform>', 'not_launched', ALL, {
-    valueType: { kind: 'enum', values: ['not_launched', 'maintenance'] },
-  }),
-  spec('search.enabled.<platform>', null, ALL),
+  // Purchase, search and password parsing have no switch: they are always on for the connected
+  // platforms (BR-PROD-10).
   // B1-05zj (D10-664 S-09, D10-736): the product detail v3 switches, in 04 §10.2 table order.
   // `<platform>` here means taobao / jd / pdd (the admin list spells them out, LISTED_VALUES
   // below); every key of a pattern shares the one default (off) and no per-platform override is
@@ -110,7 +102,6 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
   spec('detail.coupon_end.enabled.<platform>', false, ALL),
   // 京东详情的 PLUS 提示, on (BR-CALC-17 细则).
   spec('detail.jd_plus_note.enabled', true, ALL),
-  spec('parse.tpwd.enabled', true, ALL),
   spec('pdd.direct_convert.enabled', false, ALL),
   spec('agent.enabled', false, ALL),
   // Enabling public access requires the registration-number check owned by the agent module.
