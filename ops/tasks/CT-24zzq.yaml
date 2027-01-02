@@ -10,7 +10,7 @@ type: contract
 refs: [BR-WDR-29, BR-ID-34]
 refs_hash:
   BR-WDR-29: '296973911228'
-  BR-ID-34: 781dd24dcf8f
+  BR-ID-34: c06ca3ef7a4a
 contract_sections: ['11.1']
 deps: []
 paths:
