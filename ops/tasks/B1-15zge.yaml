@@ -2,9 +2,9 @@ id: B1-15zge
 repo: rebate-platform
 title: 'B1-15zge：海报队列改成每个内容只允许一个在途任务——poster 队列策略由 standard 改为 exclusive，发任务改用不带时间片的 singletonKey'
 type: impl
-# 只是登记，没有排期。来由：B1-15zgc 代码评审第 2 轮剩下的一条 S1，负责人 2027-01-01 定接受现状、队列改造另登记任务（ops/approvals.yaml 第 324 条）。
-# 现状（B1-15zgc）：任务 id 由任务名、模板版本与内容哈希、300 秒时间片序号算出，只在同一个时间片里去重；首个任务到下一个时间片还没结束时，
-#   同一内容会再插入一个任务，可能各画一次、各上传一次。地址不变、不出错图、不丢任务，不涉及资金与归属。
+# 只是登记，没有排期。来由：B1-15zgc 代码评审第 2 轮剩下的一条 S1，负责人 2027-01-01 定接受现状、队列改造另登记任务（ops/approvals.yaml 第 324 条，剩余情形的补充见第 325 条）。
+# 现状（B1-15zgc）：任务 id 由任务名、模板版本与内容哈希、300 秒时间片序号算出，只在同一个时间片里去重；旧任务仍在途时，
+#   之后每个时间片里再次请求都可能再插入一个同内容任务（每片最多一个），积压跨几个时间片就可能有几个同内容任务在途，各画一次、各上传一次。地址不变、不出错图、不丢任务，不涉及资金与归属。
 # 要做：
 #   ① platform/queue/catalog.ts 把 poster 的策略改为 exclusive；同目录 index.ts 说明里的策略清单一并核对。
 #   ② content 下发任务的那一处（application/invite-poster-url.ts 的 find）改传 singletonKey，值不带时间片；去掉 invite-poster-shared.ts 里带时间片的任务 id（invitePosterJobId）。
