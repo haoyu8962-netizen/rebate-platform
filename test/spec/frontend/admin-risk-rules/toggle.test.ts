@@ -8,6 +8,7 @@ import {
   action,
   button,
   click,
+  confirmChange,
   enabled,
   fill,
   loaded,
@@ -16,11 +17,10 @@ import {
   row,
   settled,
   start,
-  verify,
 } from './helpers.ts';
 
 it(
-  '[AC-F1-10fa-CHANGE#1] 连续停用、启用各验证一次；带最新版本与选填原因，不带幂等头，成功按返回行更新',
+  '[AC-F1-10fa-CHANGE#1] 连续停用、启用各确认一次即提交，不请求二次验证、不带凭证；带最新版本与选填原因，不带幂等头，成功按返回行更新',
   async () => {
     const server = createServer();
     server.once('POST', DISABLE, () => {
@@ -37,7 +37,7 @@ it(
     expect(server.requests('POST', VERIFY)).toEqual([]);
     expect(server.writes()).toEqual([]);
     enabled(true, TARGET, true);
-    await verify(first);
+    await confirmChange(first);
     await waitFor(() => expect(row().textContent).toContain('服务端返回的新规则名'));
     enabled(false);
     expect(row().textContent).toMatch(/2026[-/]10[-/]23/);
@@ -48,24 +48,17 @@ it(
     });
     await settled(server);
     const second = await start('enable');
-    // A previous proof must not silently authorize another action.
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
     expect(server.writes()).toHaveLength(1);
-    await verify(second);
+    await confirmChange(second);
     await waitFor(() => {
       expect(server.requests('POST', ENABLE)).toHaveLength(1);
       enabled(true);
     });
     await settled(server);
     expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 19 });
-    expect(server.requests('POST', VERIFY).map((request) => request.body)).toEqual([
-      { tier: 'totp', code: '123456' },
-      { tier: 'totp', code: '123456' },
-    ]);
-    expect(server.writes().map((request) => request.headers.get('X-Step-Up-Token'))).toEqual([
-      'test-totp-1',
-      'test-totp-2',
-    ]);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
+    expect(server.writes().every((request) => !request.headers.has('X-Step-Up-Token'))).toBe(true);
     expect(server.writes().every((request) => !request.headers.has('Idempotency-Key'))).toBe(true);
     expect(server.writes().map((request) => request.path)).toEqual([DISABLE, ENABLE]);
     expect(server.requests('GET', LIST)).toHaveLength(1);
@@ -74,20 +67,23 @@ it(
 );
 
 it(
-  '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用仍必须动态码，允许正好 200 字的原因',
+  '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用也不要动态码，允许正好 200 字的原因',
   async () => {
     const server = createServer([item({ status: 'disabled', version: 0 })]);
     await mount(server, SUPER);
     const reason = '核'.repeat(200);
     const modal = await start('enable', reason);
     expect(server.writes()).toEqual([]);
-    await verify(modal);
+    await confirmChange(modal);
     await waitFor(() => {
       expect(server.requests('POST', ENABLE)).toHaveLength(1);
       enabled(true);
     });
     expect(server.requests('POST', ENABLE)[0]!.body).toEqual({ expected_version: 0, reason });
-    expect(server.requests('POST', VERIFY)).toHaveLength(1);
+    expect(server.writes()).toHaveLength(1);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
+    expect(server.writes()[0]!.headers.has('X-Step-Up-Token')).toBe(false);
+    expect(server.writes()[0]!.headers.has('Idempotency-Key')).toBe(false);
   },
   FLOW_TIMEOUT,
 );
@@ -125,7 +121,7 @@ it.each(['enable', 'disable'] as const)(
       return ok(server.state[0]);
     });
     await mount(server);
-    await verify(await start(operation));
+    await confirmChange(await start(operation));
     await waitFor(() => {
       expect(server.requests('POST', path)).toHaveLength(1);
       enabled(!initiallyEnabled);
@@ -136,28 +132,37 @@ it.each(['enable', 'disable'] as const)(
         .queryAllByRole('alert')
         .some((node) => /失败|冲突|已被.*修改/.test(node.textContent ?? '')),
     ).toBe(false);
-    await verify(await start(initiallyEnabled ? 'enable' : 'disable'));
+    await confirmChange(await start(initiallyEnabled ? 'enable' : 'disable'));
     await waitFor(() => expect(server.writes()).toHaveLength(2));
     await settled(server);
     enabled(initiallyEnabled);
     expect(server.writes()[1]!.body).toEqual({ expected_version: 7 });
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
   },
   FLOW_TIMEOUT,
 );
 
 it(
-  '[AC-F1-10fa-CHANGE#5] 取消动态码不写入、不乐观改状态，下一次操作仍需验证',
+  '[AC-F1-10fa-CHANGE#5] 取消确认不写入、不乐观改状态，下一次操作仍需确认',
   async () => {
     const { server } = await mount();
     const modal = await start();
+    expect(server.writes()).toEqual([]);
     await click(button(modal, '取消'));
     await settled(server);
+    expect(screen.queryAllByRole('dialog')).toHaveLength(0);
     enabled(true);
     expect(server.writes()).toEqual([]);
     expect(server.requests('POST', VERIFY)).toEqual([]);
     expect(within(mainElement()).queryByText(TARGET, { exact: true })).not.toBeNull();
-    expect(await start()).toBeDefined();
+    const next = await start();
+    expect(next).toBeDefined();
     expect(server.writes()).toEqual([]);
+    await confirmChange(next);
+    await waitFor(() => enabled(false));
+    await settled(server);
+    expect(server.writes().map((request) => request.path)).toEqual([DISABLE]);
+    expect(server.requests('POST', VERIFY)).toHaveLength(0);
   },
   FLOW_TIMEOUT,
 );

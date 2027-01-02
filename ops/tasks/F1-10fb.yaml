@@ -1,0 +1,148 @@
+id: F1-10fb
+repo: rebate-platform
+title: '后台侧栏「风控」的可见条件加 config.risk；风控规则启停确认后直接提交，不再弹动态码（BR-ID-34 none 档）'
+type: impl
+# 负责人 2026-12-24 同意改两份旧用例，2026-12-31 在同一会话选「提交并开 PR」。
+# 依据：规划/04 §11.2（查看规则清单与启停都用 config.risk）；F1-10fa 台账写明要把 config.risk 加进该菜单项，当时因冻结用例钉着旧条件没有做。
+# 做：resources/index.ts 的 risk 可见条件加 config.risk；RiskPage.tsx 只同步注释。
+# 不做：权限点、接口、契约、服务端校验都不改；只持 risk.freeze / ban / blocklist 的账号进风控页照旧提示没有权限。
+# 2026-12-31 扩大范围：负责人在同一会话选「这次一起改：去掉这个弹窗，改约 13 条旧测试并重新评审；PR 会晚一些」，答的是「启停风控规则时多出来的那次动态码，怎么处理？」。
+#   启停规则是 none 档（BR-ID-34），接口从 2026-11-23 起已不要二次验证：【确认启用 / 停用】直接提交，不弹动态码、不请求验证接口、不带凭证，弹窗代码与文案一并删掉。
+#   选填原因、取消不提交、版本号、各错误提示、结果不明时重读列表都不变；万一收到 10003：提示失败，不验证、不自动重发。
+#   申诉结案撤销冻结（sudo）的验证不动。F1-08czr 的后续任务不用再改风控规则这一处。
+# 代码评审第 1、2 轮（S1）指出缺「只持 config.risk 的账号能点启停、且不再问动态码」的用例，补在 admin-risk-menu/ 下。
+# 共用夹具 admin-shell/fixtures.ts 的 MENU 表 risk 行加 config.risk，menu.test.ts 的 [AC-F1-06e-MENU#2]、
+# [AC-F1-06e-MENU#4]（单独授予 config.risk）的期望随之变；换回旧夹具这两条变红。
+refs: [BR-ID-34]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+deps: [F1-10fa]
+paths:
+  - 'apps/admin/src/resources/index.ts'
+  - 'apps/admin/src/resources/risk-menu.test.ts' # 新文件
+  - 'apps/admin/src/pages/risk/RiskPage.tsx' # 只改注释
+  - 'apps/admin/src/pages/risk/{RulesTab,ConfirmModal}.tsx' # ConfirmModal 只改注释
+  - 'apps/admin/src/pages/risk/model.ts' # 去掉验证接口地址
+  - 'apps/admin/src/pages/risk/RulesTab.test.tsx' # 新文件
+  - 'apps/admin/src/texts/risk.ts' # 去掉动态码文案
+test_paths:
+  - 'test/spec/frontend/admin-risk-menu/**' # 新目录
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+  - 'test/spec/frontend/admin-risk-rules/**'
+# 夹具登记（写法照 F1-08cj）：test/spec/frontend/admin-shell/fixtures.ts 只改一处，随写测提交走，之后不再变；其他账号、其他菜单一字不动：
+#   MENU 的「风控」一行，权限点清单末尾加 'config.risk'（数组因此折行）。
+#   反向验证：夹具改回基线后，[AC-F1-06e-MENU#2]、[AC-F1-06e-MENU#4]（单独授予 config.risk）在新实现上变红。
+# test/spec/frontend/admin-risk-rules/{fixtures,helpers}.ts：假服务端的启停不再要求凭证；公共步骤由「确认 + 动态码」改为「确认即提交」。其他导出与行为不变。
+#   用例改动见 modify_existing；块外只有导入的增减。反向验证：页面换回旧弹窗后，登记的启停用例都变红。
+protected_paths:
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+  - 'test/spec/frontend/admin-risk-rules/fixtures.ts'
+  - 'test/spec/frontend/admin-risk-rules/helpers.ts'
+  - 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+  - 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+  - 'test/spec/frontend/admin-risk-rules/source.test.ts'
+  - 'test/spec/frontend/admin-risk-rules/pages.browser.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-risk-rules/list.test.ts'
+    test: '[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只持 config.risk 的账号：由「没有风控链接、不请求列表」改为「有风控链接、直接显示规则表格、没有页签、恰好请求一次列表」；其余断言不动'
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#1] 连续停用、启用各验证一次；带最新版本与选填原因，不带幂等头，成功按返回行更新'
+    retitle_to: '[AC-F1-10fa-CHANGE#1] 连续停用、启用各确认一次即提交，不请求二次验证、不带凭证；带最新版本与选填原因，不带幂等头，成功按返回行更新'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '由「确认后填动态码、带凭证写入」改为「确认即写入、没有验证请求和凭证头」；请求体、次数、返回行更新的断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用仍必须动态码，允许正好 200 字的原因'
+    retitle_to: '[AC-F1-10fa-CHANGE#2] 超管从 version=0 启用也不要动态码，允许正好 200 字的原因'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '同上；version=0 与 200 字原因的请求体断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#4] enable 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只去掉填动态码的一步，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#4] disable 返回目标状态且版本未增加也视为成功，下一次使用服务端原版本'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只去掉填动态码的一步，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#5] 取消动态码不写入、不乐观改状态，下一次操作仍需验证'
+    retitle_to: '[AC-F1-10fa-CHANGE#5] 取消确认不写入、不乐观改状态，下一次操作仍需确认'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '取消的对象由动态码弹窗改为确认框；不写入、状态不变、下次仍先确认'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#1] 20902 risk_rule 提示刷新并重读，不盲目重发；下一次带刷新后的版本'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只去掉填动态码的一步，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#2] 冲突后的重读失败清除旧行，重试失败仍不展示旧数据'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只去掉填动态码的一步，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#3] 20001 fields=[rule_id] 提示规则不存在并刷新，删除过期行'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '只去掉填动态码的一步，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#4] enable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求。标题仍是旧说法：检查器不许给 it.each 的用例改名'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#4] disable 收到 10003 totp 不复用旧凭据，重新验证后才发相同请求'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '启停不做二次验证，10003 不再是正常分支：提示失败、恰好一次写请求、没有验证请求。标题仍是旧说法：检查器不许给 it.each 的用例改名'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#5] 写入 10403 明确无权限，不把它当动态码过期再次验证'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '验证请求由 1 次改为 0 次，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#6] 动态码错误不发启停，原状态不变且保留验证提示'
+    retitle_to: '[AC-F1-10fa-ERROR#6] 验证接口不可用也不影响启停：确认后不请求它，直接写入一次并更新状态'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '页面不再有动态码输入，原场景不存在；改为断言启停与验证接口无关'
+  - file: 'test/spec/frontend/admin-risk-rules/errors.test.ts'
+    test: '[AC-F1-10fa-ERROR#7] 启停网络失败显示错误，不宣称成功或自动重发'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '验证请求由 1 次改为 0 次，其余断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/source.test.ts'
+    test: '[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它并复用现有二次验证组件'
+    retitle_to: '[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它；规则清单不引用二次验证组件'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '由「须复用验证组件」改为「规则清单不得引用验证组件」（none 档不留死代码）；文案登记的断言不变'
+  - file: 'test/spec/frontend/admin-risk-rules/pages.browser.test.ts'
+    test: '[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都弹动态码，确认后才带各自凭据写入'
+    retitle_to: '[AC-F1-10fa-BROWSER#2] 浏览器连续停用和启用都先确认再写入，全程不弹动态码、不带凭据'
+    reason: rule_change
+    br: [BR-ID-34]
+    note: '由「确认后填动态码、带凭证写入」改为「确认即写入」；请求体、路径、次数、不带幂等头的断言不变'
+red_exempt:
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    test: '[AC-F1-10fa-CHANGE#3] 超过 200 字不能发送违规 reason；可限制输入或提示校验错误'
+    reason: '本单不改这条行为，用例原样保留，新旧页面上都通过'
+red_exempt_outside:
+  - file: 'test/spec/frontend/admin-risk-rules/toggle.test.ts'
+    reason: '块外只有导入增减；没登记的用例一字不动'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-risk-menu/**'
+  - 'test/spec/frontend/admin-shell/**'
+  - 'test/spec/frontend/admin-risk-rules/**'
+  - 'test/spec/frontend/admin-two-factor-optional/settings.test.ts'
+status: done
+pr: 1477

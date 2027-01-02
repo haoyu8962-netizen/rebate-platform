@@ -81,7 +81,6 @@ export function createServer(initial = rows()) {
   const log: RequestLog[] = [];
   const overrides: { method: string; path: string; reply: Reply }[] = [];
   let verification = 0;
-  let consumed = 0;
   let pending = 0;
   function normal(request: RequestLog): Response {
     if (request.method === 'GET' && request.path === LIST) return ok({ items: state });
@@ -97,12 +96,6 @@ export function createServer(initial = rows()) {
     }
     const match = /^\/admin\/v1\/risk-rules\/([^/]+)\/(enable|disable)$/.exec(request.path);
     if (request.method === 'POST' && match) {
-      if (
-        verification === consumed ||
-        request.headers.get('X-Step-Up-Token') !== `test-totp-${verification}`
-      )
-        return failure(10003, { tier: 'totp' });
-      consumed = verification;
       const entry = state.find((value) => value.rule_id === decodeURIComponent(match[1]!));
       if (!entry) return failure(20001, { fields: ['rule_id'] });
       const body = request.body as Schema<'AdminRiskRuleStatusChangeRequest'>;

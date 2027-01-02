@@ -1,7 +1,8 @@
-// Risk page (/risk and /risk/appeals, sidebar 「风控」). The sidebar shows it to any risk.* account;
-// each part has its own read permission: 规则清单 needs config.risk (GET /admin/v1/risk-rules),
-// 申诉 needs risk.appeal (GET /admin/v1/appeals). The tabs show only when both are readable; with one
-// of them, that part is the page. With neither, the page says so and sends nothing.
+// Risk page (/risk and /risk/appeals, sidebar 「风控」). The sidebar shows it to any risk.* account
+// and to config.risk (resources/index.ts); each part has its own read permission: 规则清单 needs
+// config.risk (GET /admin/v1/risk-rules), 申诉 needs risk.appeal (GET /admin/v1/appeals). The tabs
+// show only when both are readable; with one of them, that part is the page. With neither, the page
+// says so and sends nothing.
 import { Button, Card, Flex, Tabs } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';

@@ -34,7 +34,12 @@ export const MENU = [
   ],
   ['规则与配置', 'switches', '紧急开关', ['switch.all', 'switch.payout', 'switch.pay']],
   ['规则与配置', 'unions', '联盟账号与推广位', ['union.account_auth', 'union.pid']],
-  ['风控与 AI', 'risk', '风控', ['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal']],
+  [
+    '风控与 AI',
+    'risk',
+    '风控',
+    ['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal', 'config.risk'],
+  ],
   ['风控与 AI', 'agent-traces', 'AI 助手记录', ['agent.trace', 'agent.report', 'feedback.view']],
   ['数据', 'reports', '报表', 'authenticated'],
   ['系统', 'admins', '后台账号与权限', 'super'],

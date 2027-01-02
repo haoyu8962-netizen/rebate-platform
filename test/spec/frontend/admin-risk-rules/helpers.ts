@@ -129,7 +129,7 @@ export function enabled(value: boolean, id = TARGET, hidden = false) {
   const toggle = scope.queryByRole('switch', { hidden });
   if (toggle !== null) expect(toggle.getAttribute('aria-checked')).toBe(String(value));
   else if (hidden) {
-    // StepUpModal hides the table from accessibility; hidden buttons have no accessible name.
+    // 确认框可能遮住表格，隐藏的按钮没有无障碍名称。
     const label = value ? /停用/ : /启用/;
     expect(
       scope
@@ -149,7 +149,6 @@ export async function fill(input: HTMLElement, value: string) {
     fireEvent.change(input, { target: { value } });
   });
 }
-/** Supports a single confirmation dialog followed by the existing totp component. */
 export async function start(
   target: 'enable' | 'disable' = 'disable',
   reason?: string,
@@ -158,22 +157,20 @@ export async function start(
   await loaded(id);
   await click(action(target, id));
   await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(1));
-  let modal = screen.getByRole('dialog');
+  const modal = screen.getByRole('dialog');
+  expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);
+  button(modal, target === 'enable' ? '确认启用' : '确认停用');
   if (reason !== undefined) {
     const input = within(modal).queryByRole('textbox', { name: /原因|理由|备注/ });
     expect(input, 'optional reason field').not.toBeNull();
     await fill(input!, reason);
   }
-  if (within(modal).queryByLabelText('动态码', { exact: true }) === null) {
-    await click(button(modal, /确认|验证并|继续/));
-    modal = await dialog('二次验证 · 动态码');
-  }
-  expect(within(modal).queryByLabelText('动态码', { exact: true })).not.toBeNull();
   return modal;
 }
-export async function verify(modal: HTMLElement) {
-  await fill(within(modal).getByLabelText('动态码', { exact: true }), '123456');
-  await click(button(modal, '验证并继续'));
+export async function confirmChange(modal: HTMLElement) {
+  await click(button(modal, /^确认(启用|停用)$/));
+  expect(screen.queryAllByLabelText(/动态码/)).toHaveLength(0);
+  expect(screen.queryAllByRole('dialog', { name: /二次验证|动态码/ })).toHaveLength(0);
 }
 export async function notice(pattern: RegExp) {
   await waitFor(() =>

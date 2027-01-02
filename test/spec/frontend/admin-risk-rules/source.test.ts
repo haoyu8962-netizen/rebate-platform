@@ -11,12 +11,12 @@ function files(directory: string): string[] {
   );
 }
 
-it('[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它并复用现有二次验证组件', () => {
+it('[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它；规则清单不引用二次验证组件', () => {
   expect(existsSync(join(root, 'texts/risk.ts')), 'risk text registry').toBe(true);
   const imports: string[] = [];
-  const used = new Set<string>();
-  const components = new Set<string>();
-  for (const path of files(join(root, 'pages/risk')).filter(
+  const rulesDirectory = join(root, 'pages/risk');
+  const stepUpReferences: string[] = [];
+  for (const path of files(rulesDirectory).filter(
     (path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path),
   )) {
     const source = ts.createSourceFile(
@@ -33,30 +33,18 @@ it('[AC-F1-10fa-SOURCE#1] 风控文案登记在 texts/risk.ts，页面引用它�
         !node.importClause?.isTypeOnly
       ) {
         imports.push(node.moduleSpecifier.text);
-        if (/components\/step-up(?:\/index\.ts)?$/.test(node.moduleSpecifier.text)) {
-          const bindings = node.importClause?.namedBindings;
-          if (bindings && ts.isNamedImports(bindings))
-            for (const binding of bindings.elements) {
-              if ((binding.propertyName ?? binding.name).text === 'StepUpModal')
-                components.add(binding.name.text);
-            }
-        }
       }
-      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
-        used.add(node.tagName.getText(source));
+      // 申诉结案撤销冻结仍需验证，只查规则清单所在目录。
       if (
-        ts.isCallExpression(node) &&
-        /(?:^|\.)(?:createElement|jsx|jsxs)$/.test(node.expression.getText(source)) &&
-        node.arguments[0]
+        dirname(path) === rulesDirectory &&
+        ts.isStringLiteralLike(node) &&
+        /(?:^|\/)components\/step-up(?:\/|$)/.test(node.text)
       )
-        used.add(node.arguments[0].getText(source));
+        stepUpReferences.push(path);
       ts.forEachChild(node, visit);
     }
     visit(source);
   }
   expect(imports.some((path) => /texts\/risk\.ts$/.test(path))).toBe(true);
-  expect(
-    [...components].some((name) => used.has(name)),
-    'reuse StepUpModal',
-  ).toBe(true);
+  expect(stepUpReferences).toEqual([]);
 });
