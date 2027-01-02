@@ -62,7 +62,7 @@ it.each([
 
 it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新建行为版本 1，同时写一条历史与一条审计，响应即当前开关', async () => {
   const f = await setup(h);
-  const key = 'convert.off_reason.pdd';
+  const key = 'watch.enabled.pdd';
   const caller = await member(h, f, ['switch.all']);
   const token = await stepUp(f, caller);
   const before = await snapshot(h, f.appId);
@@ -71,17 +71,17 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
       f.app,
       caller,
       key,
-      { value: 'maintenance', expected_version: 0, reason: '拼多多维护' },
+      { value: true, expected_version: 0, reason: '打开拼多多找券' },
       token,
     ),
   );
   const at = f.clock.now();
   expect(row).toMatchObject({
     key,
-    value: 'maintenance',
-    default: 'not_launched',
-    value_type: 'enum',
-    options: ['not_launched', 'maintenance'],
+    value: true,
+    default: false,
+    value_type: 'boolean',
+    options: null,
     permissions: ['switch.all'],
     admin_editable: true,
     version: 1,
@@ -90,7 +90,7 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
   expect(instant(row.updated_at)).toBe(at.toISOString());
   expect(await item(h, f.appId, key)).toMatchObject({
     app_id: f.appId,
-    value: 'maintenance',
+    value: true,
     version: 1,
     updated_by: caller.account.username,
     updated_at: at,
@@ -100,10 +100,10 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
       app_id: f.appId,
       key,
       version: 1,
-      value: 'maintenance',
+      value: true,
       updated_by: caller.account.username,
       updated_by_admin_id: caller.account.id,
-      reason: '拼多多维护',
+      reason: '打开拼多多找券',
       created_at: at,
     }),
   ]);
@@ -112,12 +112,12 @@ it('[AC-F1-10d#18] §9.2 #3 首次写入：无行且 expected_version=0 时新�
     key,
     from: 0,
     to: 1,
-    after: 'maintenance',
-    reason: '拼多多维护',
+    after: true,
+    reason: '打开拼多多找券',
   });
   const listed = (await listAll(f, f.token)).find((r) => r.key === key);
   expect(listed).toMatchObject({
-    value: 'maintenance',
+    value: true,
     version: 1,
     updated_by: caller.account.username,
   });
@@ -325,6 +325,7 @@ it('[AC-F1-10d#23] §9.2 #3 历史行写不进（新版本号已被占用）时�
 });
 
 // 二次验证的当前规则以本块断言为准。
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   ['withdraw.enabled', 'switch.payout', [false]],
   // BR-INV-21: turning the invite binding off and on again both alert.
@@ -342,6 +343,21 @@ it.each([
     const caller = await member(h, f, [point]);
     let token = await stepUp(f, caller);
     let mark = f.lines.length;
+    if (key === 'parse.tpwd.enabled') {
+      // 已删的键：库里留着旧行，改成什么值都按 key 拒绝，不写行、历史、审计，也不打告警。
+      const before = await snapshot(h, f.appId);
+      for (const value of [...steps, 'off']) {
+        await rejected(
+          await put(f.app, caller, key, { value, expected_version: 1 }, token),
+          'update',
+          20001,
+          { fields: ['key'] },
+        );
+      }
+      expect(await snapshot(h, f.appId)).toEqual(before);
+      expect(alertLines(f.lines, mark)).toEqual([]);
+      return;
+    }
     await rejected(
       await put(f.app, caller, key, { value: 'off', expected_version: 1 }, token),
       'update',
@@ -392,6 +408,7 @@ it.each([
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   ['withdraw.enabled', true, false],
   ['growth.invite_bind.enabled', true, false],
@@ -407,6 +424,22 @@ it.each([
     const reader = createContentReader({ db: h.db, clock: f.clock });
     expect(await reader.configValue(f.appId, key)).toStrictEqual({ value: oldValue, version: 5 });
     expect(await reader.configValue(otherApp, key)).toStrictEqual({ value: oldValue, version: 5 });
+    if (key === 'convert.off_reason.jd') {
+      // 已删的键：后台改它按 key 拒绝，旧行原样留着，推进 10 秒后读取方看到的仍是旧行。
+      const before = await snapshot(h, f.appId);
+      await rejected(
+        await put(f.app, owner(f), key, { value: newValue, expected_version: 5 }, token),
+        'update',
+        20001,
+        { fields: ['key'] },
+      );
+      f.clock.advanceMs(SWITCH_EFFECTIVE_MS);
+      expect(await snapshot(h, f.appId)).toEqual(before);
+      for (const app of [f.appId, otherApp]) {
+        expect(await reader.configValue(app, key)).toStrictEqual({ value: oldValue, version: 5 });
+      }
+      return;
+    }
     await updated(await put(f.app, owner(f), key, { value: newValue, expected_version: 5 }, token));
     f.clock.advanceMs(SWITCH_EFFECTIVE_MS);
     expect(await reader.configValue(f.appId, key)).toStrictEqual({ value: newValue, version: 6 });

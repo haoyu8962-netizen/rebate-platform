@@ -111,7 +111,7 @@ it.each([
       expect(a.pid).not.toBe(b.pid);
       expect(await f.active('share')).toEqual([a, b]);
     }
-    if (platform === 'taobao') await storeConfig(f.db, f.appId, SHARE_SWITCH, true);
+    if (platform === 'taobao') await storeConfig(f.db, f.appId, SHARE_SWITCH, false);
     const { card } = await source(f);
     const convert = vi.mocked(DemoUnionAdapter.prototype.convert).mockClear();
     if (platform === 'taobao') convert.mockResolvedValueOnce(promotion());

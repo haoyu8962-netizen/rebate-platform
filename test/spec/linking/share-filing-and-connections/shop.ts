@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { storeConfig, storeSwitch } from '../convert-off-reason/kit.ts';
+import { storeConfig } from '../convert-off-reason/kit.ts';
 import { expectRefused } from '../shares/kit.ts';
 import { PATH } from '../shop-open/http-kit.ts';
 import type { Environment } from './app.ts';
@@ -17,7 +17,11 @@ export async function shop(
   const db = h.db();
   await storeConfig(db, appId, 'shop.entry.enabled.taobao', true);
   await storeConfig(db, appId, 'shop.entry.source.taobao', 'dataoke');
-  if (mode === 'off') await storeSwitch(db, appId, 'taobao', false, 'maintenance');
+  // 'off': the rows that once closed the conversion are still there; nothing reads them (BR-PROD-10).
+  if (mode === 'off') {
+    await storeConfig(db, appId, 'convert.enabled.taobao', false);
+    await storeConfig(db, appId, 'convert.off_reason.taobao', 'maintenance');
+  }
   const users = [await t.user({ taobao: 'absent' })];
   while (mode !== 'same' && users.length < count) users.push(await t.user({ taobao: 'absent' }));
   const keys = Array.from({ length: count }, () => randomUUID());
@@ -31,12 +35,6 @@ export async function shop(
     await available();
     const rows = await sessions();
     expect(await h.persisted(appId)).toEqual({ links: [], materials: [] });
-    if (mode === 'off') {
-      const { data } = await expectRefused(responses[0]!, 503, 50301);
-      expect(data).toEqual({ platform: 'taobao', reason: 'maintenance' });
-      expect(rows).toEqual([]);
-      return;
-    }
     const issued = new Set<string>();
     for (const [i, response] of responses.entries()) {
       const { data } = await expectRefused(response, 422, 30101);

@@ -5,11 +5,10 @@ import { propParams } from '@couli/testing';
 import { createSearchProductsHandler } from '../../../../apps/api/src/modules/agent/tools/search/index.ts';
 import { candidate, card, context, fixture, keys } from './kit.ts';
 
-it('[AC-B3-04b#1][BR-PROD-10][BR-AI-09] 平台开关与参数取交集，所有启用平台在任一结果返回前启动', async () => {
+it('[AC-B3-04b#1][BR-PROD-10][BR-AI-09] 只查参数指定的平台，且都在任一结果返回前启动', async () => {
   const tb = candidate('tb:synthetic-a');
   const jd = candidate('jd:synthetic-a', 900, 'jd');
   const h = fixture([tb, jd]);
-  h.settings.set('search.enabled.pdd', false);
   const bothStarted = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const started: string[] = [];
@@ -21,7 +20,7 @@ it('[AC-B3-04b#1][BR-PROD-10][BR-AI-09] 平台开关与参数取交集，所有�
   });
   // Construct outside any catch: the skeleton fails with NotImplemented, never a timeout.
   const handler = createSearchProductsHandler(h.deps);
-  const running = handler.run({ q: '合成商品', platforms: ['taobao', 'jd', 'pdd'] }, context());
+  const running = handler.run({ q: '合成商品', platforms: ['taobao', 'jd'] }, context());
   try {
     await bothStarted.promise;
     expect(started.toSorted()).toEqual(['jd', 'taobao']);
@@ -89,19 +88,17 @@ it('[AC-B3-04b#30][BR-AI-09] 固定上游名次，随机佣金比例变化不影
   );
 }, 60_000);
 
-it('[AC-B3-04b#2][BR-PROD-10] 未传 platforms 查开启集合；指定平台不扩展，缺配置默认关闭且每轮重读', async () => {
+it('[AC-B3-04b#2][BR-PROD-10] 未传 platforms 查全部已接入平台；指定平台不扩展', async () => {
   const h = fixture([candidate('tb:synthetic-a')]);
-  h.settings.delete('search.enabled.pdd');
+  const searched = () => h.searchProducts.mock.calls.map(([q]) => q.platform).toSorted();
   await h.run();
-  expect(h.searchProducts.mock.calls.map(([q]) => q.platform).toSorted()).toEqual(['jd', 'taobao']);
+  expect(searched()).toEqual(['jd', 'pdd', 'taobao']);
   h.searchProducts.mockClear();
-  h.settings.set('search.enabled.jd', false);
   await h.run({ q: '合成商品', platforms: ['jd', 'pdd'] });
-  expect(h.searchProducts).not.toHaveBeenCalled();
+  expect(searched()).toEqual(['jd', 'pdd']);
   h.searchProducts.mockClear();
   await h.run({ q: '合成商品', platforms: ['taobao'] });
-  expect(h.searchProducts.mock.calls.map(([q]) => q.platform)).toEqual(['taobao']);
-  expect(h.configValue).toHaveBeenCalledWith('synthetic-app', 'search.enabled.taobao');
+  expect(searched()).toEqual(['taobao']);
 });
 
 it('[AC-B3-04b#3][BR-AI-04] 一个平台失败不吞掉其他平台商品，不泄露上游错误', async () => {

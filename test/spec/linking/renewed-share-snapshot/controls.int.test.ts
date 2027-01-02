@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { acquireTestRedis, createTestDatabase } from '@couli/db/testing';
 import { expect, it } from 'vitest';
+import { refused } from '../pdd-auth-link/kit.ts';
 import { promoHarness } from '../promo-url/kit.ts';
 import { generateShare, openShare, renew } from './kit.ts';
 
@@ -16,7 +17,7 @@ it.each(['jd', 'pdd'] as const)(
   120_000,
 );
 
-it('[AC-B1-06zw#7] 对照：淘宝分享原快照没有 relation_id 时，变价后仍应省略该字段', async () => {
+it('[AC-B1-06zw#7] 淘宝分享原快照没有 relation_id 时，对不出分享者是否换绑：他人打开 30102，不续期', async () => {
   const { tenant, original } = await generateShare(h, 'taobao');
   const snapshot = { ...(original.identity_snapshot as Record<string, string | null>) };
   delete snapshot['relation_id'];
@@ -27,9 +28,14 @@ it('[AC-B1-06zw#7] 对照：淘宝分享原快照没有 relation_id 时，变价
     .returningAll()
     .executeTakeFirstOrThrow();
   expect(legacy.identity_snapshot).not.toHaveProperty('relation_id');
-  const renewed = await renew(h, await tenant.user(), legacy);
-  expect(renewed.identity_snapshot).toEqual(legacy.identity_snapshot);
-  expect(renewed.identity_snapshot).not.toHaveProperty('relation_id');
+  const opener = await tenant.user();
+  const before = await h.persisted(tenant.appId);
+  h.clock.advanceMs(3001);
+  const response = await opener.open(legacy.link_id);
+  await refused(response, 422, 30102);
+  expect(response.json()).toMatchObject({ data: { reason: 'sharer_auth_invalid' } });
+  expect((await h.persisted(tenant.appId)).links).toEqual(before.links);
+  expect(await h.link(legacy.link_id)).toEqual(legacy);
 }, 120_000);
 
 it('[AC-B1-06zw#8] 对照：淘宝分享价格和券均未变化时应保留原链接，不新增链接', async () => {

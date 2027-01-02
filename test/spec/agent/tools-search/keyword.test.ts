@@ -3,15 +3,11 @@ import { createKeywordSearch } from '../../../../apps/api/src/modules/agent/tool
 import { resolveDegradedOutcome } from '../../../../apps/api/src/modules/agent/model-gateway/degraded/index.ts';
 import { candidate, card, fixture, keywordContext } from './kit.ts';
 
-it('[AC-B3-04b#24][BR-PROD-10] 降级平台列表从实时开关派生，不开启缺省平台', async () => {
+it('[AC-B3-04b#24][BR-PROD-10] 降级平台列表是全部已接入平台，不读任何开关', async () => {
   const h = fixture();
-  h.settings.set('search.enabled.jd', false);
-  h.settings.delete('search.enabled.pdd');
   const search = createKeywordSearch(h.deps);
-  expect(await search.enabledSearchPlatforms('synthetic-app')).toEqual(['taobao']);
-  h.settings.set('search.enabled.taobao', false);
-  expect(await search.enabledSearchPlatforms('synthetic-app')).toEqual([]);
-  expect(h.configValue).toHaveBeenCalledWith('synthetic-app', 'search.enabled.taobao');
+  expect(await search.enabledSearchPlatforms('synthetic-app')).toEqual(['taobao', 'jd', 'pdd']);
+  expect(h.configValue).not.toHaveBeenCalled();
   expect(h.searchProducts).not.toHaveBeenCalled();
 });
 
@@ -75,15 +71,14 @@ it('[AC-B3-04b#25][BR-AI-09][BR-AI-11] searchKeyword 逐平台返回成功或失
   ).toMatchObject({ kind: 'cards' });
 });
 
-it('[AC-B3-04b#26][BR-AI-11][BR-PROD-10][BR-AI-04] 降级执行时再看开关，沿用游客与必需字段过滤、延迟登记', async () => {
+it('[AC-B3-04b#26][BR-AI-11][BR-PROD-10][BR-AI-04] 降级只查计划里的平台，沿用游客与必需字段过滤、延迟登记', async () => {
   const good = candidate('tb:synthetic-a');
   const bad = candidate('tb:synthetic-b');
   const h = fixture([good, bad, candidate('jd:synthetic-off', 1000, 'jd')]);
   h.quotes.set(bad.ref.productKey, card(bad, { coupon_fen: null }));
   h.settings.set('agent.guest_login_to_view.taobao', true);
   const search = createKeywordSearch(h.deps);
-  const planned = await search.enabledSearchPlatforms('synthetic-app');
-  h.settings.set('search.enabled.jd', false);
+  const planned = ['taobao', 'pdd'];
   const result = await search.searchKeyword(
     { q: '合成商品', platforms: planned, sort: 'relevance' },
     keywordContext(null),
@@ -106,7 +101,7 @@ it('[AC-B3-04b#26][BR-AI-11][BR-PROD-10][BR-AI-04] 降级执行时再看开关�
       ],
     },
   });
-  expect(result.results.find((r) => r.platform === 'jd')).toEqual({ platform: 'jd', ok: false });
+  expect(result.results.some((r) => r.platform === 'jd')).toBe(false);
   expect(h.cardEntry).toHaveBeenCalledWith(
     expect.objectContaining({ userId: null, deviceId: 'synthetic-device', appId: 'synthetic-app' }),
   );

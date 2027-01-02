@@ -75,8 +75,14 @@ it('[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 0
   const expectedMeaning = MEANING_50301.replace(
     '编排裁定 D10-335 ③）。②～④ 不带',
     '编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带',
+  ).replace(
+    // ① 于 2027-01-01 改写（BR-PROD-10：转链不设开关）。
+    '① 该平台转链暂停——`convert.enabled.<platform>` 关闭（运营维护、熔断触发的关闭，或平台未开放），或该平台转链依赖的站长授权已失效（BR-ID-24，按 maintenance）（`data.platform`、`data.reason` ∈ {maintenance, not_launched}，取值见 规划/04 §10.2 `convert.off_reason.<platform>`；熔断触发的关闭按 maintenance）',
+    '① 该平台暂时不能转链——转链依赖的站长授权已失效（BR-ID-24，`data.reason=maintenance`），或所配数据源不提供转链（`data.reason=not_launched`）；没有可用推广位、或该端没有已验证的跳转路径时同码，可不带 reason；已接入的平台没有人工关闭的开关（BR-PROD-10）',
   );
   expect(expectedMeaning).toContain('⑤ 后台账号关闭两步验证');
+  expect(expectedMeaning).toContain('已接入的平台没有人工关闭的开关（BR-PROD-10）');
+  expect(expectedMeaning).not.toContain('convert.enabled');
   expect(scalar(entry, 'meaning')).toBe(expectedMeaning);
   expect(scalar(entry, 'sources')).toBe(`[${SOURCES_50301.join(', ')}]`);
   expect(scalar(entry, 'http')).toBe('503');

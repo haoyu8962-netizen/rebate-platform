@@ -23,7 +23,7 @@ export function expectedRows(): Row[] {
       ownerModule: 'parsing',
       failureModes: ['permission_missing'],
       degrade: { action: 'guide_title_search', errorCode: 30132 },
-      switches: ['parse.tpwd.enabled'],
+      switches: [],
     },
     {
       dependency: 'model.qwen',

@@ -100,7 +100,6 @@ it.each([
   { key: 'pay.enabled', point: 'switch.pay', value: false },
   { key: 'growth.invite_bind.enabled', point: 'switch.all', value: false },
   { key: 'claims.enabled', point: 'switch.all', value: false },
-  { key: 'parse.tpwd.enabled', point: 'switch.all', value: false },
   { key: SETTLE_SWITCH, point: 'switch.all', value: true },
 ])(
   '[AC-B1-18l#25] adminUpdateKillSwitch $key 窗口外无凭证可更新并写审计',

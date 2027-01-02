@@ -72,28 +72,16 @@ function productionContext(reader: FakeContentReader) {
   return { context, queries };
 }
 
-it('[AC-B3-08k#2][BR-AI-02] createProductionStreamAssembly：搜索平台开关 search.enabled.<platform> 经注入的 content 读取器（context.contentReader）读取，只认显式 true；装配不调用 content 的 createContentReader、不发 config_items 查询', async () => {
+it('[AC-B3-08k#2][BR-AI-02][BR-PROD-10] createProductionStreamAssembly：搜索平台就是已接入的平台，不读配置；装配不调用 content 的 createContentReader、不发 config_items 查询', async () => {
   seen.contentReaders = 0;
-  const reader = new FakeContentReader()
-    .set(APP, 'search.enabled.taobao', true)
-    .set(APP, 'search.enabled.jd', false)
-    .set('other', 'search.enabled.taobao', 'yes')
-    .set('other', 'search.enabled.jd', true);
+  const reader = new FakeContentReader();
   const { context, queries } = productionContext(reader);
   const assembly = createProductionStreamAssembly(context);
-  expect(seen.contentReaders, 'content readers built by the assembly').toBe(0);
-
-  const platforms = await assembly.tools.enabledSearchPlatforms(APP);
-  expect(reader.keys('configValue')).toEqual(
-    expect.arrayContaining(['search.enabled.taobao', 'search.enabled.jd']),
-  );
-  expect(platforms).toEqual(['taobao']);
-  // BR-PROD-10: explicit true only ('yes' is off); a missing key is off.
-  expect(await assembly.tools.enabledSearchPlatforms('other')).toEqual(['jd']);
-  expect(await assembly.tools.enabledSearchPlatforms('missing-app')).toEqual([]);
+  expect(await assembly.tools.enabledSearchPlatforms(APP)).toEqual(['taobao', 'jd']);
+  expect(reader.keys('configValue')).toEqual([]);
   expect(reader.keys('freshConfigValue', APP)).toEqual([]);
   expect(configQueries(queries)).toEqual([]);
-  expect(seen.contentReaders).toBe(0);
+  expect(seen.contentReaders, 'content readers built by the assembly').toBe(0);
 });
 
 it('[AC-B3-08k#2][BR-AI-01][BR-AI-02] 页面引导路由 agent.page_guide.routes 经注入的 content 读取器读取：数组只留字符串项；非数组、缺失或读取失败 → []；不发 config_items 查询', async () => {

@@ -318,22 +318,22 @@ export const POOL_UNSEEDED: readonly string[] = ['feed.fallback_pool_id'];
 export const REVERIFY: readonly Expected[] = [
   row('withdraw.dormant_reverify_days', 'number', 'config.business'),
 ];
-// B1-06ze (B1-06zd prerequisite, D10-510): the Taobao promotion link share switch, prefetch switch
-// and prefetch cap per minute, registered right after REVERIFY in this order: editable
-// config.business, options null. Not part of expectedNow() either.
+// B1-06ze (D10-510) registered these three right after REVERIFY. Since BR-PROD-10 (2027-01-01) they
+// are no longer registered: kept only so tests can assert that the registry and the list lack them,
+// and deliberately left out of expectedOf() below.
 export const PROMO_LINK: readonly Expected[] = [
   row('share.taobao_enabled', 'boolean', 'config.business'),
   row('convert.taobao_prefetch.enabled', 'boolean', 'config.business'),
   row('convert.taobao_prefetch.rate_per_min', 'number', 'config.business'),
 ];
-/** B1-06ze (D10-510): all three are unset by default (off, off, 60), hence no seed rows. */
+/** The keys of PROMO_LINK: never seeded, and no longer registered either (BR-PROD-10). */
 export const PROMO_LINK_UNSEEDED: readonly string[] = [
   'share.taobao_enabled',
   'convert.taobao_prefetch.enabled',
   'convert.taobao_prefetch.rate_per_min',
 ];
 // B1-04zq (B1-04zm prerequisite, D10-543): the order rescan switches and days of JD and PDD,
-// registered right after PROMO_LINK in this order: editable config.business, options null. Not
+// registered right after REVERIFY in this order: editable config.business, options null. Not
 // part of expectedNow() either.
 export const ORDER_RESCAN: readonly Expected[] = [
   row('order_sync.rescan.jd.enabled', 'boolean', 'config.business'),
@@ -604,7 +604,6 @@ export const expectedOf = (key: string): Expected => {
     ...TAX,
     ...POOL,
     ...REVERIFY,
-    ...PROMO_LINK,
     ...ORDER_RESCAN,
     ...ADVANCE_ALERT,
     ...QUOTE,
@@ -663,8 +662,14 @@ export const UNREGISTERED = [
   'level.default',
   'landing.ip_register_limit',
   'growth.invite_bind.enabled',
+  'claims.enabled',
+  'watch.enabled.taobao',
+  // F1-10kg (BR-PROD-10): the core features have no switch left, under any name.
   'parse.tpwd.enabled',
   'convert.enabled.taobao',
+  'share.taobao_enabled',
+  'convert.taobao_prefetch.enabled',
+  'convert.taobao_prefetch.rate_per_min',
   'agent.page_guide.enabled',
   'order.user_query_months.x',
   'order.user_query',

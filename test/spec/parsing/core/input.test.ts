@@ -68,14 +68,17 @@ it.each(['', '仅有商品标题与价格，不含可解析的链接或口令'])
   },
 );
 
-it('[AC-B1-07a-TPWD-OFF] 口令开关关闭返回30132且不调用该级解析', async () => {
+it('[AC-B1-07a-TPWD-OFF] 库里留下 parse.tpwd.enabled=false 仍照常解析口令，不读这个键（BR-PROD-10）', async () => {
   const f = fixture();
   f.config.set('parse.tpwd.enabled', false);
   const results = await f.run(`${TPWD} ${URL_B}`);
-  expect(results[0]).toMatchObject({ kind: 'error', error_code: 30132 });
-  expect(cards(results)).toHaveLength(1);
-  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([URL_B]);
-  expect(f.configValue).toHaveBeenCalledWith(CTX.appId, 'parse.tpwd.enabled');
+  expect(results[0]).toMatchObject({
+    kind: 'card',
+    hit: { platform: 'taobao', kind: 'tpwd', raw: TPWD },
+  });
+  expect(cards(results).map((card) => card.product_key)).toEqual(['tb:a', 'jd:i_b']);
+  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([TPWD, URL_B]);
+  expect(f.configValue).not.toHaveBeenCalledWith(CTX.appId, 'parse.tpwd.enabled');
 });
 
 it.each(['link_unrecognized', 'adapter_unimplemented'] as const)(
@@ -144,13 +147,19 @@ it('[AC-B1-07a-INJECTED-TABLE] 解析流程实际使用注入的规则表而不�
   expect(f.register).not.toHaveBeenCalled();
 });
 
-it('[AC-B1-07a-CONFIG] 同一服务下次请求读取更新后的口令开关', async () => {
+it('[AC-B1-07a-CONFIG] 同一服务两次请求之间写入关闭的旧口令开关，第二次照常解析出卡（BR-PROD-10）', async () => {
   const f = fixture();
   const service = createParsing(f.options);
-  expect(cards(await service.parseInput(TPWD, CTX))).toHaveLength(1);
+  const first = await service.parseInput(TPWD, CTX);
+  expect(cards(first).map((card) => card.product_key)).toEqual(['tb:a']);
   f.config.set('parse.tpwd.enabled', false);
-  expect(await service.parseInput(TPWD, CTX)).toEqual([
-    { kind: 'error', hit: { platform: 'taobao', kind: 'tpwd', raw: TPWD }, error_code: 30132 },
-  ]);
-  expect(f.register).toHaveBeenCalledTimes(1);
+  const second = await service.parseInput(TPWD, CTX);
+  expect(second).toHaveLength(1);
+  expect(second[0]).toMatchObject({
+    kind: 'card',
+    hit: { platform: 'taobao', kind: 'tpwd', raw: TPWD },
+    card: { product_key: 'tb:a' },
+  });
+  expect(f.resolveLink.mock.calls.map(([raw]) => raw)).toEqual([TPWD, TPWD]);
+  expect(f.register).toHaveBeenCalledTimes(2);
 });

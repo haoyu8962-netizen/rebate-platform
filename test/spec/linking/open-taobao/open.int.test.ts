@@ -515,7 +515,13 @@ it('[AC-B1-06f#20] 过 15 分钟仍是 active 时不复用旧 relation 指令，
     .where('app_id', '=', f.appId)
     .where('user_id', '=', f.a)
     .execute();
-  codeJump(await open(), f, 'share', 'rel-A-new');
+  // BR-ATTR-05 细则「分享者换绑淘宝之后的旧分享」: another user gets neither jump any more.
+  const refusal = await open();
+  expect(refusal).toMatchObject({
+    status: 422,
+    envelope: { code: 30102, data: { reason: 'sharer_auth_invalid' } },
+  });
+  expect(refusal.envelope.data).not.toHaveProperty('jump');
   // Opening one's own share changes identity/scene. The previous share cache must not escape.
   f.opener(f.a);
   codeJump(await open(), f, 'self_buy', 'rel-A-new');
@@ -553,6 +559,7 @@ it.each(['missing', 'invalid'] as const)(
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['unbound', 'invalid', 'blocked', 'active'] as const)(
   '[AC-B1-06f#22] convert.enabled.taobao 关闭时 %s 先返回 50301，授权与取价都不能执行',
   async (status) => {
@@ -560,10 +567,26 @@ it.each(['unbound', 'invalid', 'blocked', 'active'] as const)(
     await f.bind(status);
     f.f.config.set('convert.enabled.taobao', false);
     const result = await compose(f)();
-    await failure(result, f, 50301, 503);
+    if (status === 'unbound' || status === 'invalid') {
+      await issuedState(result, f, status === 'invalid' ? 30102 : 30101);
+      expect(f.convert).not.toHaveBeenCalled();
+      return;
+    }
     await noAuthState(result, f);
-    expect(f.resolve).not.toHaveBeenCalled();
-    expect(f.f.fetch).not.toHaveBeenCalled();
+    if (status === 'blocked') {
+      await failure(result, f, 30153);
+      expect(f.f.fetch).not.toHaveBeenCalled();
+      expect(f.convert).not.toHaveBeenCalled();
+      expect(await f.logs()).toEqual([expect.objectContaining({ result_code: 30153 })]);
+      return;
+    }
+    const data = codeJump(result, f);
+    expect(f.f.fetch).toHaveBeenCalledTimes(1);
+    expect(f.convert).toHaveBeenCalledTimes(1);
+    expect(await f.attempts()).toEqual([
+      expect.objectContaining({ attempt_id: data.attempt_id, user_id: f.a }),
+    ]);
+    expect(await f.logs()).toEqual([expect.objectContaining({ result_code: 0, user_id: f.a })]);
   },
 );
 
@@ -629,6 +652,7 @@ it('[AC-B1-06f#27] 同 app 同商品同场景同 pid 的两位分享者不能互
         ...(f.row.identity_snapshot as Record<string, unknown>),
         user_id: f.b,
         attr_code: 'demo0002',
+        relation_id: 'rel-B',
       }),
     })
     .execute();

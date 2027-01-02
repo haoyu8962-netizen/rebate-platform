@@ -117,6 +117,7 @@ it.each([
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   { key: 'shop.entry.enabled.taobao', value: false, code: 30146, status: 422 },
   { key: 'convert.enabled.taobao', value: false, code: 50301, status: 503 },
@@ -126,9 +127,15 @@ it.each([
     const f = await setup(database());
     await f.bind('active');
     const open = compose(f);
-    shopJump(await open(), shopLink(SHOP.shopRef, 'rel-A'));
+    const first = shopJump(await open(), shopLink(SHOP.shopRef, 'rel-A'));
     f.config.set(key, value);
     f.clock.advanceMs(1000);
+    if (key === 'convert.enabled.taobao') {
+      // 已删的键：不拦，期内照常复用同一跳转，不再转链。
+      expect(shopJump(await open(), shopLink(SHOP.shopRef, 'rel-A'))).toEqual(first);
+      expect(f.convertShop).toHaveBeenCalledTimes(1);
+      return;
+    }
     await refusal(await open(), f, code, status);
   },
 );

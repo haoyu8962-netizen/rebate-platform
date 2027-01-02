@@ -10,7 +10,6 @@ import { UnionError, type UnionErrorCode } from '../../../../apps/api/src/module
 import { bodyOf, expectRefused, expectShared } from '../shares/kit.ts';
 import {
   COUPON_CLICK_URL,
-  SHARE_SWITCH,
   SHORT_URL,
   cardOf,
   promoHarness,
@@ -19,7 +18,6 @@ import {
 } from './kit.ts';
 
 const h = promoHarness({ createTestDatabase, acquireTestRedis });
-const ON = { [SHARE_SWITCH]: true };
 const FORBIDDEN = ['link_id', 'share_url', 'tpwd', 'copy', 'images', 'est_promo'];
 const TOO_LONG = `https://s.click.example.test/t?e=${'a'.repeat(2048)}`;
 const ORIGINAL = 'https://item.example.test/item.htm?id=synthetic-original';
@@ -44,7 +42,7 @@ it.each([
 ] satisfies { code: UnionErrorCode; status: number; result: number }[])(
   '[AC-B1-06zd#8] 转链失败 $code → $result，整次回滚：不登记 link、不写 share_materials、不给原链接',
   async ({ code, status, result }) => {
-    const t = await h.tenant(ON);
+    const t = await h.tenant();
     const sharer = await t.user();
     const card = cardOf(await sharer.search('taobao'));
     const before = await h.persisted(t.appId);
@@ -60,7 +58,7 @@ it.each([
 );
 
 it('[AC-B1-06zd#9] 转链未实现（默认数据源）adapter_unimplemented → 50301 not_launched，整次回滚', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   const sharer = await t.user();
   const card = cardOf(await sharer.search('taobao'));
   const before = await h.persisted(t.appId);
@@ -92,7 +90,7 @@ it.each([
 ])(
   '[AC-B1-06zd#10] $label：取不到推广链接 → 50303，整次回滚，不以原链接代替',
   async ({ result }) => {
-    const t = await h.tenant(ON);
+    const t = await h.tenant();
     const sharer = await t.user();
     const card = cardOf(await sharer.search('taobao'));
     const before = await h.persisted(t.appId);
@@ -110,7 +108,7 @@ it.each([
 );
 
 it('[AC-B1-06zd#4] BR-ATTR-10：转链成功但没有 tpwd → 50303，不生成淘宝分享：link、share_materials 都不留，什么都不写', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   const sharer = await t.user();
   const card = cardOf(await sharer.search('taobao'));
   const before = await h.persisted(t.appId);
@@ -127,7 +125,7 @@ it('[AC-B1-06zd#4] BR-ATTR-10：转链成功但没有 tpwd → 50303，不生成
 }, 120_000);
 
 it('[AC-B1-06zd#11] 分享者没有 active 绑定 → 30101，不调转链', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   await converts(t);
   const sharer = await t.user({ taobao: 'absent' });
   const card = cardOf(await sharer.search('taobao'));
@@ -140,7 +138,7 @@ it('[AC-B1-06zd#11] 分享者没有 active 绑定 → 30101，不调转链', asy
 }, 120_000);
 
 it('[AC-B1-06zd#12] BR-ATTR-06：active 绑定没有可用 relation_id → 50301，不调转链、不用别的身份代替', async () => {
-  const t = await h.tenant(ON);
+  const t = await h.tenant();
   await converts(t);
   const sharer = await t.user({ relationId: null });
   const card = cardOf(await sharer.search('taobao'));

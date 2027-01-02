@@ -153,6 +153,7 @@ it('[AC-B3-03j#2][BR-AI-04][BR-AI-14] URL 优先进入确定性解析；演示�
   }
 }, 120_000);
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([false, true])(
   '[AC-B3-03j#3][BR-AI-04] TokenParser 接 parsing.parseToken：开关 %s；开时调用演示 resolveLink，关时不调用，均如实 30132',
   async (enabled) => {
@@ -162,12 +163,10 @@ it.each([false, true])(
     try {
       const sessionId = await openSession(r, f.caller);
       const frames = framesOf((await send(r, f.caller, sessionId, message(TOKEN))).chunks);
-      expect(f.resolveLink).toHaveBeenCalledTimes(enabled ? 1 : 0);
-      if (enabled)
-        expect(f.resolveLink).toHaveBeenCalledWith(
-          TOKEN,
-          expect.objectContaining({ appId: APP, purpose: 'online' }),
-        );
+      expect(f.resolveLink).toHaveBeenCalledExactlyOnceWith(
+        TOKEN,
+        expect.objectContaining({ appId: APP, purpose: 'online' }),
+      );
       expect(
         frames
           .filter((frame) => frame.event === 'card')

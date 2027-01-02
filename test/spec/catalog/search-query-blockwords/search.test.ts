@@ -116,22 +116,14 @@ it('[AC-B1-04zzzza#9] 优先级：平台不支持搜索仍是 30131，不记禁�
   expect(sideEffects(f)).toStrictEqual(NONE);
 });
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['taobao', 'jd', 'pdd'] as const)(
   '[AC-B1-04zzzza#10] 优先级：%s 搜索开关关闭仍是 50304 search_disabled，不记禁词日志；开关打开后命中即空结果，且开关与平台能力照常先判',
   async (platform) => {
     feedChannels();
     const f = setup(platform);
     f.enabled.set(platform, false);
-    const refused = await f.attempt({ platform, q: '电子烟' });
-    expect(refused).toMatchObject({
-      kind: 'rejected',
-      error: { code: 50304, data: { platform, reason: 'search_disabled' } },
-    });
-    expect(warnsOf(f.warn, EVENT)).toEqual([]);
-
-    f.enabled.set(platform, true);
-    f.configValue.mockClear();
-    f.requirePlatform.mockClear();
+    // 库里留下的关闭行不起作用：命中词照常是空结果，只记一条禁词日志，平台能力照常先判。
     expect(await f.attempt({ platform, q: '电子烟' })).toStrictEqual({
       kind: 'returned',
       value: EMPTY,
@@ -140,8 +132,20 @@ it.each(['taobao', 'jd', 'pdd'] as const)(
       parseEnabled: false,
       searchEnabled: true,
     });
-    expect(f.configValue).toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
+    expect(warnsOf(f.warn, EVENT)).toHaveLength(1);
     expect(sideEffects(f)).toStrictEqual(NONE);
+
+    // 同一行关闭配置下，普通词照常问联盟并出卡。
+    const ordinary = await f.run({ platform, q: '合成纸巾' });
+    expect(ordinary.items.map((card) => card.title)).toEqual([
+      'synthetic-main-a',
+      'synthetic-main-b',
+    ]);
+    expect(f.search).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ platform, keyword: '合成纸巾' }),
+    );
+    expect(warnsOf(f.warn, EVENT)).toHaveLength(1);
+    expect(f.configValue).not.toHaveBeenCalledWith('synthetic-app', `search.enabled.${platform}`);
   },
 );
 

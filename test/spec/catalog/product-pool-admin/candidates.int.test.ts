@@ -92,11 +92,23 @@ it('[AC-B1-05q#83] 平台没有搜索能力 → 30131（BR-PROD-10）', async ()
   expect(union.searchItems).not.toHaveBeenCalled();
 });
 
-it('[AC-B1-05q#84] 搜索开关关闭 → 50304 search_disabled，不问联盟', async () => {
+it('[AC-B1-05q#84] 库里留下 search.enabled.taobao=false 仍照常搜：问一次联盟并给出候选（BR-PROD-10）', async () => {
   const f = await setup(h);
   await setConfig(h, f, 'search.enabled.taobao', false);
-  await rejected(await candidates(f), 50304, { platform: 'taobao', reason: 'search_disabled' });
-  expect(union.searchItems).not.toHaveBeenCalled();
+  const item = product(f, stableId());
+  searchAnswers([[item]]);
+  const before = await snapshot(h, f.appId);
+  const list = await search(f);
+  expect(list.next_cursor).toBeNull();
+  expect(keysOf(list)).toEqual([keyOf(item)]);
+  expect(list.items[0]).toMatchObject({
+    platform: 'taobao',
+    title: item.title,
+    final_price_fen: 2990,
+    item_ref: expect.any(String),
+  });
+  expect(union.searchItems).toHaveBeenCalledTimes(1);
+  expect(await snapshot(h, f.appId)).toEqual(before);
 });
 
 it('[AC-B1-05q#85] 联盟故障且无可用缓存 → 50304，不拿商品池冒充', async () => {

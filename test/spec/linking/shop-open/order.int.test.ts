@@ -99,7 +99,7 @@ it.each(['jd', 'pdd'] as const)(
   },
 );
 
-// 标题沿用原文（.each 不能改名），没有配置时的期望以块内断言为准（BR-PROD-10）。
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each([
   ['未配置', undefined],
   ['false', false],
@@ -111,18 +111,13 @@ it.each([
     if (value === undefined) f.config.delete('convert.enabled.taobao');
     else f.config.set('convert.enabled.taobao', value);
     const result = await compose(f)();
-    if (value === undefined) {
-      await refusal(result, f, 30101);
-      const sessions = await f.sessions();
-      expect(sessions).toMatchObject([{ state: expect.stringMatching(/\S/) }]);
-      expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });
-      untouched(f);
-      return;
-    }
-    await refusal(result, f, 50301, 503);
-    await noAuthState(result, f);
+    await refusal(result, f, 30101);
+    const sessions = await f.sessions();
+    expect(sessions).toMatchObject([
+      { user_id: f.a, platform: 'taobao', state: expect.stringMatching(/\S/) },
+    ]);
+    expect(result.envelope.data).toMatchObject({ state: sessions[0]!.state });
     untouched(f);
-    expect(f.resolve).not.toHaveBeenCalled();
   },
 );
 

@@ -156,21 +156,24 @@ it('[AC-B1-05j#6] HTTP 游标往返传入会话页码，并从后页剔除已下
   expect(f.search.mock.calls.map(([request]) => request.pageNo)).toEqual([1, 2]);
 });
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['taobao', 'jd', 'pdd'] as const)(
   '[AC-B1-05j#7] HTTP %s 开关关闭返回 503/50304 与精确 data',
   async (name) => {
     const f = await httpFixture();
     app = f.app;
     f.enabled.set(name, false);
+    f.pages.set(1, { items: [candidate('kept', 1000n, 0n, name)], hasMore: false });
     const response = await f.request({ platform: name });
-    expect(response.statusCode).toBe(503);
-    await assertContract(response, false);
-    expect(response.json<{ code: number; data: unknown }>()).toMatchObject({ code: 50304 });
-    expect(response.json<{ data: unknown }>().data).toEqual({
-      platform: name,
-      reason: 'search_disabled',
-    });
-    expect(f.search).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(200);
+    await assertContract(response, true);
+    const body = response.json<{ code: number; data: SearchProductsData }>();
+    expect(body.code).toBe(0);
+    expect(body.data).toMatchObject({ has_more: false, next_cursor: null, fallback_items: [] });
+    expect(body.data.items).toEqual([
+      expect.objectContaining({ platform: name, title: 'synthetic-kept' }),
+    ]);
+    expect(f.search).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ platform: name }));
     expect(f.materialFeed).not.toHaveBeenCalled();
   },
 );

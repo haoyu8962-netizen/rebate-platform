@@ -18,8 +18,8 @@
 // B1-05s (D10-480): feed.fallback_pool_id and the two pool.* keys follow tax.SERVICE_FEE.* (kit
 // POOL); feed.fallback_pool_id is unset by default and has no seed row (POOL_UNSEEDED).
 // B1-02zs (BR-WDR-01 细则): withdraw.dormant_reverify_days follows pool.* (kit REVERIFY).
-// B1-06ze (D10-510): the three Taobao promotion link keys follow it (kit PROMO_LINK), unset by
-// default with no seed rows (PROMO_LINK_UNSEEDED).
+// BR-PROD-10: the three Taobao promotion link keys of B1-06ze (kit PROMO_LINK) are no longer
+// registered (#1, #69).
 // B1-04zq (D10-543): the four order_sync.rescan.* keys follow them (kit ORDER_RESCAN), unset by
 // default with no seed rows (ORDER_RESCAN_UNSEEDED).
 // B2-04zo (BR-FUND-20 细则): ledger.advance_alert_fen follows them (kit ADVANCE_ALERT), unset by
@@ -177,7 +177,6 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
   const fromSeeds = seeds.filter((key) => switchSpecOf(key) === null);
   // B2-11dz: + the registered keys 08 leaves unset (no seed row), and only those.
   // B1-05s: + the fall-back pool, unset by default (D10-480).
-  // B1-06ze: + the three Taobao promotion link keys, unset by default (D10-510).
   // B1-04zq: + the four order_sync.rescan.* keys, unset by default (D10-543).
   // B2-04zo: + the advance alert threshold, unset by default (BR-FUND-20 细则).
   expect(sorted(keys)).toStrictEqual(
@@ -187,7 +186,6 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         ...EXTRA,
         ...AUTO_ENABLE_UNSEEDED,
         ...POOL_UNSEEDED,
-        ...PROMO_LINK_UNSEEDED,
         ...ORDER_RESCAN_UNSEEDED,
         ...ADVANCE_ALERT_UNSEEDED,
         ...QUOTE_UNSEEDED,
@@ -250,7 +248,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
   // + payout.auto_enable_check.* (B2-11dz) + rank.cache_ttl_seconds (B1-28g)
   // + search.hot_words / search.keyword_routes (B1-05l) + retention.* (B1-15zd)
   // + tax.SERVICE_FEE.* (B2-08cz) + feed.fallback_pool_id / pool.* (B1-05s)
-  // + withdraw.dormant_reverify_days (B1-02zs) + the Taobao promotion link keys (B1-06ze)
+  // + withdraw.dormant_reverify_days (B1-02zs)
   // + the order_sync.rescan.* keys (B1-04zq) + ledger.advance_alert_fen (B2-04zo), all present.
   expect(sorted(keys)).toStrictEqual(
     sorted(
@@ -266,7 +264,6 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         ...TAX,
         ...POOL,
         ...REVERIFY,
-        ...PROMO_LINK,
         ...ORDER_RESCAN,
         ...ADVANCE_ALERT,
         ...QUOTE,
@@ -300,6 +297,8 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
       ].map((entry) => entry.key),
     ),
   );
+  // BR-PROD-10: the Taobao share and prefetch settings are neither registered nor seeded.
+  for (const key of PROMO_LINK_UNSEEDED) expect(keys).not.toContain(key);
 });
 
 it.each(EXPECTED.map((entry) => [entry.key, entry] as const))(
@@ -328,7 +327,7 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
     checked += 1;
   }
   // agent.page_guide.routes has no seed row; B2-11dz: neither have AUTO_ENABLE_UNSEEDED;
-  // B1-05s: nor POOL_UNSEEDED; B1-06ze: nor PROMO_LINK_UNSEEDED; B1-04zq: nor
+  // B1-05s: nor POOL_UNSEEDED; B1-04zq: nor
   // ORDER_RESCAN_UNSEEDED; B2-04zo: nor ADVANCE_ALERT_UNSEEDED.
   // B2-19a (D10-3885): nor union.jd.settle_by_pay_month.enabled (the last 1).
   // F1-02zzzj: nor the six operations items kf … clipboard.enabled.pdd (the 6).
@@ -337,7 +336,6 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
       1 -
       AUTO_ENABLE_UNSEEDED.length -
       POOL_UNSEEDED.length -
-      PROMO_LINK_UNSEEDED.length -
       ORDER_RESCAN_UNSEEDED.length -
       ADVANCE_ALERT_UNSEEDED.length -
       QUOTE_UNSEEDED.length -
@@ -480,7 +478,7 @@ it('[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加
   // payout.auto_enable_check.* keys (B2-11dz), rank.cache_ttl_seconds (B1-28g), the two search.*
   // keys (B1-05l), the seven retention.* keys (B1-15zd), the three tax.SERVICE_FEE.* keys
   // (B2-08cz), feed.fallback_pool_id with the two pool.* keys (B1-05s),
-  // withdraw.dormant_reverify_days (B1-02zs), the three Taobao promotion link keys (B1-06ze), the
+  // withdraw.dormant_reverify_days (B1-02zs), the
   // four order_sync.rescan.* keys (B1-04zq) and ledger.advance_alert_fen (B2-04zo; checked key by
   // key in #57 and #58).
   presentOf(INVITE_CFG, 'growth.invite_reward.*');
@@ -496,7 +494,6 @@ it('[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加
     ...TAX,
     ...POOL,
     ...REVERIFY,
-    ...PROMO_LINK,
     ...ORDER_RESCAN,
     ...ADVANCE_ALERT,
     ...QUOTE,
@@ -590,7 +587,6 @@ it('[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登
     ...TAX,
     ...POOL,
     ...REVERIFY,
-    ...PROMO_LINK,
     ...ORDER_RESCAN,
     ...ADVANCE_ALERT,
     ...QUOTE,
@@ -662,8 +658,7 @@ it('[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登
 // keys in SEARCH order, then B1-15zd (D10-454) the seven retention.* keys in RETENTION order, then
 // B2-08cz (D10-456 ④) the three tax.SERVICE_FEE.* keys in TAX order (the method's enum options
 // exactly as the kit), then B1-05s (D10-480) feed.fallback_pool_id and the two pool.* keys in POOL
-// order, then B1-02zs withdraw.dormant_reverify_days (REVERIFY), then B1-06ze (D10-510) the three
-// Taobao promotion link keys in PROMO_LINK order, then B1-04zq (D10-543) the four
+// order, then B1-02zs withdraw.dormant_reverify_days (REVERIFY), then B1-04zq (D10-543) the four
 // order_sync.rescan.* keys in ORDER_RESCAN order, then B2-04zo ledger.advance_alert_fen
 // (ADVANCE_ALERT), and nothing else.
 // F1-02zt：过渡已收紧, the absent branch is gone.
@@ -693,7 +688,6 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
       ...TAX,
       ...POOL,
       ...REVERIFY,
-      ...PROMO_LINK,
       ...ORDER_RESCAN,
       ...ADVANCE_ALERT,
       ...QUOTE,
@@ -743,7 +737,6 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
     ...RETENTION,
     ...POOL,
     ...REVERIFY,
-    ...PROMO_LINK,
     ...ORDER_RESCAN,
     ...ADVANCE_ALERT,
     ...QUOTE,
@@ -1079,35 +1072,19 @@ it('[AC-F1-10e#68] withdraw.dormant_reverify_days 是可改的 config.business �
   for (const value of refused) expect(configValueFits(spec, value), String(value)).toBe(false);
 });
 
-// B1-05w (编排 12:06 ③; B1-06zd #47 moved here): the type, permission and editable flag are checked
-// in #58; here the values it accepts: a whole number per minute of at least 1 (int4 max, 08 gives
-// no upper bound).
-it('[AC-F1-10e#69] convert.taobao_prefetch.rate_per_min 是可改的 config.business 整数，下限 1，拒绝 0、浮点与隐式转换（B1-06ze，D10-510）', () => {
-  const spec = registered('convert.taobao_prefetch.rate_per_min');
-  expect(spec).toMatchObject({
-    valueType: 'number',
-    options: null,
-    permission: 'config.business',
-    adminEditable: true,
-  });
-  expect(spec.range).toStrictEqual({ integer: true, min: 1, max: 2147483647 });
-  for (const value of [1, 60, 600, 2147483647]) {
-    expect(configValueFits(spec, value), String(value)).toBe(true);
+// BR-PROD-10 (2027-01-01): share.taobao_enabled and the two convert.taobao_prefetch.* keys are gone.
+it('[AC-F1-10e#69] convert.taobao_prefetch.rate_per_min 等三个键不再登记：注册表与开关表都查不到，没有登记信息可接受任何值（BR-PROD-10）', () => {
+  expect(PROMO_LINK.map((entry) => entry.key)).toStrictEqual([...PROMO_LINK_UNSEEDED]);
+  const keys = configRegistry().map((spec) => spec.key);
+  const seeds = seedRows();
+  for (const { key } of PROMO_LINK) {
+    expect(keys, key).not.toContain(key);
+    expect(configItemSpecOf(key), key).toBeNull();
+    expect(switchSpecOf(key), key).toBeNull();
+    expect(seeds.has(key), key).toBe(false);
   }
-  const refused = [
-    0,
-    -1,
-    0.5,
-    60.5,
-    2147483648,
-    Number.NaN,
-    Number.POSITIVE_INFINITY,
-    '60',
-    true,
-    null,
-    [],
-  ];
-  for (const value of refused) expect(configValueFits(spec, value), String(value)).toBe(false);
+  // No other key took the group over under the same prefix.
+  expect(keys.filter((key) => key.startsWith('convert.'))).toStrictEqual([]);
 });
 
 // B2-04zo (BR-FUND-20): the type, permission and editable flag are checked in #58; here the values

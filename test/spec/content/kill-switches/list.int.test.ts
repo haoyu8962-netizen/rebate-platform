@@ -147,7 +147,7 @@ it('[AC-F1-10d#4] §9.2 #1 当前值取自 config_items：已写过的开关与�
   const f = await setup(h);
   const written: [string, Json, number][] = [
     ['withdraw.enabled', false, 3],
-    ['convert.off_reason.pdd', 'maintenance', 2],
+    ['watch.enabled.pdd', true, 2],
     ['payout.channel_enabled.wechat', true, 1],
     ['payout.channel_enabled.alipay', false, 5],
     ['payout.channel_enabled.zz_new_channel', true, 1],
@@ -178,10 +178,10 @@ it('[AC-F1-10d#4] §9.2 #1 当前值取自 config_items：已写过的开关与�
   expect(byKey.get('payout.channel_enabled.wechat')!.default).toBe(false);
   expect(byKey.get('payout.channel_enabled.alipay')!.default).toBe(true);
   expect(byKey.get('payout.channel_enabled.zz_new_channel')!.default).toBe(null);
-  expect(byKey.get('convert.off_reason.pdd')).toMatchObject({
-    default: 'not_launched',
-    value_type: 'enum',
-    options: ['not_launched', 'maintenance'],
+  expect(byKey.get('watch.enabled.pdd')).toMatchObject({
+    default: false,
+    value_type: 'boolean',
+    options: null,
   });
   const writtenKeys = new Set(written.map(([key]) => key));
   for (const row of rows) if (!writtenKeys.has(row.key)) expectNeverWritten(row);
@@ -243,11 +243,11 @@ it('[AC-F1-10d#7] §9.3 跨 app 隔离：别的 app 的同名开关与具体键�
   const f = await setup(h);
   const otherApp = `f1-10d-other-${randomUUID()}`;
   await seedSwitch(h, otherApp, 'withdraw.enabled', false, 9);
-  await seedSwitch(h, otherApp, 'convert.enabled.zz_foreign_only', true, 2);
+  await seedSwitch(h, otherApp, 'watch.enabled.zz_foreign_only', true, 2);
   const rows = await listAll(f, f.token);
   const byKey = new Map(rows.map((row) => [row.key, row]));
   expectNeverWritten(byKey.get('withdraw.enabled')!);
-  expect(byKey.has('convert.enabled.zz_foreign_only')).toBe(false);
+  expect(byKey.has('watch.enabled.zz_foreign_only')).toBe(false);
   const token = await stepUp(f, owner(f));
   const result = await updated(
     await put(f.app, owner(f), 'withdraw.enabled', { value: false, expected_version: 0 }, token),

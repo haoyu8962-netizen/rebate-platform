@@ -18,6 +18,8 @@ it('[AC-B1-15z#3] 淘宝 50301 data.reason=not_launched：同租户京东分享�
   const sharer = await t.user({ taobao: 'active' });
   const { detail } = await sharedWithImages(h, sharer, 'jd');
   const [card] = shareable(await sharer.search('taobao'));
+  // F1-10kg: no switch refuses it any more; the data source converts nothing.
+  h.failConvert(new UnionError('adapter_unimplemented', 'synthetic no conversion', 'taobao'));
   const response = await sharer.share(bodyOf(card!));
   const body = await expectRefused(response, 503, 50301);
   expect(body.data).toMatchObject({ reason: 'not_launched', platform: 'taobao' });

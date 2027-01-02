@@ -49,13 +49,13 @@ it('[02 §14 淘宝/京东/拼多多搜索] 超时、限流 → 有缓存读缓�
   });
 });
 
-it('[02 §14 口令解析权限未下] 30132 → 引导用商品名搜索；开关 parse.tpwd.enabled；parsing 执行', () => {
+it('[02 §14 口令解析权限未下] 30132 → 引导用商品名搜索；没有开关；parsing 执行', () => {
   expect(row('union.tpwd_parse')).toEqual({
     dependency: 'union.tpwd_parse',
     ownerModule: 'parsing',
     failureModes: ['permission_missing'],
     degrade: { action: 'guide_title_search', errorCode: 30132 },
-    switches: ['parse.tpwd.enabled'],
+    switches: [],
   });
 });
 

@@ -1,37 +1,30 @@
 // B1-06zd rule-test kit: the Taobao promotion link through the real api entry (createHttpApp +
 // inject) over a throwaway PostgreSQL and Redis, an injected FixedClock and a local field keyring.
-// Nothing in AppModule or LinkingModule is replaced and the entry's JOB_QUEUE really runs, so a
-// prefetch job is a row of pgboss.job. The Taobao union is a stub (no recorded platform payload
+// Nothing in AppModule or LinkingModule is replaced. The Taobao union is a stub (no recorded platform payload
 // exists): only DemoUnionAdapter.prototype.convert of the taobao adapter answers a ConvertResult the
 // case chose; the request and the identity first go through privilegeLinkParameters, the real
 // adapter's parameter check, so a request the real conversion would refuse is refused here too.
 // jd / pdd and every other adapter method are the entry's own.
-// Every case seeds its own App, so caches, rate-limit buckets and jobs never cross cases.
+// Every case seeds its own App, so caches and rate-limit buckets never cross cases.
 // Only *.int.test.ts import @couli/db/testing and hand its factories in.
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDb, destroyDb, type DB } from '@couli/db';
-import { sql, type Kysely } from 'kysely';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, vi, type MockInstance } from 'vitest';
-import type {
-  PromoPrefetchJobName,
-  PromoPrefetchQueueName,
-} from '../../../../apps/api/src/modules/linking/application/promo-prefetch.ts';
+import type { Kysely } from 'kysely';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import * as catalog from '../../../../apps/api/src/modules/catalog/index.ts';
 import type { TokenService } from '../../../../apps/api/src/modules/identity/application/access-tokens.ts';
 import { createSession } from '../../../../apps/api/src/modules/identity/application/sessions.ts';
 import { TOKEN_SERVICE } from '../../../../apps/api/src/modules/identity/application/tokens.ts';
 import {
   FixedClock,
-  JOB_QUEUE,
   createRootLogger,
   loadConfig,
   loadConnectionConfig,
   type ConnectionConfig,
   type DbHandles,
-  type QueueRuntime,
 } from '../../../../apps/api/src/modules/platform/index.ts';
 import {
   LocalKeyProvider,
@@ -60,11 +53,8 @@ const PLATFORMS = ['taobao', 'jd', 'pdd'] as const;
 const SCENES = ['query', 'self_buy', 'share', 'agent'] as const;
 const SHARES = '/v1/shares';
 
+/** A deleted key (BR-PROD-10): nothing reads it; only used to write a leftover config row. */
 export const SHARE_SWITCH = 'share.taobao_enabled';
-export const PREFETCH_SWITCH = 'convert.taobao_prefetch.enabled';
-export const PREFETCH_RATE = 'convert.taobao_prefetch.rate_per_min';
-export const JOB_NAME: PromoPrefetchJobName = 'linking.promo_prefetch';
-export const QUEUE_NAME: PromoPrefetchQueueName = 'pool-refresh';
 /** A demo rule that leaves the rebate at 0: every card of the App is no_rebate (BR-PRICE-08). */
 export const NO_REBATE_RULE = { reserve_bp: 0, self_share_bp: 0 };
 
@@ -137,19 +127,6 @@ export interface ConversionCall {
   readonly purpose: string;
 }
 
-/** One row of pgboss.job with this kit's job name. */
-export interface PrefetchJob {
-  readonly queue: string;
-  readonly id: string;
-  readonly payload: Readonly<Record<string, unknown>>;
-}
-
-interface JobRow {
-  readonly queue: string;
-  readonly id: string;
-  readonly data: { readonly payload: Readonly<Record<string, unknown>> };
-}
-
 /** One item of GET /v1/me/favorites. */
 export interface FavoriteItem {
   readonly product_key: string;
@@ -213,10 +190,6 @@ export interface PromoHarness {
   answer(result: (parameters: ConversionParameters) => ConvertResult): void;
   /** Every taobao conversion of the rest of the case rejects with this error. */
   failConversion(error: Error): void;
-  /** The prefetch jobs of the App. */
-  jobs(appId: string): Promise<PrefetchJob[]>;
-  /** Spies on JOB_QUEUE send, answering what `run` answers, until the case ends. */
-  interceptSend(run: QueueRuntime['send']): MockInstance<QueueRuntime['send']>;
   /** The log lines of the entry at warning level or above since the case began. */
   warnings(): readonly Record<string, unknown>[];
   /** GET /v1/share-pages/{link_id}, anonymous, as the page outside the app requests it. */
@@ -239,14 +212,6 @@ function materialsOf(db: Kysely<DB>, appId: string) {
     .where('app_id', '=', appId)
     .orderBy('link_id')
     .execute();
-}
-
-/** The App's prefetch jobs: rows of pgboss.job with this kit's job name. */
-export async function jobsOf(db: Kysely<DB>, appId: string): Promise<PrefetchJob[]> {
-  const query = sql<JobRow>`SELECT name AS queue, id::text AS id, data FROM pgboss.job
-    WHERE data->>'name' = ${JOB_NAME} AND data->'payload'->>'app_id' = ${appId}`;
-  const { rows } = await query.execute(db);
-  return rows.map(({ queue, id, data }) => ({ queue, id, payload: data.payload }));
 }
 
 let address = 0;
@@ -282,7 +247,6 @@ export function promoHarness({ createTestDatabase, acquireTestRedis }: Provision
   const conversions: ConversionCall[] = [];
   let answer: (parameters: ConversionParameters) => ConvertResult = defaultAnswer;
   let failure: Error | null = null;
-  let sendSpy: MockInstance<QueueRuntime['send']> | undefined;
   let ruleKey: string | undefined;
   let database: TestDatabase | undefined;
   let redis: TestRedis | undefined;
@@ -371,8 +335,6 @@ export function promoHarness({ createTestDatabase, acquireTestRedis }: Provision
     answer = defaultAnswer;
     failure = null;
     conversions.length = 0;
-    sendSpy?.mockRestore();
-    sendSpy = undefined;
   });
 
   afterAll(async () => {
@@ -462,11 +424,7 @@ export function promoHarness({ createTestDatabase, acquireTestRedis }: Provision
       ...Object.entries(configured),
     ];
     for (const platform of PLATFORMS) {
-      settings.push(
-        [`search.enabled.${platform}`, true],
-        [`convert.enabled.${platform}`, true],
-        [`rebate.${platform}.compare_rate_ratio_bp`, 5000],
-      );
+      settings.push([`rebate.${platform}.compare_rate_ratio_bp`, 5000]);
     }
     for (const [key, value] of settings) await setConfig(appId, key, value);
 
@@ -690,11 +648,6 @@ export function promoHarness({ createTestDatabase, acquireTestRedis }: Provision
     failConversion: (error) => {
       failure = error;
     },
-    jobs: (appId) => jobsOf(handle(), appId),
-    interceptSend: (run) => {
-      sendSpy = vi.spyOn(server().get<QueueRuntime>(JOB_QUEUE), 'send').mockImplementation(run);
-      return sendSpy;
-    },
     warnings: () =>
       lines
         .map((line) => JSON.parse(line) as Record<string, unknown>)
@@ -726,22 +679,4 @@ export function cardOf(cards: readonly ProductCard[]): ProductCard {
 export function detailCard(response: InjectResponse): ProductCard {
   expect(response.statusCode, response.payload).toBe(200);
   return (response.json() as { data: ProductCard }).data;
-}
-
-/** The App's prefetch jobs turn out to be exactly these links. */
-export async function expectJobsFor(
-  h: Pick<PromoHarness, 'jobs'>,
-  appId: string,
-  linkIds: readonly string[],
-): Promise<PrefetchJob[]> {
-  const expected = [...linkIds].sort();
-  let jobs: PrefetchJob[] = [];
-  await vi.waitFor(
-    async () => {
-      jobs = await h.jobs(appId);
-      expect(jobs.map((job) => job.payload['link_id']).sort()).toEqual(expected);
-    },
-    { timeout: 5_000, interval: 50 },
-  );
-  return jobs;
 }

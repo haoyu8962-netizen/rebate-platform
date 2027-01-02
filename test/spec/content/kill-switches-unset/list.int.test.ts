@@ -31,19 +31,6 @@ type Group = {
 
 // adminListKillSwitches 的登记默认值与权限，按本任务涉及的登记项顺序列出。
 const groups: readonly Group[] = [
-  {
-    prefix: 'convert.enabled',
-    suffixes: platforms,
-    default: false,
-    overrides: { taobao: true, jd: true, pdd: true },
-  },
-  {
-    prefix: 'convert.off_reason',
-    suffixes: platforms,
-    default: 'not_launched',
-    options: ['not_launched', 'maintenance'],
-  },
-  { prefix: 'search.enabled', suffixes: platforms, default: null },
   { prefix: 'shop.entry.enabled', suffixes: platforms, default: false },
   { prefix: 'detail.sales.enabled', suffixes: platforms, default: false },
   { prefix: 'detail.shop_scores.enabled', suffixes: platforms, default: false },
@@ -98,7 +85,7 @@ async function rowCounts(appId: string) {
   return { items: items.length, versions: versions.length };
 }
 
-it('[AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录', async () => {
+it('[AC-F1-10kd-LIST#1] 无写入时列出 26 个未设置的具体开关，读取不产生配置或版本记录', async () => {
   const f = await setup(h);
   const before = await rowCounts(f.appId);
   expect(before).toEqual({ items: 0, versions: 0 });
@@ -116,19 +103,19 @@ it('[AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读�
 
 it('[AC-F1-10kd-LIST#2] 已写的平台使用存储值和版本，其余平台仍各有未设置行', async () => {
   const f = await setup(h);
-  await seedSwitch(h, f.appId, 'convert.enabled.pdd', true, 3);
+  await seedSwitch(h, f.appId, 'watch.enabled.pdd', true, 3);
 
   const rows = await listAll(f, f.token);
   const byKey = new Map(rows.map((row) => [row.key, row]));
   expect(byKey.size).toBe(rows.length);
-  expect(byKey.get('convert.enabled.pdd')).toMatchObject({ value: true, version: 3 });
-  expect(byKey.get('convert.enabled.jd')).toMatchObject(unset);
-  expect(byKey.get('convert.enabled.taobao')).toMatchObject(unset);
+  expect(byKey.get('watch.enabled.pdd')).toMatchObject({ value: true, version: 3 });
+  expect(byKey.get('watch.enabled.jd')).toMatchObject(unset);
+  expect(byKey.get('watch.enabled.taobao')).toMatchObject(unset);
 });
 
 it('[AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记项和键名排序', async () => {
   const f = await setup(h);
-  const extraPlatform = 'convert.enabled.meituan';
+  const extraPlatform = 'shop.entry.enabled.meituan';
   const extraChannel = 'payout.channel_enabled.zz_probe';
   await seedSwitch(h, f.appId, extraPlatform, false, 2);
   await seedSwitch(h, f.appId, extraChannel, false, 4);
@@ -143,7 +130,7 @@ it('[AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记�
   };
   const expectedOrder = groups.flatMap(({ prefix, suffixes }) => {
     const keys = suffixes.map((suffix) => `${prefix}.${suffix}`);
-    if (prefix === 'convert.enabled') keys.push(extraPlatform);
+    if (prefix === 'shop.entry.enabled') keys.push(extraPlatform);
     if (prefix === 'payout.channel_enabled') keys.push(extraChannel);
     const anchor = anchors[prefix];
     return anchor === undefined ? keys.sort() : [anchor, ...keys.sort()];
@@ -173,42 +160,42 @@ it('[AC-F1-10kd-LIST#4] 每页 7 条拼成完整列表，各页 total 与展开�
   expect(expandedKeys(items).sort()).toEqual([...expectedKeys].sort());
 });
 
-it('[AC-F1-10kd-LIST#5] 用列表版本首次设置关闭原因成功，旧版本改成另一取值返回 20902', async () => {
+it('[AC-F1-10kd-LIST#5] 用列表版本首次设置成功，旧版本改成另一取值返回 20902', async () => {
   const f = await setup(h);
-  const key = 'convert.off_reason.pdd';
+  const key = 'watch.enabled.pdd';
   const initial = (await listAll(f, f.token)).find((row) => row.key === key);
   expect(initial).toMatchObject(unset);
   const expected_version = initial!.version;
   const caller = owner(f);
 
   const change = await updated(
-    await put(f.app, caller, key, { value: 'maintenance', expected_version }, null),
+    await put(f.app, caller, key, { value: true, expected_version }, null),
   );
-  expect(change).toMatchObject({ key, value: 'maintenance', version: 1 });
+  expect(change).toMatchObject({ key, value: true, version: 1 });
 
   const rows = await listAll(f, f.token);
-  expect(rows.find((row) => row.key === key)).toMatchObject({ value: 'maintenance', version: 1 });
+  expect(rows.find((row) => row.key === key)).toMatchObject({ value: true, version: 1 });
   for (const platform of ['jd', 'taobao']) {
-    expect(rows.find((row) => row.key === `convert.off_reason.${platform}`)).toMatchObject(unset);
+    expect(rows.find((row) => row.key === `watch.enabled.${platform}`)).toMatchObject(unset);
   }
 
-  await conflict(await put(f.app, caller, key, { value: 'not_launched', expected_version }, null));
+  await conflict(await put(f.app, caller, key, { value: false, expected_version }, null));
   expect((await listAll(f, f.token)).find((row) => row.key === key)).toMatchObject({
-    value: 'maintenance',
+    value: true,
     version: 1,
   });
 });
 
 it('[AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未设置', async () => {
   const f = await setup(h);
-  const key = 'convert.off_reason.jd';
-  await seedSwitch(h, `${f.appId}-other`, key, 'maintenance', 5);
+  const key = 'watch.enabled.jd';
+  await seedSwitch(h, `${f.appId}-other`, key, true, 5);
 
   const rows = await listAll(f, f.token);
   expect(rows.filter((row) => row.key === key)).toMatchObject([unset]);
 });
 
-it('[AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开', async () => {
+it('[AC-F1-10kd-LIST#7] 无写入时展开 26 个具体键，工具开关不会被展开', async () => {
   const f = await setup(h);
   const rows = await listAll(f, f.token);
   expect(rows.filter((row) => row.key.startsWith('agent.tools.'))).toEqual([]);

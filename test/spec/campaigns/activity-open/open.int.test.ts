@@ -144,13 +144,35 @@ it('[AC-B1-38#21] 无会场或缺少适配器能力时入口关闭，先于授�
     expect(await f.sessions()).toEqual([]);
   }
 });
-it('[AC-B1-38#22] 转链暂停先于淘宝授权并返回平台与暂停原因', async () => {
+it('[AC-B1-38#22] 库里留下转链关闭的旧行不起作用：未绑定照常引导授权，已绑定照常转链进会场', async () => {
   for (const reason of ['not_launched', 'maintenance']) {
-    const f = await fixture();
-    f.config.set('convert.enabled.taobao', false);
-    f.config.set('convert.off_reason.taobao', reason);
-    expect(await refused(f, 50301, 503, reason)).toMatchObject({ platform: 'taobao' });
-    expect(await f.sessions()).toEqual([]);
+    for (const bound of [false, true]) {
+      const f = await fixture();
+      f.config.set('convert.enabled.taobao', false);
+      f.config.set('convert.off_reason.taobao', reason);
+      if (!bound) {
+        const data = await refused(f, 30101);
+        const sessions = await f.sessions();
+        expect(sessions).toMatchObject([{ user_id: f.a, platform: 'taobao' }]);
+        expect(data).toMatchObject({
+          state: sessions[0]!.state,
+          auth_url: expect.any(String),
+          auth_methods: expect.arrayContaining(['web_code']),
+        });
+        continue;
+      }
+      await f.bind('active');
+      expect(await f.open()).toMatchObject({
+        status: 200,
+        envelope: { code: 0, data: { jump: { primary: { value: urls.taobao } } } },
+      });
+      expect(f.convert).toHaveBeenCalledTimes(1);
+      const [req, identity] = f.convert.mock.calls[0]!;
+      expect(req.targetRef).toBe(targets.taobao);
+      expect(identity.claims).toMatchObject({ userId: f.a, relationId: 'rel-A' });
+      expect((await f.footprint()).links).toHaveLength(1);
+      expect(await f.sessions()).toEqual([]);
+    }
   }
 });
 it('[AC-B1-38#23] 生产环境没有已核验路径时先于拼多多备案拒绝', async () => {

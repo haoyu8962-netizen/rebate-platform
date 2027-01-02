@@ -283,38 +283,60 @@ it.each([
   },
 );
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['取价成功', '取价失败'] as const)(
   '[AC-B1-06e#38] BR-PROD-10：京东开关关闭且%s，有效缓存也只能返回 HTTP 503/50301',
   async (priceOutcome) => {
     const { f, c, row, options } = await setup('jd');
-    const cached: LinkOpenCachedJump = {
-      fetchedAt: f.clock.now().toISOString(),
-      jump: {
-        primary: { type: 'h5', value: 'https://example.test/cached-rebate' },
-        fallbacks: [],
-        expire_at: new Date(f.clock.now().getTime() + 900000).toISOString(),
-      },
-    };
-    await f.cache.put(cacheKey(row), cached);
-    expect(await f.cache.get(cacheKey(row))).toEqual(cached);
-    f.clock.advanceMs(1000);
-    f.config.set('convert.enabled.jd', false);
-    if (priceOutcome === '取价失败')
-      f.fetch.mockRejectedValue(new Error('synthetic requote failure'));
     const service = createLinkOpen(options);
+    // 缓存由服务自己写入，与下面经 HTTP 的请求同端、同 installed；随后才留下关闭的旧行。
+    const first = await service.open({
+      ...f.request(row.link_id),
+      client: 'ios',
+      installed: 'true',
+    });
+    expect(first).toMatchObject({ status: 200, envelope: { code: 0 } });
+    const { jump } = first.envelope.data as { jump: LinkOpenJump };
+    expect(c.convert).toHaveBeenCalledTimes(1);
+    expect(await f.cache.get(cacheKey(row))).toMatchObject({ jump });
+    f.clock.advanceMs(3001);
+    f.config.set('convert.enabled.jd', false);
+    const failed = priceOutcome === '取价失败';
+    if (failed) f.fetch.mockRejectedValue(new Error('synthetic requote failure'));
     await withHttp(service, f.clock, row.link_id, async (send) => {
       const result = await settled(async () => {
         const response = await send({ installed: 'true' });
         return { status: response.statusCode, envelope: response.json() };
       });
-      expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
-      const envelope = (result as { envelope: { data?: unknown } }).envelope;
-      await validateErrorResponse(envelope);
-      expect(envelope).not.toHaveProperty('jump');
-      expect(envelope.data ?? {}).not.toHaveProperty('jump');
+      // BR-PRICE-13：取价失败但缓存有效时降级，用缓存的外跳并标明复核失败。
+      expect(result).toMatchObject({
+        status: 200,
+        envelope: {
+          code: 0,
+          data: {
+            requote_failed: failed,
+            old_final_price_fen: 2990,
+            price_changed: false,
+            new_link_id: null,
+          },
+        },
+      });
+      const { envelope } = result as { envelope: { data: { jump: LinkOpenJump } } };
+      expect(envelope.data.jump).toEqual(jump);
     });
-    expect(c.convert).not.toHaveBeenCalled();
-    expect(await attempts(database(), row.link_id)).toEqual([]);
+    expect(c.convert).toHaveBeenCalledTimes(1);
+    expect(await attempts(database(), row.link_id)).toHaveLength(2);
+    if (!failed) return;
+    // 没有缓存的链接取价失败仍是 50303：旧行既不拦，也不改变失败的答法。
+    const other = await setup('jd');
+    other.f.config.set('convert.enabled.jd', false);
+    other.f.fetch.mockRejectedValue(new Error('synthetic requote failure'));
+    const refused = await createLinkOpen(other.options).open(other.f.request(other.row.link_id));
+    expect(refused).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    await validateErrorResponse(refused.envelope);
+    expect(refused.envelope.data ?? {}).not.toHaveProperty('jump');
+    expect(other.c.convert).not.toHaveBeenCalled();
+    expect(await attempts(database(), other.row.link_id)).toEqual([]);
   },
 );
 

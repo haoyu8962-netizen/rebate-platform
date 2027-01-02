@@ -71,12 +71,33 @@ it('[AC-B1-06i#10] 复核依赖失败 → 50303，不能把刚登记的价格当
   expect(f.f.fetch).toHaveBeenCalled();
 }, 60_000);
 
-it('[AC-B1-06i#11] 平台转链开关关闭 → 50301，同 open 拒绝并记录 convert 失败', async () => {
+it('[AC-B1-06i#11] 库里留下 convert.enabled.jd=false 不起作用：照常登记、复核并转链成功，记 convert 成功', async () => {
   const f = await fixture(database());
   f.f.config.set('convert.enabled.jd', false);
   const convert = service(f);
-  await failure(await convert.convert(f.request()), f, 50301, 503);
-  expect(f.f.fetch).not.toHaveBeenCalled();
+  const result = await convert.convert(f.request());
+  const rows = await f.links();
+  expect(rows).toHaveLength(1);
+  const linkId = rows[0]!.link_id;
+  expect(rows[0]).toMatchObject({ user_id: f.a, platform: 'jd', pid_scene: 'self_buy' });
+  expect(result).toMatchObject({
+    status: 200,
+    envelope: {
+      code: 0,
+      data: {
+        link_id: linkId,
+        attempt_id: expect.any(String),
+        requote_failed: false,
+        jump: { primary: { value: expect.any(String) } },
+      },
+    },
+  });
+  expect(f.f.fetch).toHaveBeenCalled();
+  expect(f.convert).toHaveBeenCalledTimes(1);
+  expect(await f.logs()).toEqual([
+    expect.objectContaining({ event: 'convert', result_code: 0, link_id: linkId, user_id: f.a }),
+  ]);
+  expect(await f.attempts()).toEqual([expect.objectContaining({ link_id: linkId, user_id: f.a })]);
 }, 60_000);
 
 it('[AC-B1-06i#12] 游客 → 10001，不登记、不解析、不转链', async () => {

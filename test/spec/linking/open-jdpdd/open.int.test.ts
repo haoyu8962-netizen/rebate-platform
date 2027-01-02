@@ -167,25 +167,36 @@ it('[AC-B1-06e#19] BR-PRICE-13：新价格与新 link 经 HTTP 用例边界返�
   expect(stored.quoted_final_price_fen).toBe(2990n);
 });
 
+// 标题沿用原文（.each 的标题不能改）；开关已删（BR-PROD-10），以块内断言为准。
 it.each(['jd', 'pdd'] as const)(
   '[AC-B1-06e#20] BR-PROD-10 %s 关闭时缓存不能绕过 50301',
   async (platform) => {
     const { f, c, row, options } = await setup(platform);
-    await f.cache.put(cacheKey(row), {
-      fetchedAt: f.clock.now().toISOString(),
-      jump: {
-        primary: { type: 'h5', value: 'https://example.test/cached' },
-        fallbacks: [],
-        expire_at: row.expire_at.toISOString(),
-      },
-    });
-    f.config.set(`convert.enabled.${platform}`, false);
     const service = createLinkOpen(options);
+    // 缓存由服务自己写入：第一次打开转链一次，过了重复点击的合并窗口再留下关闭的旧行。
+    const first = await service.open(f.request(row.link_id));
+    expect(first).toMatchObject({ status: 200, envelope: { code: 0 } });
+    const { jump } = first.envelope.data as { jump: unknown };
+    expect(c.convert).toHaveBeenCalledTimes(1);
+    expect(f.cache.put).toHaveBeenCalledWith(
+      expect.objectContaining(cacheKey(row)),
+      expect.objectContaining({ jump }),
+    );
+    f.clock.advanceMs(3001);
+    f.config.set(`convert.enabled.${platform}`, false);
     const result = await service.open(f.request(row.link_id));
-    expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
-    expect(result.envelope.data ?? {}).not.toHaveProperty('jump');
-    expect(c.convert).not.toHaveBeenCalled();
-    expect(await attempts(database(), row.link_id)).toEqual([]);
+    expect(result).toMatchObject({
+      status: 200,
+      envelope: { code: 0, data: { requote_failed: false, new_link_id: null } },
+    });
+    expect((result.envelope.data as { jump: unknown }).jump).toEqual(jump);
+    expect(f.cache.get).toHaveBeenCalledWith(expect.objectContaining(cacheKey(row)));
+    expect(c.convert).toHaveBeenCalledTimes(1);
+    expect(await attempts(database(), row.link_id)).toHaveLength(2);
+    expect(await openLogs(database(), row.link_id)).toEqual([
+      expect.objectContaining({ result_code: 0, cache_hit: false }),
+      expect.objectContaining({ result_code: 0, cache_hit: true }),
+    ]);
   },
 );
 

@@ -156,11 +156,6 @@ it('[AC-F1-10d#12] §9.2 #2 未登记的键与后台暂不可改的键（agent.w
 
 it.each([
   ['withdraw.enabled', ['false', 'true', 0, 1, null, {}, [], [false]], false],
-  [
-    'convert.off_reason.pdd',
-    ['paused', 'MAINTENANCE', ' maintenance', '', true, null, {}],
-    'maintenance',
-  ],
   ['payout.channel_enabled.alipay', ['off', 0, null], false],
 ] as const)(
   '[AC-F1-10d#13] §9.2 #2 %s 的值不合登记类型返回 20001 [value]，不写库、不核销令牌',
